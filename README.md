@@ -14,7 +14,7 @@ Application communautaire et open source (licence MIT) qui affiche votre activit
 
 1. Téléchargez le dernier installeur Windows (`.exe`) depuis la page [Releases](https://github.com/raidoudou/star-citizen-rpc/releases/latest).
 2. Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'installeur n'est pas encore signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
-3. Lancez l'application : elle s'installe dans la barre des tâches. Discord doit être ouvert (application de bureau).
+3. Lancez l'application : elle s'installe dans la zone de notification. Discord doit être ouvert (application de bureau).
 
 L'application vérifie les mises à jour au démarrage et vous propose de les installer.
 

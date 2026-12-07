@@ -48,5 +48,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${{ github.ref_name }}" sc-rpc-data.json sc-rpc-data.json.minisig \
+            --latest=false \
             --title "Data ${{ github.ref_name }}" \
             --notes "Signed rules and ships table bundle. Applied automatically by the app."
