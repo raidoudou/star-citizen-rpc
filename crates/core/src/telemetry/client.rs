@@ -121,14 +121,20 @@ async fn run(mut port_rx: watch::Receiver<Option<u16>>, ctx: Ctx) {
     loop {
         let port = *port_rx.borrow_and_update();
         let Some(port) = port else {
-            if port_rx.changed().await.is_err() {
-                return;
+            tokio::select! {
+                changed = port_rx.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = ctx.tx.closed() => return,
             }
             continue;
         };
         let mut connected = false;
         let tx_closed = tokio::select! {
             () = connect_forever(port, &ctx, &mut connected) => true,
+            () = ctx.tx.closed() => true,
             changed = port_rx.changed() => {
                 if changed.is_err() {
                     return;
@@ -251,11 +257,10 @@ mod tests {
     use std::pin::Pin;
     use std::task::{Context, Poll};
 
-    use bytes::{Buf, BufMut, Bytes};
+    use bytes::Bytes;
     use prost::Message;
     use prost_reflect::{DynamicMessage, Value};
     use tokio_stream::StreamExt;
-    use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
     use tonic::codegen::http;
     use tonic::server::{Grpc, NamedService, ServerStreamingService};
     use tonic::{Request, Response, Status};
@@ -263,41 +268,6 @@ mod tests {
     use super::*;
     use crate::state::Activity;
     use crate::telemetry::schema::STREAM_RESPONSE;
-
-    // --- Codec d'octets bruts (même principe que le client) ---
-
-    #[derive(Default, Clone)]
-    struct Raw;
-    struct RawEnc;
-    struct RawDec;
-
-    impl Encoder for RawEnc {
-        type Item = Bytes;
-        type Error = Status;
-        fn encode(&mut self, item: Bytes, dst: &mut EncodeBuf<'_>) -> Result<(), Status> {
-            dst.put_slice(&item);
-            Ok(())
-        }
-    }
-    impl Decoder for RawDec {
-        type Item = Bytes;
-        type Error = Status;
-        fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Bytes>, Status> {
-            Ok(Some(src.copy_to_bytes(src.remaining())))
-        }
-    }
-    impl Codec for Raw {
-        type Encode = Bytes;
-        type Decode = Bytes;
-        type Encoder = RawEnc;
-        type Decoder = RawDec;
-        fn encoder(&mut self) -> RawEnc {
-            RawEnc
-        }
-        fn decoder(&mut self) -> RawDec {
-            RawDec
-        }
-    }
 
     // --- Serveur de test ---
 
@@ -342,7 +312,7 @@ mod tests {
             let frames = self.frames.clone();
             Box::pin(async move {
                 assert_eq!(req.uri().path(), PATH);
-                Ok(Grpc::new(Raw)
+                Ok(Grpc::new(RawCodec)
                     .server_streaming(StreamMethod(frames), req)
                     .await)
             })
@@ -509,6 +479,37 @@ mod tests {
         // Nouvelle connexion: le dédoublonnage repart de zéro.
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(eva()));
         server.stop();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn exits_when_receiver_dropped_while_idle() {
+        let h = harness(None);
+        let Harness {
+            rx,
+            handle,
+            port_tx,
+            ..
+        } = h;
+        drop(rx);
+        tokio::time::timeout(WAIT, handle).await.unwrap().unwrap();
+        drop(port_tx);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn exits_when_receiver_dropped_and_server_absent() {
+        // Port libre puis fermé: les connexions échouent et le backoff tourne.
+        let (server, port) = TestServer::start(0, vec![]);
+        server.stop();
+        let h = harness(Some(port));
+        let Harness {
+            rx,
+            handle,
+            port_tx,
+            ..
+        } = h;
+        drop(rx);
+        tokio::time::timeout(WAIT, handle).await.unwrap().unwrap();
+        drop(port_tx);
     }
 
     #[tokio::test(flavor = "multi_thread")]
