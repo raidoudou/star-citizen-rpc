@@ -42,15 +42,16 @@ impl LogTailer {
         self.pos += buf.len() as u64;
         self.partial.extend_from_slice(&buf);
 
+        // Un seul parcours du tampon puis un seul `drain` : linéaire en taille de journal.
         let mut lines = Vec::new();
-        while let Some(i) = self.partial.iter().position(|&b| b == b'\n') {
-            let mut raw: Vec<u8> = self.partial.drain(..=i).collect();
-            raw.pop();
-            if raw.last() == Some(&b'\r') {
-                raw.pop();
-            }
-            lines.push(String::from_utf8_lossy(&raw).into_owned());
+        let mut start = 0;
+        for i in memchr::memchr_iter(b'\n', &self.partial) {
+            let raw = &self.partial[start..i];
+            let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+            lines.push(String::from_utf8_lossy(raw).into_owned());
+            start = i + 1;
         }
+        self.partial.drain(..start);
         Ok(TailOutput { reset, lines })
     }
 }
@@ -105,6 +106,26 @@ mod tests {
         data.extend_from_slice(b"\xFFdef\n");
         fs::write(&p, data).unwrap();
         assert_eq!(t.poll().unwrap().lines, vec!["abc\u{FFFD}def"]);
+        fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn replays_a_large_log_quickly() {
+        let p = temp_path();
+        let line = format!(
+            "<2026-12-07T12:00:00.000Z> [Notice] {} \r\n",
+            "x".repeat(80)
+        );
+        let count = 10 * 1024 * 1024 / line.len();
+        fs::write(&p, line.repeat(count)).unwrap();
+        let mut t = LogTailer::new(p.clone());
+        let started = std::time::Instant::now();
+        let out = t.poll().unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(out.lines.len(), count);
+        assert_eq!(out.lines[count - 1], line.trim_end_matches(['\r', '\n']));
+        // Ancienne implémentation quadratique : plusieurs minutes. Linéaire : bien moins d'une seconde.
+        assert!(elapsed.as_secs() < 10, "replay took {elapsed:?}");
         fs::remove_file(p).ok();
     }
 
