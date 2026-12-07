@@ -121,9 +121,16 @@ fn backup_path(paths: &GamePaths) -> PathBuf {
     paths.user_cfg.with_file_name("user.cfg.scrpc.bak")
 }
 
-fn load_record(path: &Path) -> Option<SetupRecord> {
-    let bytes = fs::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
+/// `Ok(None)` seulement si le fichier n'existe pas ; toute autre erreur est remontée.
+fn load_record(path: &Path) -> io::Result<Option<SetupRecord>> {
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 fn save_record(path: &Path, rec: &SetupRecord) -> io::Result<()> {
@@ -182,7 +189,7 @@ pub fn enable(
     env: &mut impl EnvStore,
     record_path: &Path,
 ) -> io::Result<SetupReport> {
-    let mut rec = load_record(record_path).unwrap_or_default();
+    let mut rec = load_record(record_path)?.unwrap_or_default();
     let cfg = &paths.user_cfg;
     let bak = backup_path(paths);
 
@@ -198,12 +205,12 @@ pub fn enable(
         None if !bak.exists() => rec.cfg_was_absent = true,
         _ => {}
     }
+    // Enregistré avant toute écriture de user.cfg : un échec ultérieur reste réversible.
+    save_record(record_path, &rec)?;
     if let Some(parent) = cfg.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(cfg, edit_cfg(original.as_deref().unwrap_or(&[])))?;
-    // Enregistré avant les variables : un échec ultérieur reste réversible.
-    save_record(record_path, &rec)?;
 
     let mut restart = false;
     let env_result = (|| -> io::Result<()> {
@@ -238,7 +245,7 @@ pub fn enable(
 }
 
 pub fn disable(paths: &GamePaths, env: &mut impl EnvStore, record_path: &Path) -> io::Result<()> {
-    let rec = load_record(record_path);
+    let rec = load_record(record_path)?;
     let bak = backup_path(paths);
 
     if bak.exists() {
@@ -401,6 +408,40 @@ mod tests {
         assert!(!backup_path(&p).exists());
         disable(&p, &mut env, &rec).unwrap();
         assert!(!p.user_cfg.exists());
+    }
+
+    #[test]
+    fn record_save_failure_leaves_cfg_untouched() {
+        let d = tempdir("recfail");
+        let p = paths_in(&d);
+        let blocker = d.join("blocker");
+        fs::write(&blocker, "x").unwrap();
+        let mut env = MemEnv::default();
+        // le parent du record est un fichier : la sauvegarde échoue
+        assert!(enable(&p, &mut env, &blocker.join("setup.json")).is_err());
+        assert!(!p.user_cfg.exists());
+        assert!(env.0.is_empty());
+    }
+
+    #[test]
+    fn corrupt_record_is_an_error() {
+        let d = tempdir("corrupt");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        fs::write(&rec, "{not json").unwrap();
+        fs::write(&p.user_cfg, "a = 1\n").unwrap();
+        let mut env = MemEnv::default();
+        env.0.insert(ENV_ENABLED.into(), "true".into());
+
+        let e = enable(&p, &mut env, &rec).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        let e = disable(&p, &mut env, &rec).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+
+        assert_eq!(fs::read_to_string(&p.user_cfg).unwrap(), "a = 1\n");
+        assert!(!backup_path(&p).exists());
+        assert_eq!(fs::read_to_string(&rec).unwrap(), "{not json");
+        assert_eq!(env.0.len(), 1);
     }
 
     #[test]
