@@ -22,7 +22,8 @@
 
 - Licence MIT, dépôt GitHub public ; README FR + EN ; mention « projet non affilié à Cloud Imperium Games, utilise des fonctions du jeu non documentées, à vos risques » dans le README et dans l'écran Télémétrie.
 - Jamais de lecture mémoire, injection, hook, ni modification d'un fichier du jeu autre que `user.cfg`.
-- Le solde aUEC (`uec_balance`), l'adresse/port du serveur et le shard exact ne sont **jamais** stockés dans `PlayerState` ni affichés. Le validateur de données rejette tout chemin de télémétrie contenant `uec_balance`.
+- L'adresse/port du serveur et le shard exact ne sont **jamais** stockés dans `PlayerState` ni affichés.
+- Le solde aUEC est une option `show_uec`, **décochée par défaut**. Tant qu'elle est décochée, `uec_balance` n'est pas lu de la trame et `PlayerState.uec` reste `None`. Seul le champ `TelemetryPaths.uec_balance` peut pointer vers un chemin contenant `uec_balance`.
 - `grpc-client-server-external` / `GRPC_CLIENT_SERVER_EXTERNAL` n'est jamais écrit.
 - Jamais d'appel à `TriggerGameAction` ni à `ListTriggerableActions`.
 - Discord : type d'activité Playing ; au plus 5 mises à jour par 20 s ; 2 boutons maximum ; aucun texte d'erreur dans la présence.
@@ -114,7 +115,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - `enum VehicleKind { Spaceship, Ground, Gravlev, Boat }`
   - `enum Zone { Armistice, Jurisdiction(String) }`
   - `struct Quantum { destination: Option<String>, eta: Option<SystemTime> }`
-  - `struct PlayerState { game_running: bool, session_start: Option<SystemTime>, channel: Option<String>, mode: Option<Sourced<GameMode>>, activity: Option<Sourced<Activity>>, crew_role: Option<Sourced<CrewRole>>, vehicle_class: Option<Sourced<String>>, vehicle_kind: Option<Sourced<VehicleKind>>, system: Option<Sourced<String>>, zone: Option<Sourced<Zone>>, quantum: Option<Sourced<Quantum>>, region: Option<Sourced<String>>, handle: Option<Sourced<String>> }`
+  - `struct PlayerState { game_running: bool, session_start: Option<SystemTime>, channel: Option<String>, mode: Option<Sourced<GameMode>>, activity: Option<Sourced<Activity>>, crew_role: Option<Sourced<CrewRole>>, vehicle_class: Option<Sourced<String>>, vehicle_kind: Option<Sourced<VehicleKind>>, system: Option<Sourced<String>>, zone: Option<Sourced<Zone>>, quantum: Option<Sourced<Quantum>>, region: Option<Sourced<String>>, handle: Option<Sourced<String>>, uec: Option<Sourced<i64>> }`
   - `fn set<T>(slot: &mut Option<Sourced<T>>, value: Option<T>, source: Source, now: Instant)` : un `Source::Log` n'écrase pas une valeur `Source::Telemetry` datant de moins de `TELEMETRY_PRIORITY_WINDOW = 10 s` ; `value = None` efface.
   - `impl PlayerState { fn clear_source(&mut self, source: Source); fn reset_session(&mut self); fn expire(&mut self, now: SystemTime) }` : `expire` efface `quantum` quand `eta` est dépassée de plus de 30 s.
 
@@ -147,7 +148,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - `struct DataBundle { version: u32, log_rules: Vec<RuleDef>, telemetry_paths: TelemetryPaths, ships: HashMap<String, ShipInfo>, systems: HashMap<String, String>, regions: HashMap<String, RegionName> }`
   - `struct RuleDef { id: String, pattern: String, event: LogEventKind }`
   - `enum LogEventKind { LoadingScreenClosed, JoinPu, ArmisticeEnter, ArmisticeLeave, JurisdictionEnter, QuantumArrived, TelemetryPort, Handle, VehicleControlReleased }`, en serde `snake_case`.
-  - `struct TelemetryPaths { locomotion, crew_role, vehicle_class, vehicle_type, is_landed, quantum_destination, quantum_eta_seconds: Option<String> }`, chacun un chemin pointé.
+  - `struct TelemetryPaths { locomotion, crew_role, vehicle_class, vehicle_type, is_landed, quantum_destination, quantum_eta_seconds, uec_balance: Option<String> }`, chacun un chemin pointé.
   - `struct ShipInfo { name: String, manufacturer: String, mfr_code: String }`
   - `struct RegionName { fr: String, en: String }`
   - `fn DataBundle::parse(json: &str) -> Result<DataBundle, DataError>`
@@ -156,7 +157,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 - Règles de validation (`DataError`) :
   - chaque regex compile ;
   - les groupes nommés requis par événement sont présents : `LoadingScreenClosed` → `map`, `JoinPu` → `shard`, `JurisdictionEnter` → `name`, `TelemetryPort` → `port`, `Handle` → `handle`, `VehicleControlReleased` → `class`, aucun pour les autres ;
-  - aucun chemin de télémétrie ne contient `uec_balance` ;
+  - aucun chemin de télémétrie autre que `uec_balance` ne contient `uec_balance` ;
   - `version >= 1`.
 - Contenu initial de `data/sc-rpc-data.json` :
   - règles :
@@ -169,7 +170,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
     - `GameTelemetryService\]: 127\.0\.0\.1:(?P<port>\d+)`
     - `Handle\[(?P<handle>[^\]]+)\]` (candidat, à valider à la tâche 15)
     - `releasing control token for '(?P<class>[A-Za-z0-9_]+)'`
-  - chemins de télémétrie : `actor.state.locomotion`, `actor.state.crew_role`, `vehicle.state.class_name`, `vehicle.state.type`, `vehicle.state.flight.state.is_landed` ; chemins quantiques `null` ;
+  - chemins de télémétrie : `actor.state.locomotion`, `actor.state.crew_role`, `vehicle.state.class_name`, `vehicle.state.type`, `vehicle.state.flight.state.is_landed`, `actor.state.uec_balance` ; chemins quantiques `null` ;
   - systèmes : `Stanton`, `Pyro`, `Nyx` ;
   - régions : `use1` (US Est / US East), `usw2` (US Ouest / US West), `euw1` (Europe), `apse2` (Asie-Pacifique / Asia-Pacific) ;
   - vaisseaux : une dizaine de classes courantes, dont `RSI_Perseus`.
@@ -178,7 +179,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 
 ```rust
 #[test] fn embedded_bundle_is_valid() { DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap(); }
-#[test] fn rejects_uec_balance_path() { /* telemetry_paths.locomotion = "actor.state.uec_balance" → Err(DataError::ForbiddenPath) */ }
+#[test] fn rejects_uec_balance_path_outside_its_field() { /* telemetry_paths.locomotion = "actor.state.uec_balance" → Err(DataError::ForbiddenPath) ; telemetry_paths.uec_balance = "actor.state.uec_balance" → Ok */ }
 #[test] fn rejects_rule_missing_named_group() { /* JoinPu sans (?P<shard>) → Err(DataError::MissingGroup{..}) */ }
 #[test] fn rejects_bad_regex() { /* "(" → Err(DataError::BadRegex{..}) */ }
 #[test] fn ship_display_strips_entity_id_and_falls_back() {
@@ -202,7 +203,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 - Consumes : `PlayerState` (tâche 1), `DataBundle::ship_display` (tâche 2).
 - Produces :
   - `enum Lang { Fr, En }`
-  - `struct Settings { lang: Lang, show_activity: bool, show_ship: bool, show_role: bool, show_system: bool, show_zone: bool, show_quantum: bool, show_session_time: bool, show_region: bool, show_handle: bool, show_profile_button: bool, org_url: Option<String>, autostart: bool, game_dir: Option<PathBuf> }`. Le `Default` reprend la spec : `true` pour activity, ship, role, system, quantum et session_time ; `false` pour le reste ; `lang` dépend de la langue de l'OS.
+  - `struct Settings { lang: Lang, show_activity: bool, show_ship: bool, show_role: bool, show_system: bool, show_zone: bool, show_quantum: bool, show_session_time: bool, show_region: bool, show_handle: bool, show_profile_button: bool, show_uec: bool, org_url: Option<String>, autostart: bool, game_dir: Option<PathBuf> }`. Le `Default` reprend la spec : `true` pour activity, ship, role, system, quantum et session_time ; `false` pour le reste, dont `show_uec` ; `lang` dépend de la langue de l'OS.
   - `fn Settings::load(path: &Path) -> Settings`, qui renvoie `Default` si le fichier est absent ou invalide, et `fn save(&self, path: &Path) -> io::Result<()>`.
   - `struct Presence { details: Option<String>, state: Option<String>, start: Option<SystemTime>, end: Option<SystemTime>, large_image: String, large_text: Option<String>, small_image: Option<String>, small_text: Option<String>, buttons: Vec<(String, String)> }`, avec `PartialEq`.
   - `fn build_presence(state: &PlayerState, settings: &Settings, data: &DataBundle) -> Option<Presence>`, qui renvoie `None` si `!state.game_running`.
@@ -217,7 +218,8 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
     - zone (« Zone d'armistice » ou le nom de la juridiction) ;
     - « Saut quantique » si `show_quantum` et `quantum` est `Some` ;
     - région (`RegionName` selon la langue) ;
-    - « Pilote : {handle} ».
+    - « Pilote : {handle} » ;
+    - le solde si `show_uec` : « 1 234 567 aUEC » en FR (séparateur espace), « 1,234,567 aUEC » en EN.
   - **Repli** : si `details` et `state` sont tous deux `None`, `details = "En jeu"` / `"In game"`.
   - **Chrono** : si `show_quantum` et qu'une `eta` existe, `end = eta`. Sinon, si `show_session_time`, `start = session_start`.
   - **Image principale** : `large_image` vaut `ship`, `ground`, `onfoot`, `eva` ou `menu` selon le contexte, et `logo` à défaut. `large_text` = « {ship} — {manufacturer} » si le vaisseau est connu.
@@ -242,6 +244,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 #[test] fn main_menu() { /* mode MainMenu → details "Menu principal", large_image "menu" */ }
 #[test] fn none_when_game_not_running() { assert!(build_presence(&PlayerState::default(), &Settings::default_fr(), &d).is_none()); }
 #[test] fn buttons_require_data_and_https() { /* profile sans handle → absent ; org_url "http://x" → absent ; les deux valides → 2 boutons */ }
+#[test] fn uec_only_when_enabled_and_formatted() { /* uec=1234567 ; show_uec=false → state sans "aUEC" ; true → se termine par "1 234 567 aUEC" (FR) / "1,234,567 aUEC" (EN) */ }
 #[test] fn english_labels() { /* Lang::En → "Pilots a Perseus", "Stanton · Quantum travel", "In game" */ }
 #[test] fn settings_roundtrip_and_invalid_file() { /* save puis load → égal ; fichier "{" → Default */ }
 ```
@@ -355,8 +358,8 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 **Interfaces :**
 - Consumes : `TelemetryPaths` (tâche 2), `DescriptorPool` (tâche 6).
 - Produces :
-  - `struct TelemetrySnapshot { activity: Option<Activity>, crew_role: Option<CrewRole>, vehicle_class: Option<String>, vehicle_kind: Option<VehicleKind>, quantum: Option<Quantum> }`. Il n'a aucun champ monétaire.
-  - `fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths) -> TelemetrySnapshot`
+  - `struct TelemetrySnapshot { activity: Option<Activity>, crew_role: Option<CrewRole>, vehicle_class: Option<String>, vehicle_kind: Option<VehicleKind>, quantum: Option<Quantum>, uec_balance: Option<i64> }`.
+  - `fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) -> TelemetrySnapshot` : si `read_uec` est faux, `uec_balance` n'est même pas lu (`None`).
   - `fn get_path<'a>(msg: &'a DynamicMessage, dotted: &str) -> Option<Cow<'a, Value>>` : un chemin absent ou un champ non défini renvoie `None`.
 - Correspondances :
   - les noms d'enum se terminent par `ON_FOOT`, `EVA` ou `SEATED` (locomotion) et par `PILOT`, `GUNNER` ou `CREW` (rôle) ;
@@ -371,7 +374,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 #[test] fn landed_and_ground_vehicle() {}
 #[test] fn on_foot_has_no_vehicle() { /* pas de champ vehicle → vehicle_class None, activity OnFoot */ }
 #[test] fn unknown_path_is_none_not_error() { /* chemin "actor.nope.x" → None */ }
-#[test] fn uec_balance_never_surfaces() { /* message avec uec_balance=123456 → format!("{snap:?}") ne contient pas "123456" */ }
+#[test] fn uec_balance_only_read_when_enabled() { /* message avec uec_balance=123456 ; read_uec=false → snap.uec_balance None et format!("{snap:?}") ne contient pas "123456" ; read_uec=true → Some(123456) */ }
 ```
 
 - [ ] **Step 2 :** lancer les tests. Attendu : FAIL.
@@ -388,7 +391,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 - Consumes : `DescriptorPool`, `STREAM_RESPONSE` (tâche 6) et `snapshot` (tâche 7).
 - Produces :
   - `enum TelemetryEvent { Connected(u16), Snapshot(TelemetrySnapshot), Disconnected(String) }`
-  - `fn spawn_telemetry(port_rx: watch::Receiver<Option<u16>>, pool: DescriptorPool, paths: TelemetryPaths, tx: mpsc::Sender<TelemetryEvent>) -> JoinHandle<()>`
+  - `fn spawn_telemetry(port_rx: watch::Receiver<Option<u16>>, pool: DescriptorPool, paths: TelemetryPaths, read_uec: watch::Receiver<bool>, tx: mpsc::Sender<TelemetryEvent>) -> JoinHandle<()>`
   - `fn backoff(attempt: u32) -> Duration` : 1, 2, 4, 8, 16 puis 30 s (plafond).
 - Appel :
   - `tonic::client::Grpc` sur `http://127.0.0.1:{port}` ;
@@ -517,6 +520,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
     - `Handle` → `handle` ;
     - `VehicleControlReleased` → `crew_role = None`.
   - `reset` du log → `reset_session` ; `Telemetry Disconnected` → `clear_source(Telemetry)`.
+  - `set_settings` avec `show_uec = false` → `state.uec = None` immédiatement, et `read_uec` passe à `false` pour le client de télémétrie.
   - Jeu fermé : `PlayerState::default()`, le publieur efface la présence, l'arrêt du client de télémétrie.
   - Chemins du jeu : `paths_from_exe` sur l'exe trouvé par la sonde. Si le chemin ne suit pas la disposition attendue (cas Linux/Wine) et que `settings.game_dir` est défini, on utilise `paths_from_dir(game_dir)`. Sinon `log = Off("log.missing")`.
   - La télémétrie ne démarre que si `load_pool` réussit ; sinon `telemetry = Off("Schéma introuvable dans cet exécutable")`.
@@ -563,7 +567,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - fermer la fenêtre la masque (l'app reste dans la barre des tâches) ;
   - démarrage masqué si lancé par l'autostart (argument `--hidden`).
 - Écrans Svelte :
-  - **Réglages** : les 10 cases de la spec §6 dans cet ordre, le champ URL d'org, la langue, l'autostart, et un aperçu en direct de la présence (rendu de `status.presence` façon carte Discord) ;
+  - **Réglages** : les 11 cases de la spec §6 (dont « Solde aUEC », avec la mention « visible publiquement sur ton profil Discord ») dans cet ordre, le champ URL d'org, la langue, l'autostart, et un aperçu en direct de la présence (rendu de `status.presence` façon carte Discord) ;
   - **Diagnostic** : jeu/canal, log, télémétrie, Discord, version des données ; pastilles vert (`Ok`) / orange (`Waiting`) / gris (`Off`) avec le message traduit ;
   - **Télémétrie** :
     - un texte qui explique ce qui sera modifié (`user.cfg` et deux variables d'environnement) et l'avertissement « non affilié à CIG » ;
@@ -605,7 +609,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - ce que fait l'app, avec une capture de l'aperçu ;
   - l'installation, avec l'étape SmartScreen (« Informations complémentaires » → « Exécuter quand même ») ;
   - l'activation de la télémétrie, et ce qu'on perd sans elle ;
-  - la confidentialité (données jamais affichées) ;
+  - la confidentialité (shard et adresse serveur jamais affichés ; solde aUEC seulement si l'option est cochée) ;
   - Linux (bonus) ;
   - l'avertissement « non affilié à CIG ».
 - [ ] **Step 7 :** `CONTRIBUTING.md` : comment corriger une règle de log ou ajouter un vaisseau (PR sur `data/sc-rpc-data.json`, en incrémentant `version`), et comment lancer les tests.

@@ -25,7 +25,7 @@ Le public : les joueurs de Star Citizen sous Windows et Linux (Wine/Lutris/Proto
 
 **Anti-objectifs (échec même si « ça marche »)**
 - Toute lecture mémoire, injection, hook, ou modification des fichiers du jeu autres que `user.cfg` : risque EAC/ban, inacceptable.
-- Afficher sans consentement explicite une donnée sensible. Le solde aUEC, l'adresse/port du serveur et l'identifiant de shard exact ne sont **jamais** affichés, même en option.
+- Afficher sans consentement explicite une donnée sensible. L'adresse/port du serveur et l'identifiant de shard exact ne sont **jamais** affichés, même en option. Le solde aUEC n'est affiché que si le joueur coche l'option (décochée par défaut).
 - Une application qui casse bruyamment à chaque patch, ou qui affiche une erreur sur le profil Discord du joueur.
 - Exposer l'API de télémétrie sur le réseau (`grpc-client-server-external` interdit).
 
@@ -41,7 +41,7 @@ Le public : les joueurs de Star Citizen sous Windows et Linux (Wine/Lutris/Proto
 - **Versions** : 4.10.x LIVE = flux en lecture, données réduites (pas de `master_mode`, `shields`, `health` coque). 5.0 PTU = données plus riches. **Depuis le build 5.0 PTU du 2026-11-24 le service ne démarre plus** (selon Sokren/sc-telemetry-deck) ; statut en LIVE 5.0 inconnu.
 - Données pertinentes : `actor.state.locomotion` (à pied / EVA / assis), `actor.state.crew_role` (pilote / tireur / équipage), `vehicle.state.class_name` et `type`, `vehicle.state.flight.state.is_landed`, `instruments.speed`, `master_mode`, événements `ACTOR_DEAD`/`DOWNED`/`RESPAWN`/`ENTER_SEAT`/`LEAVE_SEAT`. Quantique, juridiction, armistice, CrimeStat : annoncés en 5.0 par une seule source, non vérifiés.
 - **Absent** : système, planète, lieu, shard. → Game.log.
-- **À ne jamais lire ni transmettre** : `uec_balance`.
+- `uec_balance` : lu seulement si le joueur a coché « Solde aUEC » ; sinon ignoré dès le décodage.
 
 ### 3.2 Game.log
 - `StarCitizen\<canal>\Game.log`, recréé à chaque lancement. Lignes de debug non officielles, format variable selon les patchs.
@@ -87,7 +87,7 @@ Choix fait par le porteur du projet : **Tauri 2 (Rust)**.
 ### 5.1 Sources
 - **ProcessWatcher** : interroge la liste des processus (≈ toutes les 2–5 s). Déduit le canal (LIVE, PTU, EPTU, TECH-PREVIEW…) du chemin de l'exe (`...\StarCitizen\<canal>\Bin64\StarCitizen.exe`) et donc les chemins de `Game.log` et `user.cfg`. Sous Linux, le processus tourne sous Wine : détecter via le nom du processus et retrouver le préfixe Wine ; à défaut, chemin d'installation choisi par l'utilisateur.
 - **LogTailer** : lecture incrémentale, détection de troncature/recréation au lancement du jeu. Les motifs reconnus sont des **règles déclaratives** (fichier de règles : regex → événement) livrées avec l'app et rechargeables depuis une URL du dépôt GitHub, pour corriger un motif cassé par un patch sans nouvelle release.
-- **TelemetryClient** : récupère le schéma `FileDescriptorProto` embarqué dans `StarCitizen.exe` (même méthode que `sc_make_proto`), le met en cache par version d'exe, décode avec `prost-reflect`. Ne lit que des champs nommés ; un champ absent n'est pas une erreur. Reconnexion avec backoff. N'appelle jamais `TriggerGameAction`. Ne garde jamais `uec_balance` en mémoire au-delà du décodage de la trame.
+- **TelemetryClient** : récupère le schéma `FileDescriptorProto` embarqué dans `StarCitizen.exe` (même méthode que `sc_make_proto`), le met en cache par version d'exe, décode avec `prost-reflect`. Ne lit que des champs nommés ; un champ absent n'est pas une erreur. Reconnexion avec backoff. N'appelle jamais `TriggerGameAction`. Ne conserve `uec_balance` que si l'option « Solde aUEC » est cochée.
 
 ### 5.2 PlayerState
 Structure unique, chaque champ `Option<T>` avec sa source et son horodatage : `game_running`, `session_start`, `channel`, `mode` (menu / univers persistant / autre), `activity` (à pied, EVA, en vol, posé, en véhicule), `crew_role`, `vehicle_class`, `vehicle_type`, `system`, `zone` (armistice / juridiction), `quantum` (destination, fin estimée), `region`, `handle`. Priorité télémétrie > log quand les deux donnent la même info. Les infos périmées expirent (ex. quantique sans mise à jour).
@@ -129,8 +129,9 @@ Panneau d'état dans l'app : jeu détecté ? canal ? log lu ? télémétrie conn
 | Région serveur | « US Est » | log | ☐ |
 | Pseudo RSI | « Pilote : xxx » | log | ☐ |
 | Bouton Profil RSI / Mon org | lien | réglages | ☐ |
+| Solde aUEC | « 1 234 567 aUEC » (avertissement : visible publiquement) | télémétrie | ☐ |
 
-Jamais affichés : solde aUEC, shard exact, adresse serveur.
+Jamais affichés : shard exact, adresse serveur. (Solde aUEC : option décochée par défaut, décision du porteur du 2026-12-07.)
 
 Correspondance nom de classe → nom lisible et image (`RSI_Perseus` → « Perseus ») : table de données dans le dépôt, mise à jour communautairement (PR), rechargeable comme les règles de log ; classe inconnue → nom dérivé de la classe + image générique.
 
