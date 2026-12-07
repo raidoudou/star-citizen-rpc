@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package sc.game.telemetry.v1;
+
+// Fixture reproducing the names of the real telemetry schema (subset).
+
+service GameTelemetryService {
+  rpc TelemetryStream(TelemetryStreamRequest) returns (stream TelemetryStreamResponse);
+}
+
+message TelemetryStreamRequest {}
+
+message TelemetryStreamResponse {
+  VehicleFrame vehicle = 3;
+  ActorFrame actor = 6;
+}
+
+message ActorFrame {
+  ActorState state = 1;
+}
+
+message ActorState {
+  ActorLocomotionState locomotion = 1;
+  ActorCrewRole crew_role = 2;
+  string seat_name = 3;
+  int64 uec_balance = 4;
+}
+
+enum ActorLocomotionState {
+  ACTOR_LOCOMOTION_STATE_UNSPECIFIED = 0;
+  ACTOR_LOCOMOTION_STATE_ON_FOOT = 1;
+  ACTOR_LOCOMOTION_STATE_EVA = 2;
+  ACTOR_LOCOMOTION_STATE_SEATED = 3;
+}
+
+enum ActorCrewRole {
+  ACTOR_CREW_ROLE_UNSPECIFIED = 0;
+  ACTOR_CREW_ROLE_PILOT = 1;
+  ACTOR_CREW_ROLE_GUNNER = 2;
+  ACTOR_CREW_ROLE_CREW = 3;
+}
+
+message VehicleFrame {
+  VehicleState state = 1;
+}
+
+message VehicleState {
+  string name = 1;
+  string class_name = 2;
+  VehicleType type = 3;
+  VehicleFlight flight = 4;
+}
+
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+  VEHICLE_TYPE_SPACESHIP = 1;
+  VEHICLE_TYPE_GROUND = 2;
+  VEHICLE_TYPE_GRAVLEV = 3;
+  VEHICLE_TYPE_BOAT = 4;
+}
+
+message VehicleFlight {
+  VehicleFlightState state = 1;
+}
+
+message VehicleFlightState {
+  bool is_landed = 1;
+}

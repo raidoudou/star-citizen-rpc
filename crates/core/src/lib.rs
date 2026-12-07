@@ -5,6 +5,7 @@ pub mod presence;
 pub mod process;
 pub mod settings;
 pub mod state;
+pub mod telemetry;
 
 /// Dépôt GitHub du projet, au format `<owner>/<repo>`.
 pub const REPO: &str = "raidoudou/star-citizen-rpc";
