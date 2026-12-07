@@ -1,4 +1,7 @@
 pub mod data;
+pub mod i18n;
+pub mod presence;
+pub mod settings;
 pub mod state;
 
 /// Dépôt GitHub du projet, au format `<owner>/<repo>`.

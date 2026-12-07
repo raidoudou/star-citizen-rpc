@@ -1,0 +1,385 @@
+//! Construction de la présence Discord à partir de l'état et des réglages.
+
+use std::time::SystemTime;
+
+use serde::Serialize;
+
+use crate::data::DataBundle;
+use crate::i18n;
+use crate::settings::{Lang, Settings};
+use crate::state::{Activity, GameMode, PlayerState, VehicleKind, Zone};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Presence {
+    pub details: Option<String>,
+    pub state: Option<String>,
+    pub start: Option<SystemTime>,
+    pub end: Option<SystemTime>,
+    pub large_image: String,
+    pub large_text: Option<String>,
+    pub small_image: Option<String>,
+    pub small_text: Option<String>,
+    pub buttons: Vec<(String, String)>,
+}
+
+pub fn build_presence(
+    state: &PlayerState,
+    settings: &Settings,
+    data: &DataBundle,
+) -> Option<Presence> {
+    if !state.game_running {
+        return None;
+    }
+    let lang = settings.lang;
+
+    let class = state.vehicle_class.as_ref().map(|c| c.value.as_str());
+    let shown_class = class.filter(|_| settings.show_ship);
+    let ship = shown_class.map(|c| data.ship_display(c));
+    let role = state.crew_role.as_ref().map(|r| r.value);
+
+    let mut details = match (&ship, role) {
+        (Some((name, _)), Some(role)) if settings.show_role => {
+            Some(i18n::details_role(lang, role, name))
+        }
+        (Some((name, _)), _) => Some(i18n::details_aboard(lang, name)),
+        _ => None,
+    };
+    if details.is_none() && settings.show_activity {
+        details = activity_label(state, lang).map(str::to_string);
+    }
+
+    let mut chunks: Vec<String> = Vec::new();
+    if settings.show_system {
+        if let Some(s) = &state.system {
+            chunks.push(s.value.clone());
+        }
+    }
+    if settings.show_zone {
+        match state.zone.as_ref().map(|z| &z.value) {
+            Some(Zone::Armistice) => chunks.push(i18n::armistice(lang).to_string()),
+            Some(Zone::Jurisdiction(j)) => chunks.push(j.clone()),
+            None => {}
+        }
+    }
+    let quantum = state.quantum.as_ref().map(|q| &q.value);
+    if settings.show_quantum && quantum.is_some() {
+        chunks.push(i18n::quantum(lang).to_string());
+    }
+    if settings.show_region {
+        if let Some(r) = &state.region {
+            chunks.push(region_name(data, &r.value, lang));
+        }
+    }
+    if settings.show_handle {
+        if let Some(h) = &state.handle {
+            chunks.push(i18n::pilot_handle(lang, &h.value));
+        }
+    }
+    if settings.show_uec {
+        if let Some(u) = &state.uec {
+            chunks.push(i18n::uec(lang, u.value));
+        }
+    }
+    let state_text = if chunks.is_empty() {
+        None
+    } else {
+        Some(chunks.join(" · "))
+    };
+
+    if details.is_none() && state_text.is_none() {
+        details = Some(i18n::in_game(lang).to_string());
+    }
+
+    let eta = if settings.show_quantum {
+        quantum.and_then(|q| q.eta)
+    } else {
+        None
+    };
+    let (start, end) = match eta {
+        Some(eta) => (None, Some(eta)),
+        None if settings.show_session_time => (state.session_start, None),
+        None => (None, None),
+    };
+
+    let large_image = large_image(state).to_string();
+    let known = ship.as_ref().and_then(|(_, info)| *info);
+    let large_text = known.map(|i| format!("{} — {}", i.name, i.manufacturer));
+    let small_image = known.map(|i| format!("mfr_{}", i.mfr_code));
+
+    let mut buttons = Vec::new();
+    if settings.show_profile_button {
+        if let Some(h) = &state.handle {
+            buttons.push((
+                i18n::profile_button(lang).to_string(),
+                format!("https://robertsspaceindustries.com/citizens/{}", h.value),
+            ));
+        }
+    }
+    if let Some(url) = settings
+        .org_url
+        .as_deref()
+        .filter(|u| u.starts_with("https://"))
+    {
+        buttons.push((i18n::org_button(lang).to_string(), url.to_string()));
+    }
+
+    Some(Presence {
+        details,
+        state: state_text,
+        start,
+        end,
+        large_image,
+        large_text,
+        small_image,
+        small_text: None,
+        buttons,
+    })
+}
+
+fn activity_label(state: &PlayerState, lang: Lang) -> Option<&'static str> {
+    if let Some(a) = &state.activity {
+        return Some(i18n::activity(lang, a.value));
+    }
+    match state.mode.as_ref().map(|m| m.value) {
+        Some(GameMode::MainMenu) => Some(i18n::main_menu(lang)),
+        Some(GameMode::Universe) => Some(i18n::universe(lang)),
+        None => None,
+    }
+}
+
+fn region_name(data: &DataBundle, code: &str, lang: Lang) -> String {
+    match data.regions.get(code) {
+        Some(r) => match lang {
+            Lang::Fr => r.fr.clone(),
+            Lang::En => r.en.clone(),
+        },
+        None => code.to_string(),
+    }
+}
+
+fn large_image(state: &PlayerState) -> &'static str {
+    match state.vehicle_kind.as_ref().map(|k| k.value) {
+        Some(VehicleKind::Spaceship) => return "ship",
+        Some(_) => return "ground",
+        None => {}
+    }
+    match state.activity.as_ref().map(|a| a.value) {
+        Some(Activity::OnFoot) => return "onfoot",
+        Some(Activity::Eva) => return "eva",
+        _ => {}
+    }
+    match state.mode.as_ref().map(|m| m.value) {
+        Some(GameMode::MainMenu) => "menu",
+        _ => "logo",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{set, CrewRole, Quantum, Source};
+    use std::time::{Duration, Instant};
+
+    fn t() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)
+    }
+
+    fn sourced<T>(value: T) -> Option<crate::state::Sourced<T>> {
+        let mut slot = None;
+        set(&mut slot, Some(value), Source::Log, Instant::now());
+        slot
+    }
+
+    fn running() -> PlayerState {
+        PlayerState {
+            game_running: true,
+            session_start: Some(t()),
+            ..PlayerState::default()
+        }
+    }
+
+    fn flying_perseus() -> PlayerState {
+        PlayerState {
+            mode: sourced(GameMode::Universe),
+            activity: sourced(Activity::Flying),
+            crew_role: sourced(CrewRole::Pilot),
+            vehicle_class: sourced("RSI_Perseus_123456789".to_string()),
+            vehicle_kind: sourced(VehicleKind::Spaceship),
+            system: sourced("Stanton".to_string()),
+            quantum: sourced(Quantum {
+                destination: None,
+                eta: Some(t()),
+            }),
+            ..running()
+        }
+    }
+
+    fn data() -> DataBundle {
+        DataBundle::embedded()
+    }
+
+    #[test]
+    fn default_settings_match_spec_example() {
+        let a = build_presence(&flying_perseus(), &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Pilote un Perseus"));
+        assert_eq!(a.state.as_deref(), Some("Stanton · Saut quantique"));
+        assert_eq!(a.end, Some(t()));
+        assert_eq!(a.start, None);
+        assert_eq!(a.large_image, "ship");
+        assert_eq!(a.small_image.as_deref(), Some("mfr_rsi"));
+        assert!(a.large_text.unwrap().starts_with("Perseus — "));
+    }
+
+    #[test]
+    fn unchecked_fields_disappear() {
+        let s = Settings {
+            show_ship: false,
+            show_role: false,
+            show_system: false,
+            show_quantum: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&flying_perseus(), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("En vol"));
+        assert_eq!(a.state, None);
+        assert_eq!(a.small_image, None);
+        assert_eq!(a.large_text, None);
+        assert_eq!(a.end, None);
+        assert_eq!(a.start, Some(t()));
+    }
+
+    #[test]
+    fn falls_back_to_in_game() {
+        let a = build_presence(&running(), &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("En jeu"));
+        assert_eq!(a.state, None);
+        assert_eq!(a.start, Some(t()));
+        assert_eq!(a.large_image, "logo");
+    }
+
+    #[test]
+    fn main_menu() {
+        let st = PlayerState {
+            mode: sourced(GameMode::MainMenu),
+            ..running()
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Menu principal"));
+        assert_eq!(a.large_image, "menu");
+    }
+
+    #[test]
+    fn universe_without_activity() {
+        let st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            ..running()
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Dans l'univers persistant"));
+        let en = Settings {
+            lang: Lang::En,
+            ..Settings::default()
+        };
+        let a = build_presence(&st, &en, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("In the Persistent Universe"));
+    }
+
+    #[test]
+    fn none_when_game_not_running() {
+        assert!(
+            build_presence(&PlayerState::default(), &Settings::default_fr(), &data()).is_none()
+        );
+    }
+
+    #[test]
+    fn buttons_require_data_and_https() {
+        let mut s = Settings {
+            show_profile_button: true,
+            org_url: Some("http://x".into()),
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&running(), &s, &data()).unwrap();
+        assert!(a.buttons.is_empty());
+
+        let st = PlayerState {
+            handle: sourced("Raid".to_string()),
+            ..running()
+        };
+        s.org_url = Some("https://example.com/org".into());
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!(
+            a.buttons,
+            vec![
+                (
+                    "Profil RSI".to_string(),
+                    "https://robertsspaceindustries.com/citizens/Raid".to_string()
+                ),
+                ("Mon org".to_string(), "https://example.com/org".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn uec_only_when_enabled_and_formatted() {
+        let st = PlayerState {
+            uec: sourced(1_234_567i64),
+            ..flying_perseus()
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert!(!a.state.unwrap().contains("aUEC"));
+
+        let fr = Settings {
+            show_uec: true,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&st, &fr, &data()).unwrap();
+        assert!(a.state.unwrap().ends_with("1 234 567 aUEC"));
+
+        let en = Settings {
+            lang: Lang::En,
+            show_uec: true,
+            ..Settings::default()
+        };
+        let a = build_presence(&st, &en, &data()).unwrap();
+        assert!(a.state.unwrap().ends_with("1,234,567 aUEC"));
+
+        assert_eq!(i18n::uec(Lang::En, -1234), "-1,234 aUEC");
+        assert_eq!(i18n::uec(Lang::Fr, 0), "0 aUEC");
+    }
+
+    #[test]
+    fn english_labels() {
+        let en = Settings {
+            lang: Lang::En,
+            ..Settings::default()
+        };
+        let a = build_presence(&flying_perseus(), &en, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Pilots a Perseus"));
+        assert_eq!(a.state.as_deref(), Some("Stanton · Quantum travel"));
+        let a = build_presence(&running(), &en, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("In game"));
+    }
+
+    #[test]
+    fn settings_roundtrip_and_invalid_file() {
+        let dir = std::env::temp_dir().join(format!("sc-rpc-settings-{}", std::process::id()));
+        let path = dir.join("sub").join("settings.json");
+        let s = Settings {
+            show_uec: true,
+            org_url: Some("https://x.y".into()),
+            ..Settings::default_fr()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        std::fs::write(&path, r#"{"show_uec":true}"#).unwrap();
+        assert!(Settings::load(&path).show_uec);
+        assert_eq!(
+            Settings::load(&dir.join("missing.json")),
+            Settings::default()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
