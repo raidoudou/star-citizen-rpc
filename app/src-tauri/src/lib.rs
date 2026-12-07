@@ -4,6 +4,7 @@ mod app_state;
 mod commands;
 mod game_paths;
 mod tray;
+mod updater;
 
 use sc_rpc_core::engine::AppDirs;
 use sc_rpc_core::settings::Settings;
@@ -27,6 +28,7 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -36,6 +38,8 @@ pub fn run() {
             commands::enable_telemetry,
             commands::disable_telemetry,
             commands::pick_game_dir,
+            updater::pending_update,
+            updater::install_update,
         ])
         .setup(move |app| {
             let path = app.path();
@@ -74,6 +78,11 @@ pub fn run() {
             }
 
             app.state::<AppState>().start();
+
+            app.manage(updater::PendingUpdate::default());
+            if !demo {
+                tauri::async_runtime::spawn(updater::check(app.handle().clone()));
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

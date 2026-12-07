@@ -3,6 +3,7 @@
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
   import SettingsTab from "./lib/SettingsTab.svelte";
   import TelemetryTab from "./lib/TelemetryTab.svelte";
+  import UpdatePrompt from "./lib/UpdatePrompt.svelte";
   import { app, init, t } from "./lib/store.svelte";
 
   const tabs = ["settings", "diagnostic", "telemetry"] as const;
@@ -29,6 +30,8 @@
       {/each}
     </div>
   </header>
+
+  <UpdatePrompt />
 
   <div class="content" role="tabpanel">
     {#if !app.settings}

@@ -110,27 +110,76 @@ async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, DataE
     Ok(resp.bytes().await.map_err(net)?.to_vec())
 }
 
+/// Numéro N d'un tag `data-vN`.
+pub fn data_tag_version(tag: &str) -> Option<u32> {
+    tag.strip_prefix("data-v")?.parse().ok()
+}
+
 /// Télécharge la dernière release de données, la vérifie, puis l'écrit dans le cache.
+///
+/// Renvoie `Ok(None)` si aucune release n'est strictement plus récente que
+/// `current_version`. Sans clé publique exploitable (`UNSET`), échoue tout de suite
+/// avec `BadSignature`, sans aucun accès réseau.
 pub async fn refresh(
     client: &reqwest::Client,
     cache_dir: &Path,
     pubkey: &str,
-) -> Result<DataBundle, DataError> {
+    current_version: u32,
+) -> Result<Option<DataBundle>, DataError> {
+    if parse_pubkey(pubkey).is_none() {
+        return Err(DataError::BadSignature);
+    }
     let list = get_bytes(
         client,
-        &format!("https://api.github.com/repos/{REPO}/releases"),
+        &format!("https://api.github.com/repos/{REPO}/releases?per_page=100"),
     )
     .await?;
     let list = String::from_utf8_lossy(&list);
-    let (_tag, json_url, sig_url) =
+    let (tag, json_url, sig_url) =
         pick_data_release(&list).ok_or_else(|| net("no data release found"))?;
+    if data_tag_version(&tag).is_some_and(|n| n <= current_version) {
+        return Ok(None);
+    }
     let json = get_bytes(client, &json_url).await?;
     let sig = String::from_utf8_lossy(&get_bytes(client, &sig_url).await?).into_owned();
     let bundle = verify_bundle(&json, &sig, pubkey)?;
+    if bundle.version <= current_version {
+        return Ok(None);
+    }
     fs::create_dir_all(cache_dir).map_err(net)?;
     fs::write(cache_dir.join(DATA_FILE), &json).map_err(net)?;
     fs::write(cache_dir.join(SIG_FILE), sig).map_err(net)?;
-    Ok(bundle)
+    Ok(Some(bundle))
+}
+
+/// Intervalle entre deux vérifications de données (démarrage, puis toutes les 6 h).
+pub const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// Boucle de synchronisation : appelle `refresh` à l'instant 0 puis à chaque `every`,
+/// et passe chaque bundle plus récent à `on_bundle`. Les échecs sont silencieux
+/// (le bundle embarqué ou en cache reste utilisé).
+pub async fn sync_loop(
+    cache_dir: std::path::PathBuf,
+    pubkey: &str,
+    mut current_version: u32,
+    every: std::time::Duration,
+    mut on_bundle: impl FnMut(DataBundle),
+) {
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+    else {
+        return;
+    };
+    let mut interval = tokio::time::interval(every);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        if let Ok(Some(bundle)) = refresh(&client, &cache_dir, pubkey, current_version).await {
+            current_version = bundle.version;
+            on_bundle(bundle);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -229,6 +278,22 @@ mod tests {
             fs::write(dir.path().join(SIG_FILE), sign(&k, &old)).unwrap();
             assert_eq!(load_best(dir.path(), &k.pubkey).version, embedded);
         }
+    }
+
+    #[tokio::test]
+    async fn refresh_with_unset_key_fails_without_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = reqwest::Client::new();
+        let r = refresh(&client, dir.path(), "UNSET", 1).await;
+        assert!(matches!(r, Err(DataError::BadSignature)));
+        assert!(!dir.path().join(DATA_FILE).exists());
+    }
+
+    #[test]
+    fn data_tag_version_parses_only_data_tags() {
+        assert_eq!(data_tag_version("data-v7"), Some(7));
+        assert_eq!(data_tag_version("v1.0.0"), None);
+        assert_eq!(data_tag_version("data-vx"), None);
     }
 
     #[test]

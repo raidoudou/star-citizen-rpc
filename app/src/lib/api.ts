@@ -80,6 +80,10 @@ export const api = {
   enableTelemetry: () => invoke<TelemetryReport>("enable_telemetry"),
   disableTelemetry: () => invoke<void>("disable_telemetry"),
   pickGameDir: () => invoke<string | null>("pick_game_dir"),
+  pendingUpdate: () => invoke<string | null>("pending_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  onUpdate: (cb: (version: string) => void): Promise<UnlistenFn> =>
+    listen<string>("update-available", (e) => cb(e.payload)),
   onStatus: (cb: (s: EngineStatus) => void): Promise<UnlistenFn> =>
     listen<EngineStatus>("status-changed", (e) => cb(e.payload)),
 };

@@ -7,6 +7,10 @@ export const FR: Dict = {
   "app.unofficial":
     "Application communautaire, non affiliée à Cloud Imperium Games (CIG) ni à Roberts Space Industries.",
 
+  "update.available": "Mise à jour disponible :",
+  "update.install": "Installer",
+  "update.later": "Plus tard",
+  "update.installing": "Installation…",
   "tab.settings": "Réglages",
   "tab.diagnostic": "Diagnostic",
   "tab.telemetry": "Télémétrie",
@@ -98,6 +102,10 @@ export const EN: Dict = {
   "app.unofficial":
     "Community app, not affiliated with Cloud Imperium Games (CIG) or Roberts Space Industries.",
 
+  "update.available": "Update available:",
+  "update.install": "Install",
+  "update.later": "Later",
+  "update.installing": "Installing…",
   "tab.settings": "Settings",
   "tab.diagnostic": "Diagnostics",
   "tab.telemetry": "Telemetry",

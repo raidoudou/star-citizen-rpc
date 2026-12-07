@@ -1,0 +1,52 @@
+name: Data release
+
+on:
+  push:
+    tags: ["data-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  data-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # Fails if the bundle is invalid or its `version` differs from N in the `data-vN` tag.
+      - name: Validate data bundle
+        run: cargo run -p sc-rpc-core --example validate-data -- "${{ github.ref_name }}"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install Tauri CLI
+        run: pnpm -C app install --frozen-lockfile
+
+      # Same minisign key as the app updater: the app verifies this signature before using the file.
+      - name: Sign data bundle
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cp data/sc-rpc-data.json sc-rpc-data.json
+          pnpm -C app tauri signer sign "$GITHUB_WORKSPACE/sc-rpc-data.json"
+          mv sc-rpc-data.json.sig sc-rpc-data.json.minisig
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" sc-rpc-data.json sc-rpc-data.json.minisig \
+            --title "Data ${{ github.ref_name }}" \
+            --notes "Signed rules and ships table bundle. Applied automatically by the app."

@@ -112,6 +112,8 @@ impl Engine {
             presence: None,
         });
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (cache_dir, data_version) = (dirs.cache.clone(), data.version);
+        let sync_tx = cmd_tx.clone();
         let core = Core::new(settings, dirs, data, probe, transport, status_tx);
         let thread = std::thread::Builder::new()
             .name("sc-rpc-engine".into())
@@ -120,6 +122,16 @@ impl Engine {
                     .enable_all()
                     .build()
                     .expect("engine runtime");
+                // Données signées : au démarrage puis toutes les 6 h, sans bloquer le moteur.
+                rt.spawn(datasync::sync_loop(
+                    cache_dir,
+                    DATA_PUBKEY,
+                    data_version,
+                    datasync::REFRESH_EVERY,
+                    move |bundle| {
+                        let _ = sync_tx.send(Command::Data(Box::new(bundle)));
+                    },
+                ));
                 rt.block_on(core.run(cmd_rx));
             })
             .expect("engine thread");

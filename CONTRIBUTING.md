@@ -1,0 +1,45 @@
+# Contributing
+
+Contributions are welcome (issues and pull requests, French or English). The project is MIT-licensed.
+
+## Fix a log rule or add a ship
+
+Log rules and the ships table live in one file, `data/sc-rpc-data.json`, which is also embedded in the app.
+
+1. Edit `data/sc-rpc-data.json` (a rule in `log_rules`, or an entry in the ships table).
+2. **Increment `version`** (a number). The app only accepts a data bundle newer than the one it already has.
+3. Validate: `cargo run -p sc-rpc-core --example validate-data` (prints `OK version <N>`). Pass a tag to also check the version against it: `cargo run -p sc-rpc-core --example validate-data -- data-v2`.
+4. Open a pull request. A log rule can only produce the event types already known to the app. If you change a pattern, mention the real `Game.log` line it matches (without your server address or shard).
+
+After merge, the maintainer tags `data-vN` (N = `version`). The `data-release` workflow validates, signs and publishes the file, and running apps pick it up within 6 hours.
+
+## Run the tests
+
+```
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm -C app install
+pnpm -C app check
+pnpm -C app test
+```
+
+The UI must be built (`pnpm -C app build`) before any `cargo` step that compiles the app crate.
+
+## Maintainers: release setup
+
+One-time setup, done by the repository owner. Never commit the private key.
+
+1. Generate the signing key (it protects both app updates and data bundles):
+   `pnpm -C app tauri signer generate -w ~/.tauri/sc-rpc.key`
+2. Put the **public** key content in two places:
+   - `app/src-tauri/tauri.conf.json`, `plugins.updater.pubkey` (replace `REPLACE_WITH_TAURI_SIGNER_PUBKEY`);
+   - `crates/core/src/pubkey.txt` (currently `UNSET`: until then data downloads and app updates are disabled and the app silently keeps its embedded data).
+3. In the GitHub repository settings (Secrets and variables, Actions), add:
+   - `TAURI_SIGNING_PRIVATE_KEY`: content of the private key file;
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
+   - `SCRPC_DISCORD_APP_ID`: the Discord application ID.
+4. Release the app: push a tag `v<version>` (matching `version` in `tauri.conf.json`). The `Release` workflow builds Windows and Linux installers and publishes the release with `latest.json`.
+5. Release data: push a tag `data-v<N>`.
+
+Replace the screenshot placeholder `docs/screenshot.png` referenced by the READMEs once a real capture exists.
