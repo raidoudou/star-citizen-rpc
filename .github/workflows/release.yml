@@ -8,8 +8,44 @@ permissions:
   contents: write
 
 jobs:
+  # Refuses to publish a release that could never update itself or never reach Discord.
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check keys, secrets and versions
+        shell: bash
+        env:
+          SCRPC_DISCORD_APP_ID: ${{ secrets.SCRPC_DISCORD_APP_ID }}
+        run: |
+          set -euo pipefail
+          fail=0
+          pubkey=$(jq -r '.plugins.updater.pubkey' app/src-tauri/tauri.conf.json)
+          if [ -z "$pubkey" ] || [ "$pubkey" = "null" ] || [ "$pubkey" = "REPLACE_WITH_TAURI_SIGNER_PUBKEY" ]; then
+            echo "::error file=app/src-tauri/tauri.conf.json::updater pubkey is still a placeholder"; fail=1
+          fi
+          datakey=$(tr -d '[:space:]' < crates/core/src/pubkey.txt)
+          if [ -z "$datakey" ] || [ "$datakey" = "UNSET" ]; then
+            echo "::error file=crates/core/src/pubkey.txt::data pubkey is UNSET"; fail=1
+          fi
+          if [ -z "${SCRPC_DISCORD_APP_ID// /}" ]; then
+            echo "::error::secret SCRPC_DISCORD_APP_ID is empty"; fail=1
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          conf=$(jq -r '.version' app/src-tauri/tauri.conf.json)
+          cargo=$(sed -n 's/^version *= *"\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n1 | tr -d '\r')
+          pkg=$(jq -r '.version' app/package.json)
+          for pair in "tauri.conf.json:$conf" "Cargo.toml:$cargo" "package.json:$pkg"; do
+            if [ "${pair#*:}" != "$tag" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match ${pair%%:*} version ${pair#*:}"; fail=1
+            fi
+          done
+          exit $fail
+
   release:
     name: release (${{ matrix.os }})
+    needs: preflight
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

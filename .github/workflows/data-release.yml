@@ -13,6 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The app embeds this key to verify data bundles: an UNSET key would make every app reject them.
+      - name: Check data pubkey
+        shell: bash
+        run: |
+          datakey=$(tr -d '[:space:]' < crates/core/src/pubkey.txt)
+          if [ -z "$datakey" ] || [ "$datakey" = "UNSET" ]; then
+            echo "::error file=crates/core/src/pubkey.txt::data pubkey is UNSET"
+            exit 1
+          fi
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
