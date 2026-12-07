@@ -204,6 +204,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 - Produces :
   - `enum Lang { Fr, En }`
   - `struct Settings { lang: Lang, show_activity: bool, show_ship: bool, show_role: bool, show_system: bool, show_zone: bool, show_quantum: bool, show_session_time: bool, show_region: bool, show_handle: bool, show_profile_button: bool, show_uec: bool, org_url: Option<String>, autostart: bool, game_dir: Option<PathBuf> }`. Le `Default` reprend la spec : `true` pour activity, ship, role, system, quantum et session_time ; `false` pour le reste, dont `show_uec` ; `lang` dépend de la langue de l'OS.
+  - `fn Settings::default_fr() -> Settings` (`Default` avec `lang = Fr`, utilisé par les tests) ;
   - `fn Settings::load(path: &Path) -> Settings`, qui renvoie `Default` si le fichier est absent ou invalide, et `fn save(&self, path: &Path) -> io::Result<()>`.
   - `struct Presence { details: Option<String>, state: Option<String>, start: Option<SystemTime>, end: Option<SystemTime>, large_image: String, large_text: Option<String>, small_image: Option<String>, small_text: Option<String>, buttons: Vec<(String, String)> }`, avec `PartialEq`.
   - `fn build_presence(state: &PlayerState, settings: &Settings, data: &DataBundle) -> Option<Presence>`, qui renvoie `None` si `!state.game_running`.
@@ -211,7 +212,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - **`details`**, par ordre de priorité :
     1. vaisseau affiché et rôle affiché : « Pilote un {ship} » (Pilote), « Tireur à bord d'un {ship} » (Tireur), « Équipage d'un {ship} » (Équipage) ;
     2. vaisseau affiché sans rôle : « À bord d'un {ship} » ;
-    3. sinon, si l'activité est affichée : « En vol », « Posé », « À pied », « En EVA », « En véhicule », ou « Menu principal » quand `mode = MainMenu` ;
+    3. sinon, si l'activité est affichée : « En vol », « Posé », « À pied », « En EVA », « En véhicule », « Menu principal » quand `mode = MainMenu`, ou « Dans l'univers persistant » quand `mode = Universe` sans activité connue ;
     4. sinon `None`.
   - **`state`** : les morceaux présents, joints par « · », dans cet ordre :
     - système ;
@@ -242,6 +243,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 #[test] fn unchecked_fields_disappear() { /* show_ship=false, show_role=false → details "En vol" ; show_system=false → state None */ }
 #[test] fn falls_back_to_in_game() { /* jeu lancé, rien de connu → details "En jeu", start=session_start */ }
 #[test] fn main_menu() { /* mode MainMenu → details "Menu principal", large_image "menu" */ }
+#[test] fn universe_without_activity() { /* mode Universe, activity None → details "Dans l'univers persistant" (EN "In the Persistent Universe") */ }
 #[test] fn none_when_game_not_running() { assert!(build_presence(&PlayerState::default(), &Settings::default_fr(), &d).is_none()); }
 #[test] fn buttons_require_data_and_https() { /* profile sans handle → absent ; org_url "http://x" → absent ; les deux valides → 2 boutons */ }
 #[test] fn uec_only_when_enabled_and_formatted() { /* uec=1234567 ; show_uec=false → state sans "aUEC" ; true → se termine par "1 234 567 aUEC" (FR) / "1,234,567 aUEC" (EN) */ }
@@ -313,7 +315,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 ### Task 6 : Extraction du schéma de télémétrie depuis l'exe
 
 **Files :**
-- Create: `crates/core/src/telemetry/schema.rs`, `crates/core/tests/fixtures/telemetry_fixture.proto`
+- Create: `crates/core/src/telemetry/schema.rs`, `crates/core/tests/fixtures/proto/sc/game/telemetry/v1/telemetry_fixture.proto` (racine d'inclusion protox : `crates/core/tests/fixtures/proto`)
 
 **Interfaces :**
 - Produces :
@@ -506,7 +508,8 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
   - `struct EngineStatus { game: Option<String> /* canal */, log: SourceHealth, telemetry: SourceHealth, discord: bool, data_version: u32, presence: Option<Presence> }`
   - `enum SourceHealth { Ok, Waiting(String), Off(String) }`
   - `struct Engine` ;
-  - `fn Engine::start(settings: Settings, dirs: AppDirs, probe: Box<dyn ProcessProbe + Send>) -> (EngineHandle, watch::Receiver<EngineStatus>)` ;
+  - `struct AppDirs { config: PathBuf, cache: PathBuf, data: PathBuf }` ;
+  - `fn Engine::start(settings: Settings, dirs: AppDirs, probe: Box<dyn ProcessProbe + Send>, transport: Box<dyn DiscordTransport + Send>) -> (EngineHandle, watch::Receiver<EngineStatus>)` ;
   - `EngineHandle::set_settings(Settings)`, `EngineHandle::shutdown()`.
 - Boucle du moteur :
   - toutes les 2 s : sonde le processus, fait `poll` sur le `LogTailer`, appelle `expire`, fait `tick` sur le publieur ;
@@ -533,7 +536,7 @@ assets/discord/                    icônes à uploader sur l'app Discord (PNG 10
 #[test] fn load_best_prefers_newer_valid_cache() { /* cache v2 valide → v2 ; cache corrompu → embarqué */ }
 #[tokio::test] async fn engine_end_to_end_with_fakes() {
     // FakeProbe (exe dans un tempdir LIVE), Game.log de fixture (Stanton + Join PU use1), télémétrie désactivée, FakeTransport
-    // → status.presence.details == Some("En jeu") (pas de vaisseau), state == Some("Stanton")
+    // → status.presence.details == Some("Dans l'univers persistant") (pas de vaisseau), state == Some("Stanton")
     // FakeProbe renvoie None → presence None et transport.clear appelé
 }
 #[tokio::test] async fn engine_resets_on_log_recreated() {}
