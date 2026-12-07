@@ -44,12 +44,12 @@ impl IpcTransport {
     }
 }
 
-/// Secondes Unix d'un `SystemTime` (négatif avant l'epoch).
-/// L'unité (s ou ms) reste à valider contre le vrai client Discord.
-fn unix_secs(t: SystemTime) -> i64 {
+/// Millisecondes Unix d'un `SystemTime` (négatif avant l'epoch).
+/// Unité validée par la doc de la crate (ms) ; à confirmer sur le vrai client (tâche 15).
+fn unix_millis(t: SystemTime) -> i64 {
     match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs() as i64,
-        Err(e) => -(e.duration().as_secs() as i64),
+        Ok(d) => d.as_millis() as i64,
+        Err(e) => -(e.duration().as_millis() as i64),
     }
 }
 
@@ -69,10 +69,10 @@ fn to_activity(p: &Presence) -> Activity<'_> {
     if p.start.is_some() || p.end.is_some() {
         let mut ts = Timestamps::new();
         if let Some(s) = p.start {
-            ts = ts.start(unix_secs(s));
+            ts = ts.start(unix_millis(s));
         }
         if let Some(e) = p.end {
-            ts = ts.end(unix_secs(e));
+            ts = ts.end(unix_millis(e));
         }
         act = act.timestamps(ts);
     }
@@ -365,8 +365,8 @@ mod tests {
     }
 
     #[test]
-    fn unix_secs_and_button_limit() {
-        assert_eq!(unix_secs(UNIX_EPOCH + Duration::from_secs(1234)), 1234);
+    fn unix_millis_and_button_limit() {
+        assert_eq!(unix_millis(UNIX_EPOCH + Duration::from_secs(1234)), 1_234_000);
         let b: Vec<(String, String)> = (0..3).map(|i| (format!("l{i}"), "u".into())).collect();
         assert_eq!(limited_buttons(&b).len(), 2);
     }
