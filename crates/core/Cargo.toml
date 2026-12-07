@@ -24,6 +24,7 @@ thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen"] }
 bytes = "1"
+discord-rich-presence = "1.1.0"
 
 [dev-dependencies]
 protox = "0.10.0"

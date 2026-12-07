@@ -1,4 +1,5 @@
 pub mod data;
+pub mod discord;
 pub mod i18n;
 pub mod log;
 pub mod presence;
