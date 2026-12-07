@@ -14,7 +14,7 @@ use crate::discord::{DiscordTransport, Publisher};
 use crate::log::rules::{region_code, LogEvent, LogRules};
 use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
-use crate::process::{paths_from_dir, paths_from_exe, GamePaths, ProcessProbe};
+use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
 use crate::state::{GameMode, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
@@ -267,7 +267,7 @@ impl Core {
                 if self.game.as_ref().map(|g| g.started) != Some(started) {
                     self.on_new_game(&exe, started);
                 }
-                self.retry_paths();
+                self.retry_paths(&exe);
                 self.poll_log();
             }
         }
@@ -275,7 +275,11 @@ impl Core {
     }
 
     fn resolve_paths(&self, exe: &std::path::Path) -> Option<GamePaths> {
-        paths_from_exe(exe).or_else(|| self.settings.game_dir.as_deref().and_then(paths_from_dir))
+        resolve_install(
+            Some(exe),
+            self.settings.game_dir.as_deref(),
+            default_install_dir().as_deref(),
+        )
     }
 
     fn on_new_game(&mut self, exe: &std::path::Path, started: SystemTime) {
@@ -298,12 +302,12 @@ impl Core {
     }
 
     /// Réessaie la résolution des chemins (réglage `game_dir` modifié en cours de partie).
-    fn retry_paths(&mut self) {
+    fn retry_paths(&mut self, exe: &std::path::Path) {
         let Some(g) = &self.game else { return };
         if g.paths.is_some() {
             return;
         }
-        let paths = self.settings.game_dir.as_deref().and_then(paths_from_dir);
+        let paths = self.resolve_paths(exe);
         self.set_paths(paths);
     }
 

@@ -2,31 +2,24 @@
 
 use std::path::{Path, PathBuf};
 
-use sc_rpc_core::process::{paths_from_dir, paths_from_exe, GamePaths, ProcessProbe, SysinfoProbe};
+use sc_rpc_core::process::{
+    default_install_dir, resolve_install, GamePaths, ProcessProbe, SysinfoProbe,
+};
 use sc_rpc_core::settings::Settings;
 
-/// Dossier d'installation par défaut du canal LIVE (Windows uniquement).
-pub fn default_install_dir() -> Option<PathBuf> {
-    cfg!(windows)
-        .then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"))
-}
-
-/// Ordre : réglage `game_dir`, jeu en cours d'exécution, dossier par défaut.
+/// Même ordre que le moteur ([`resolve_install`]) : jeu en cours d'exécution,
+/// réglage `game_dir`, dossier par défaut.
 pub fn resolve_with(
     settings: &Settings,
     probe: &mut dyn ProcessProbe,
     default_dir: Option<&Path>,
 ) -> Option<GamePaths> {
-    settings
-        .game_dir
-        .as_deref()
-        .and_then(paths_from_dir)
-        .or_else(|| {
-            probe
-                .find_game_exe()
-                .and_then(|(exe, _)| paths_from_exe(&exe))
-        })
-        .or_else(|| default_dir.and_then(paths_from_dir))
+    let running = probe.find_game_exe().map(|(exe, _)| exe);
+    resolve_install(
+        running.as_deref(),
+        settings.game_dir.as_deref(),
+        default_dir,
+    )
 }
 
 pub fn resolve(settings: &Settings) -> Option<GamePaths> {
@@ -64,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_dir_wins_over_running_game_and_default() {
+    fn running_game_wins_over_settings_dir_and_default() {
         let t = tempfile::tempdir().unwrap();
         let chosen = install(&t.path().join("a"), "PTU");
         let running = install(&t.path().join("b"), "LIVE");
@@ -75,6 +68,10 @@ mod tests {
         };
         let mut probe = FakeProbe(Some(running.join("Bin64").join("StarCitizen.exe")));
         let p = resolve_with(&settings, &mut probe, Some(&default)).unwrap();
+        assert_eq!(p.channel, "LIVE");
+        assert_eq!(p.root, t.path().join("b"));
+        // sans jeu lancé : le dossier configuré
+        let p = resolve_with(&settings, &mut FakeProbe(None), Some(&default)).unwrap();
         assert_eq!(p.channel, "PTU");
     }
 

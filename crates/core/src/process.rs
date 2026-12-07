@@ -61,6 +61,26 @@ pub fn paths_from_dir(channel_dir: &Path) -> Option<GamePaths> {
     paths_from_exe(&exe)
 }
 
+/// Dossier d'installation par défaut du canal LIVE (Windows uniquement).
+pub fn default_install_dir() -> Option<PathBuf> {
+    cfg!(windows)
+        .then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"))
+}
+
+/// Installation ciblée, commune au moteur et à l'écran Télémétrie :
+/// le jeu en cours d'exécution, sinon le dossier configuré (`game_dir`),
+/// sinon le dossier par défaut détecté.
+pub fn resolve_install(
+    running_exe: Option<&Path>,
+    game_dir: Option<&Path>,
+    default_dir: Option<&Path>,
+) -> Option<GamePaths> {
+    running_exe
+        .and_then(paths_from_exe)
+        .or_else(|| game_dir.and_then(paths_from_dir))
+        .or_else(|| default_dir.and_then(paths_from_dir))
+}
+
 /// Source de découverte du processus de jeu.
 pub trait ProcessProbe {
     /// Renvoie le chemin de l'exécutable et l'heure de démarrage du processus.
@@ -166,6 +186,39 @@ mod tests {
             .join("Bin64")
             .join("Launcher.exe");
         assert_eq!(paths_from_exe(&wrong_name), None);
+    }
+
+    fn fake_install(root: &Path, channel: &str) -> PathBuf {
+        let bin = root.join(channel).join(BIN_DIR_NAME);
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join(EXE_NAME), b"").unwrap();
+        root.join(channel)
+    }
+
+    #[test]
+    fn resolve_install_precedence() {
+        let dir = unique_temp_dir("resolve");
+        let running = fake_install(&dir.join("a"), "LIVE");
+        let configured = fake_install(&dir.join("b"), "PTU");
+        let default = fake_install(&dir.join("c"), "EPTU");
+        let running_exe = running.join(BIN_DIR_NAME).join(EXE_NAME);
+
+        // 1. jeu en cours d'exécution, même si un dossier est configuré
+        let p = resolve_install(Some(&running_exe), Some(&configured), Some(&default)).unwrap();
+        assert_eq!(p.channel, "LIVE");
+        // 2. sinon le dossier configuré
+        let p = resolve_install(None, Some(&configured), Some(&default)).unwrap();
+        assert_eq!(p.channel, "PTU");
+        // exe en cours hors disposition attendue (Wine) : dossier configuré
+        let odd = dir.join("odd").join("StarCitizen.exe");
+        let p = resolve_install(Some(&odd), Some(&configured), Some(&default)).unwrap();
+        assert_eq!(p.channel, "PTU");
+        // 3. sinon le dossier par défaut ; dossier configuré invalide ignoré
+        let p = resolve_install(None, Some(&dir.join("missing")), Some(&default)).unwrap();
+        assert_eq!(p.channel, "EPTU");
+        assert_eq!(resolve_install(None, None, None), None);
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
