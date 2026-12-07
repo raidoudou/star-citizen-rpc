@@ -20,7 +20,23 @@ The app checks for updates at startup and offers to install them.
 
 ## Telemetry (optional)
 
-Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds `server.game.telemetry.enabled` to `user.cfg` and sets two user environment variables (`GRPC_CLIENT_SERVER_ENABLED`, `GRPC_CLIENT_SERVER_PORT`). Then restart the RSI launcher, then the game. **Disable** reverts these changes. The actual port is read from `Game.log`.
+Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds `server.game.telemetry.enabled` to `user.cfg` and sets two user environment variables (`GRPC_CLIENT_SERVER_ENABLED`, `GRPC_CLIENT_SERVER_PORT`). Then restart the RSI launcher, then the game. **Disable** reverts these changes: only the telemetry line is removed or set back to its original value, and your other `user.cfg` edits are kept. The actual port is read from `Game.log`.
+
+## Uninstalling
+
+Before uninstalling, open the **Telemetry** tab and click **Disable** for each install where you enabled it (LIVE, PTU...). The button acts on the running game, otherwise on the folder set in the settings, otherwise on LIVE. The uninstaller does not do this for you.
+
+If you already uninstalled, at most this remains:
+
+- the `server.game.telemetry.enabled = 1` line in `user.cfg` (channel folder, for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`): delete it, and `user.cfg.scrpc.bak` next to it if present;
+- the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`: delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
+
+  ```powershell
+  [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', $null, 'User')
+  [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_PORT', $null, 'User')
+  ```
+
+  If one of these variables existed before you installed the app, set its old value back instead.
 
 ## Privacy
 

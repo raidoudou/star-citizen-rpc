@@ -20,7 +20,23 @@ L'application vérifie les mises à jour au démarrage et vous propose de les in
 
 ## Télémétrie (optionnelle)
 
-Sans télémétrie, l'application utilise uniquement `Game.log` : vous gardez le système, le menu, la durée de session, mais pas le vaisseau, le rôle à bord ni l'activité détaillée. Pour les obtenir, ouvrez l'onglet **Télémétrie** et cliquez sur **Activer**. L'application ajoute `server.game.telemetry.enabled` dans `user.cfg` et définit deux variables d'environnement utilisateur (`GRPC_CLIENT_SERVER_ENABLED`, `GRPC_CLIENT_SERVER_PORT`). Redémarrez ensuite le lanceur RSI, puis le jeu. Le bouton **Désactiver** annule ces changements. Le port réel est lu dans `Game.log`.
+Sans télémétrie, l'application utilise uniquement `Game.log` : vous gardez le système, le menu, la durée de session, mais pas le vaisseau, le rôle à bord ni l'activité détaillée. Pour les obtenir, ouvrez l'onglet **Télémétrie** et cliquez sur **Activer**. L'application ajoute `server.game.telemetry.enabled` dans `user.cfg` et définit deux variables d'environnement utilisateur (`GRPC_CLIENT_SERVER_ENABLED`, `GRPC_CLIENT_SERVER_PORT`). Redémarrez ensuite le lanceur RSI, puis le jeu. Le bouton **Désactiver** annule ces changements : seule la ligne de télémétrie est retirée ou remise à sa valeur d'origine, vos autres modifications de `user.cfg` sont conservées. Le port réel est lu dans `Game.log`.
+
+## Désinstallation
+
+Avant de désinstaller, ouvrez l'onglet **Télémétrie** et cliquez sur **Désactiver**, pour chaque installation où vous l'avez activée (LIVE, PTU...). Le bouton agit sur le jeu en cours d'exécution, sinon sur le dossier indiqué dans les réglages, sinon sur LIVE. Le désinstalleur ne le fait pas pour vous.
+
+Si vous avez déjà désinstallé, il reste au plus :
+
+- la ligne `server.game.telemetry.enabled = 1` dans `user.cfg` (dossier du canal, par exemple `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`) : supprimez-la, ainsi que `user.cfg.scrpc.bak` à côté s'il existe ;
+- les variables d'environnement utilisateur `GRPC_CLIENT_SERVER_ENABLED` et `GRPC_CLIENT_SERVER_PORT` : supprimez-les dans **Modifier les variables d'environnement pour votre compte** (menu Démarrer), ou dans PowerShell :
+
+  ```powershell
+  [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', $null, 'User')
+  [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_PORT', $null, 'User')
+  ```
+
+  Si l'une de ces variables existait avant l'application, remettez plutôt son ancienne valeur.
 
 ## Confidentialité
 
