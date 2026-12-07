@@ -1,0 +1,44 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import DiagnosticTab from "./lib/DiagnosticTab.svelte";
+  import SettingsTab from "./lib/SettingsTab.svelte";
+  import TelemetryTab from "./lib/TelemetryTab.svelte";
+  import { app, init, t } from "./lib/store.svelte";
+
+  const tabs = ["settings", "diagnostic", "telemetry"] as const;
+  let tab = $state<(typeof tabs)[number]>("settings");
+
+  onMount(() => {
+    init();
+  });
+</script>
+
+<main>
+  <header>
+    <h1>{t("app.title")}</h1>
+    <div class="tabs" role="tablist">
+      {#each tabs as id (id)}
+        <button
+          role="tab"
+          aria-selected={tab === id}
+          class:active={tab === id}
+          onclick={() => (tab = id)}
+        >
+          {t(`tab.${id}`)}
+        </button>
+      {/each}
+    </div>
+  </header>
+
+  <div class="content" role="tabpanel">
+    {#if !app.settings}
+      <p class="muted">…</p>
+    {:else if tab === "settings"}
+      <SettingsTab />
+    {:else if tab === "diagnostic"}
+      <DiagnosticTab />
+    {:else}
+      <TelemetryTab />
+    {/if}
+  </div>
+</main>

@@ -1,0 +1,84 @@
+<script lang="ts">
+  import type { Settings } from "./api";
+  import ErrorBox from "./ErrorBox.svelte";
+  import Preview from "./Preview.svelte";
+  import { app, t, update } from "./store.svelte";
+
+  type BoolKey = {
+    [K in keyof Settings]: Settings[K] extends boolean ? K : never;
+  }[keyof Settings];
+
+  // Ordre de la spec §6.
+  const toggles: BoolKey[] = [
+    "show_activity",
+    "show_ship",
+    "show_role",
+    "show_system",
+    "show_zone",
+    "show_quantum",
+    "show_session_time",
+    "show_region",
+    "show_handle",
+    "show_profile_button",
+    "show_uec",
+  ];
+
+  const s = $derived(app.settings);
+</script>
+
+<Preview />
+
+{#if s}
+  <section>
+    <h2>{t("settings.show")}</h2>
+    <ul class="checks">
+      {#each toggles as key (key)}
+        <li>
+          <label>
+            <input
+              type="checkbox"
+              checked={s[key]}
+              onchange={(e) => update({ [key]: e.currentTarget.checked })}
+            />
+            <span>{t(`settings.${key}`)}</span>
+          </label>
+          {#if key === "show_uec"}
+            <span class="note warn">{t("settings.show_uec_note")}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+
+  <section class="fields">
+    <label class="field">
+      <span>{t("settings.org_url")}</span>
+      <input
+        type="url"
+        placeholder="https://"
+        value={s.org_url ?? ""}
+        onchange={(e) => update({ org_url: e.currentTarget.value.trim() || null })}
+      />
+      <small class="muted">{t("settings.org_url_hint")}</small>
+    </label>
+
+    <label class="field">
+      <span>{t("settings.language")}</span>
+      <select value={s.lang} onchange={(e) => update({ lang: e.currentTarget.value as Settings["lang"] })}>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+
+    <label class="inline">
+      <input
+        type="checkbox"
+        checked={s.autostart}
+        onchange={(e) => update({ autostart: e.currentTarget.checked })}
+      />
+      <span>{t("settings.autostart")}</span>
+    </label>
+  </section>
+
+  {#if app.error}<ErrorBox error={app.error} />{/if}
+{/if}

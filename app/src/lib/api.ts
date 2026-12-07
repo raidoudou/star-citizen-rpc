@@ -1,0 +1,90 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Lang } from "./i18n";
+
+export interface Settings {
+  lang: Lang;
+  show_activity: boolean;
+  show_ship: boolean;
+  show_role: boolean;
+  show_system: boolean;
+  show_zone: boolean;
+  show_quantum: boolean;
+  show_session_time: boolean;
+  show_region: boolean;
+  show_handle: boolean;
+  show_profile_button: boolean;
+  show_uec: boolean;
+  org_url: string | null;
+  autostart: boolean;
+  game_dir: string | null;
+}
+
+export type Health = "Ok" | { Waiting: string } | { Off: string };
+
+export interface SerdeSystemTime {
+  secs_since_epoch: number;
+  nanos_since_epoch: number;
+}
+
+export interface Presence {
+  details: string | null;
+  state: string | null;
+  start: SerdeSystemTime | null;
+  end: SerdeSystemTime | null;
+  large_image: string;
+  large_text: string | null;
+  small_image: string | null;
+  small_text: string | null;
+  buttons: [string, string][];
+}
+
+export interface EngineStatus {
+  /** Canal (`LIVE`...), `UNKNOWN` si le dossier n'est pas résolu, `null` si le jeu est fermé. */
+  game: string | null;
+  log: Health;
+  telemetry: Health;
+  discord: boolean;
+  data_version: number;
+  presence: Presence | null;
+}
+
+export interface TelemetryStatus {
+  cfg_enabled: boolean;
+  env_enabled: boolean;
+  port: number | null;
+}
+
+export interface TelemetryReport {
+  needs_launcher_restart: boolean;
+}
+
+export interface PlatformInfo {
+  os: string;
+  demo: boolean;
+  version: string;
+}
+
+/** Erreur renvoyée par les commandes : une clé i18n et un détail technique optionnel. */
+export interface CmdError {
+  key: string;
+  details: string | null;
+}
+
+export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
+  getStatus: () => invoke<EngineStatus>("get_status"),
+  platformInfo: () => invoke<PlatformInfo>("platform_info"),
+  telemetryStatus: () => invoke<TelemetryStatus | null>("telemetry_status"),
+  enableTelemetry: () => invoke<TelemetryReport>("enable_telemetry"),
+  disableTelemetry: () => invoke<void>("disable_telemetry"),
+  pickGameDir: () => invoke<string | null>("pick_game_dir"),
+  onStatus: (cb: (s: EngineStatus) => void): Promise<UnlistenFn> =>
+    listen<EngineStatus>("status-changed", (e) => cb(e.payload)),
+};
+
+export function asCmdError(e: unknown): CmdError {
+  if (e && typeof e === "object" && "key" in e) return e as CmdError;
+  return { key: "error.unknown", details: String(e) };
+}

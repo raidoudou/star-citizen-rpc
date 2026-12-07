@@ -1,0 +1,56 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { app, t } from "./store.svelte";
+  import { formatClock, systemTimeMs } from "./format";
+
+  let now = $state(Date.now());
+  onMount(() => {
+    const id = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(id);
+  });
+
+  const presence = $derived(app.status?.presence ?? null);
+  const timer = $derived.by(() => {
+    if (!presence) return null;
+    if (presence.end) {
+      const left = (systemTimeMs(presence.end) - now) / 1000;
+      return `${formatClock(left)} ${t("preview.remaining")}`;
+    }
+    if (presence.start) {
+      return `${formatClock((now - systemTimeMs(presence.start)) / 1000)} ${t("preview.elapsed")}`;
+    }
+    return null;
+  });
+</script>
+
+<section class="preview" aria-label={t("preview.title")}>
+  <h2>{t("preview.title")}</h2>
+  {#if presence}
+    <div class="card">
+      <div class="playing">{t("preview.playing")} <strong>{t("preview.game_name")}</strong></div>
+      <div class="row">
+        <div class="art" title={presence.large_text ?? ""}>
+          <span class="art-key">{presence.large_image}</span>
+          {#if presence.small_image}
+            <span class="badge">{presence.small_image.replace("mfr_", "")}</span>
+          {/if}
+        </div>
+        <div class="lines">
+          {#if presence.details}<div class="l1">{presence.details}</div>{/if}
+          {#if presence.state}<div class="l2">{presence.state}</div>{/if}
+          {#if timer}<div class="l3">{timer}</div>{/if}
+        </div>
+      </div>
+      {#if presence.buttons.length}
+        <div class="buttons">
+          {#each presence.buttons as [label]}
+            <span class="btn">{label}</span>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else}
+    <p class="muted">{t("preview.idle")}</p>
+  {/if}
+  {#if app.info?.demo}<p class="muted small">{t("preview.demo")}</p>{/if}
+</section>
