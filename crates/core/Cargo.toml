@@ -1,0 +1,11 @@
+[package]
+name = "sc-rpc-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/raidoudou/star-citizen-rpc"
+description = "Star Citizen Discord Rich Presence: logique cœur (télémétrie, état, présence)"
+
+[lib]
+name = "sc_rpc_core"
+path = "src/lib.rs"
