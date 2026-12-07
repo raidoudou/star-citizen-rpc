@@ -1,6 +1,6 @@
 //! Activation réversible de la télémétrie Star Citizen : `user.cfg` + variables d'environnement.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -95,13 +95,89 @@ impl EnvStore for WindowsUserEnv {
     }
 }
 
-/// Ce que l'app a créé, pour pouvoir tout défaire.
+/// Ce que l'app a changé dans un `user.cfg` donné (une installation / un canal).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CfgRecord {
+    /// `user.cfg` n'existait pas : l'app l'a créé.
+    #[serde(default)]
+    pub created: bool,
+    /// Lignes de télémétrie présentes avant l'activation (vide : l'app a ajouté la ligne).
+    #[serde(default)]
+    pub previous_lines: Vec<String>,
+    /// Le fichier commençait par un BOM UTF-8 (retiré par l'activation).
+    #[serde(default)]
+    pub had_bom: bool,
+}
+
+impl CfgRecord {
+    fn capture(original: Option<&[u8]>) -> CfgRecord {
+        let Some(bytes) = original else {
+            return CfgRecord {
+                created: true,
+                ..CfgRecord::default()
+            };
+        };
+        let text = String::from_utf8_lossy(strip_bom(bytes));
+        CfgRecord {
+            created: false,
+            previous_lines: text
+                .lines()
+                .filter(|l| telemetry_value(l).is_some())
+                .map(str::to_string)
+                .collect(),
+            had_bom: bytes.starts_with(BOM),
+        }
+    }
+}
+
+/// Ce que l'app a changé, pour pouvoir tout défaire.
+///
+/// Un enregistrement par `user.cfg` ; les variables d'environnement sont communes
+/// et ne sont rétablies que lorsqu'aucune installation ne reste activée.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetupRecord {
+    /// Clé : chemin de `user.cfg`.
     #[serde(default)]
-    pub created_env: Vec<String>,
+    pub cfgs: BTreeMap<String, CfgRecord>,
+    /// Valeur de chaque variable avant sa première modification (`None` : absente).
     #[serde(default)]
-    pub cfg_was_absent: bool,
+    pub env_previous: BTreeMap<String, Option<String>>,
+    /// Ancien format (un seul enregistrement global) : lu, jamais réécrit.
+    #[serde(default, skip_serializing)]
+    created_env: Vec<String>,
+    /// Ancien format.
+    #[serde(default, skip_serializing)]
+    cfg_was_absent: bool,
+}
+
+impl SetupRecord {
+    /// Rattache un enregistrement de l'ancien format au `user.cfg` en cours de traitement,
+    /// et garantit qu'une entrée existe pour lui si une sauvegarde `.bak` le prouve.
+    fn migrate_legacy(&mut self, paths: &GamePaths) -> io::Result<()> {
+        for k in std::mem::take(&mut self.created_env) {
+            self.env_previous.entry(k).or_insert(None);
+        }
+        let key = cfg_key(paths);
+        if self.cfgs.contains_key(&key) {
+            self.cfg_was_absent = false;
+            return Ok(());
+        }
+        let bak = match fs::read(backup_path(paths)) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if let Some(b) = bak {
+            self.cfgs.insert(key, CfgRecord::capture(Some(&b)));
+        } else if std::mem::take(&mut self.cfg_was_absent) {
+            self.cfgs.insert(key, CfgRecord::capture(None));
+        }
+        Ok(())
+    }
+}
+
+fn cfg_key(paths: &GamePaths) -> String {
+    paths.user_cfg.to_string_lossy().into_owned()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,8 +227,75 @@ fn telemetry_value(line: &str) -> Option<&str> {
     k.trim().eq_ignore_ascii_case(CFG_KEY).then(|| v.trim())
 }
 
+const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+
 fn strip_bom(bytes: &[u8]) -> &[u8] {
-    bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)
+    bytes.strip_prefix(BOM).unwrap_or(bytes)
+}
+
+fn read_opt(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn remove_opt(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Défait uniquement la ligne de télémétrie : la première ligne de télémétrie actuelle
+/// est remplacée par les lignes d'avant l'activation (ou supprimée si l'app l'avait ajoutée).
+/// Toutes les autres lignes sont conservées telles quelles.
+fn revert_cfg_text(bytes: &[u8], rec: &CfgRecord) -> String {
+    let text = String::from_utf8_lossy(strip_bom(bytes));
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = String::with_capacity(text.len() + 3);
+    if rec.had_bom || bytes.starts_with(BOM) {
+        out.push('\u{FEFF}');
+    }
+    let mut done = false;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        if done || telemetry_value(body).is_none() {
+            out.push_str(line);
+            continue;
+        }
+        done = true;
+        let ending = &line[body.len()..];
+        let n = rec.previous_lines.len();
+        for (i, prev) in rec.previous_lines.iter().enumerate() {
+            out.push_str(prev);
+            out.push_str(if i + 1 < n { nl } else { ending });
+        }
+    }
+    out
+}
+
+/// Rétablit `user.cfg` d'une installation. Restauration exacte depuis la sauvegarde si le
+/// fichier n'a pas bougé depuis l'activation, sinon retour arrière ligne à ligne.
+fn revert_cfg(paths: &GamePaths, rec: &CfgRecord) -> io::Result<()> {
+    let cfg = &paths.user_cfg;
+    let bak = backup_path(paths);
+    if let Some(current) = read_opt(cfg)? {
+        let backup = read_opt(&bak)?;
+        match backup {
+            Some(b) if edit_cfg(&b).as_bytes() == current.as_slice() => fs::write(cfg, b)?,
+            _ => {
+                let reverted = revert_cfg_text(&current, rec);
+                if rec.created && reverted.trim_start_matches('\u{FEFF}').trim().is_empty() {
+                    remove_opt(cfg)?;
+                } else {
+                    fs::write(cfg, reverted)?;
+                }
+            }
+        }
+    }
+    remove_opt(&bak)
 }
 
 /// Applique `server.game.telemetry.enabled = 1` au contenu de `user.cfg`.
@@ -190,20 +333,16 @@ pub fn enable(
     record_path: &Path,
 ) -> io::Result<SetupReport> {
     let mut rec = load_record(record_path)?.unwrap_or_default();
+    rec.migrate_legacy(paths)?;
     let cfg = &paths.user_cfg;
     let bak = backup_path(paths);
 
-    let original = match fs::read(cfg) {
-        Ok(b) => Some(b),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    match &original {
-        Some(_) if !rec.cfg_was_absent && !bak.exists() => {
+    let original = read_opt(cfg)?;
+    if let std::collections::btree_map::Entry::Vacant(slot) = rec.cfgs.entry(cfg_key(paths)) {
+        if original.is_some() && !bak.exists() {
             fs::copy(cfg, &bak)?;
         }
-        None if !bak.exists() => rec.cfg_was_absent = true,
-        _ => {}
+        slot.insert(CfgRecord::capture(original.as_deref()));
     }
     // Enregistré avant toute écriture de user.cfg : un échec ultérieur reste réversible.
     save_record(record_path, &rec)?;
@@ -214,27 +353,21 @@ pub fn enable(
 
     let mut restart = false;
     let env_result = (|| -> io::Result<()> {
-        match env.get(ENV_ENABLED) {
-            None => {
-                env.set(ENV_ENABLED, "true")?;
-                rec.created_env.push(ENV_ENABLED.to_string());
-                restart = true;
-            }
-            Some(v) if v != "true" => {
-                env.set(ENV_ENABLED, "true")?;
-                restart = true;
-            }
-            Some(_) => {}
+        let current = env.get(ENV_ENABLED);
+        if current.as_deref() != Some("true") {
+            rec.env_previous
+                .entry(ENV_ENABLED.to_string())
+                .or_insert(current);
+            env.set(ENV_ENABLED, "true")?;
+            restart = true;
         }
         if env.get(ENV_PORT).is_none() {
+            rec.env_previous.entry(ENV_PORT.to_string()).or_insert(None);
             env.set(ENV_PORT, DEFAULT_PORT)?;
-            rec.created_env.push(ENV_PORT.to_string());
             restart = true;
         }
         Ok(())
     })();
-    rec.created_env.sort();
-    rec.created_env.dedup();
     save_record(record_path, &rec)?;
     env_result?;
 
@@ -245,30 +378,25 @@ pub fn enable(
 }
 
 pub fn disable(paths: &GamePaths, env: &mut impl EnvStore, record_path: &Path) -> io::Result<()> {
-    let rec = load_record(record_path)?;
-    let bak = backup_path(paths);
-
-    if bak.exists() {
-        fs::copy(&bak, &paths.user_cfg)?;
-        fs::remove_file(&bak)?;
-    } else if rec.as_ref().is_some_and(|r| r.cfg_was_absent) {
-        match fs::remove_file(&paths.user_cfg) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+    let Some(mut rec) = load_record(record_path)? else {
+        return Ok(());
+    };
+    rec.migrate_legacy(paths)?;
+    if let Some(cfg_rec) = rec.cfgs.get(&cfg_key(paths)) {
+        revert_cfg(paths, cfg_rec)?;
+        rec.cfgs.remove(&cfg_key(paths));
+    }
+    if !rec.cfgs.is_empty() {
+        // Une autre installation reste activée : les variables d'environnement restent.
+        return save_record(record_path, &rec);
+    }
+    for (k, previous) in &rec.env_previous {
+        match previous {
+            Some(v) => env.set(k, v)?,
+            None => env.remove(k)?,
         }
     }
-
-    if let Some(rec) = &rec {
-        for k in &rec.created_env {
-            env.remove(k)?;
-        }
-    }
-    match fs::remove_file(record_path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
+    remove_opt(record_path)
 }
 
 pub fn status(paths: &GamePaths, env: &impl EnvStore) -> SetupStatus {
@@ -480,6 +608,176 @@ mod tests {
         disable(&p, &mut env, &rec).unwrap();
         assert_eq!(env.get(ENV_ENABLED), None);
         assert_eq!(env.get(ENV_PORT).as_deref(), Some("2942"));
+    }
+
+    fn channel_in(dir: &Path, channel: &str) -> GamePaths {
+        let root = dir.join(channel);
+        fs::create_dir_all(&root).unwrap();
+        GamePaths {
+            channel: channel.into(),
+            ..paths_in(&root)
+        }
+    }
+
+    #[test]
+    fn multi_channel_records_are_per_user_cfg() {
+        let d = tempdir("multi");
+        let live = channel_in(&d, "LIVE");
+        let ptu = channel_in(&d, "PTU");
+        let rec = d.join("app").join("setup.json");
+        let ptu_original = "r_DisplayInfo = 0\n";
+        fs::write(&ptu.user_cfg, ptu_original).unwrap();
+        let mut env = MemEnv::default();
+
+        enable(&live, &mut env, &rec).unwrap(); // LIVE : pas de user.cfg
+        enable(&ptu, &mut env, &rec).unwrap(); // PTU : user.cfg existant
+        let mut edited = fs::read_to_string(&ptu.user_cfg).unwrap();
+        edited.push_str("g_language = english\n");
+        fs::write(&ptu.user_cfg, &edited).unwrap();
+
+        disable(&ptu, &mut env, &rec).unwrap();
+        assert_eq!(
+            fs::read_to_string(&ptu.user_cfg).unwrap(),
+            "r_DisplayInfo = 0\ng_language = english\n"
+        );
+        assert!(!backup_path(&ptu).exists());
+        // LIVE reste activé, donc les variables restent.
+        assert_eq!(env.get(ENV_ENABLED).as_deref(), Some("true"));
+        assert!(status(&live, &env).cfg_enabled);
+        assert!(rec.exists());
+
+        disable(&live, &mut env, &rec).unwrap();
+        assert!(!live.user_cfg.exists());
+        assert!(env.0.is_empty());
+        assert!(!rec.exists());
+        assert_eq!(
+            fs::read_to_string(&ptu.user_cfg).unwrap(),
+            "r_DisplayInfo = 0\ng_language = english\n"
+        );
+    }
+
+    #[test]
+    fn disable_restores_previous_line_and_keeps_later_edits() {
+        let d = tempdir("prevline");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        fs::write(
+            &p.user_cfg,
+            b"\xEF\xBB\xBFa = 1\r\nserver.game.telemetry.enabled=0\r\nb = 2\r\n",
+        )
+        .unwrap();
+        let mut env = MemEnv::default();
+        enable(&p, &mut env, &rec).unwrap();
+        let mut s = fs::read_to_string(&p.user_cfg).unwrap();
+        s.push_str("c = 3\r\n");
+        fs::write(&p.user_cfg, s).unwrap();
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert_eq!(
+            fs::read(&p.user_cfg).unwrap(),
+            b"\xEF\xBB\xBFa = 1\r\nserver.game.telemetry.enabled=0\r\nb = 2\r\nc = 3\r\n"
+        );
+        assert!(!backup_path(&p).exists());
+    }
+
+    #[test]
+    fn disable_removes_added_line_only() {
+        let d = tempdir("addedline");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        fs::write(&p.user_cfg, "a = 1\n").unwrap();
+        let mut env = MemEnv::default();
+        enable(&p, &mut env, &rec).unwrap();
+        let mut s = fs::read_to_string(&p.user_cfg).unwrap();
+        s.insert_str(0, "z = 0\n");
+        fs::write(&p.user_cfg, s).unwrap();
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert_eq!(fs::read_to_string(&p.user_cfg).unwrap(), "z = 0\na = 1\n");
+    }
+
+    #[test]
+    fn created_cfg_kept_when_user_added_lines() {
+        let d = tempdir("created-edited");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        let mut env = MemEnv::default();
+        enable(&p, &mut env, &rec).unwrap();
+        let mut s = fs::read_to_string(&p.user_cfg).unwrap();
+        s.push_str("r_DisplayInfo = 1\n");
+        fs::write(&p.user_cfg, s).unwrap();
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert_eq!(
+            fs::read_to_string(&p.user_cfg).unwrap(),
+            "r_DisplayInfo = 1\n"
+        );
+    }
+
+    #[test]
+    fn created_cfg_deleted_when_only_whitespace_remains() {
+        let d = tempdir("created-ws");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        let mut env = MemEnv::default();
+        enable(&p, &mut env, &rec).unwrap();
+        let mut s = fs::read_to_string(&p.user_cfg).unwrap();
+        s.push_str("\n  \n");
+        fs::write(&p.user_cfg, s).unwrap();
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert!(!p.user_cfg.exists());
+    }
+
+    #[test]
+    fn disable_restores_previous_env_values() {
+        let d = tempdir("envprev");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        let mut env = MemEnv::default();
+        env.0.insert(ENV_ENABLED.into(), "1".into());
+        enable(&p, &mut env, &rec).unwrap();
+        assert_eq!(env.get(ENV_ENABLED).as_deref(), Some("true"));
+        assert_eq!(env.get(ENV_PORT).as_deref(), Some(DEFAULT_PORT));
+        enable(&p, &mut env, &rec).unwrap();
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert_eq!(env.get(ENV_ENABLED).as_deref(), Some("1"));
+        assert_eq!(env.get(ENV_PORT), None);
+    }
+
+    #[test]
+    fn legacy_single_record_is_still_revertible() {
+        // Ancien format : un seul enregistrement global, sauvegarde `.bak` à côté de user.cfg.
+        let d = tempdir("legacy");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        let original = "a = 1\n";
+        fs::write(backup_path(&p), original).unwrap();
+        fs::write(&p.user_cfg, edit_cfg(original.as_bytes())).unwrap();
+        fs::write(
+            &rec,
+            r#"{"created_env":["GRPC_CLIENT_SERVER_ENABLED","GRPC_CLIENT_SERVER_PORT"],"cfg_was_absent":false}"#,
+        )
+        .unwrap();
+        let mut env = MemEnv::default();
+        env.0.insert(ENV_ENABLED.into(), "true".into());
+        env.0.insert(ENV_PORT.into(), DEFAULT_PORT.into());
+
+        disable(&p, &mut env, &rec).unwrap();
+        assert_eq!(fs::read_to_string(&p.user_cfg).unwrap(), original);
+        assert!(!backup_path(&p).exists());
+        assert!(env.0.is_empty());
+        assert!(!rec.exists());
+
+        // Ancien format, user.cfg créé par l'app.
+        let d = tempdir("legacy-absent");
+        let p = paths_in(&d);
+        let rec = d.join("setup.json");
+        fs::write(&p.user_cfg, edit_cfg(&[])).unwrap();
+        fs::write(&rec, r#"{"created_env":[],"cfg_was_absent":true}"#).unwrap();
+        disable(&p, &mut MemEnv::default(), &rec).unwrap();
+        assert!(!p.user_cfg.exists());
     }
 
     #[test]
