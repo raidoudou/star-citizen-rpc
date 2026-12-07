@@ -1,3 +1,5 @@
+pub mod state;
+
 /// Dépôt GitHub du projet, au format `<owner>/<repo>`.
 pub const REPO: &str = "raidoudou/star-citizen-rpc";
 
