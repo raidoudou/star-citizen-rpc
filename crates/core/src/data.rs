@@ -1,0 +1,250 @@
+//! Bundle de données remplaçable (règles de log, chemins de télémétrie,
+//! vaisseaux, systèmes, régions) et sa validation.
+
+use std::collections::HashMap;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("invalid JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("data version must be >= 1")]
+    BadVersion,
+    #[error("rule '{rule}': invalid regex: {source}")]
+    BadRegex { rule: String, source: regex::Error },
+    #[error("rule '{rule}': missing named group '{group}'")]
+    MissingGroup { rule: String, group: &'static str },
+    #[error("telemetry path '{field}' must not reference uec_balance")]
+    ForbiddenPath { field: &'static str },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogEventKind {
+    LoadingScreenClosed,
+    JoinPu,
+    ArmisticeEnter,
+    ArmisticeLeave,
+    JurisdictionEnter,
+    QuantumArrived,
+    TelemetryPort,
+    Handle,
+    VehicleControlReleased,
+}
+
+/// Groupes nommés que le motif d'un événement doit contenir.
+pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
+    match kind {
+        LogEventKind::LoadingScreenClosed => &["map"],
+        LogEventKind::JoinPu => &["shard"],
+        LogEventKind::JurisdictionEnter => &["name"],
+        LogEventKind::TelemetryPort => &["port"],
+        LogEventKind::Handle => &["handle"],
+        LogEventKind::VehicleControlReleased => &["class"],
+        LogEventKind::ArmisticeEnter
+        | LogEventKind::ArmisticeLeave
+        | LogEventKind::QuantumArrived => &[],
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleDef {
+    pub id: String,
+    pub pattern: String,
+    pub event: LogEventKind,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelemetryPaths {
+    pub locomotion: Option<String>,
+    pub crew_role: Option<String>,
+    pub vehicle_class: Option<String>,
+    pub vehicle_type: Option<String>,
+    pub is_landed: Option<String>,
+    pub quantum_destination: Option<String>,
+    pub quantum_eta_seconds: Option<String>,
+    pub uec_balance: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShipInfo {
+    pub name: String,
+    pub manufacturer: String,
+    pub mfr_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionName {
+    pub fr: String,
+    pub en: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataBundle {
+    pub version: u32,
+    pub log_rules: Vec<RuleDef>,
+    pub telemetry_paths: TelemetryPaths,
+    pub ships: HashMap<String, ShipInfo>,
+    pub systems: HashMap<String, String>,
+    pub regions: HashMap<String, RegionName>,
+}
+
+impl DataBundle {
+    /// Parse et valide un bundle JSON.
+    pub fn parse(json: &str) -> Result<DataBundle, DataError> {
+        let bundle: DataBundle = serde_json::from_str(json)?;
+        bundle.validate()?;
+        Ok(bundle)
+    }
+
+    /// Bundle embarqué dans le binaire (toujours valide, vérifié par test).
+    pub fn embedded() -> DataBundle {
+        DataBundle::parse(include_str!("../../../data/sc-rpc-data.json"))
+            .expect("embedded data bundle is valid")
+    }
+
+    fn validate(&self) -> Result<(), DataError> {
+        if self.version < 1 {
+            return Err(DataError::BadVersion);
+        }
+        for rule in &self.log_rules {
+            let re = Regex::new(&rule.pattern).map_err(|source| DataError::BadRegex {
+                rule: rule.id.clone(),
+                source,
+            })?;
+            for &group in required_groups(rule.event) {
+                if !re.capture_names().flatten().any(|n| n == group) {
+                    return Err(DataError::MissingGroup {
+                        rule: rule.id.clone(),
+                        group,
+                    });
+                }
+            }
+        }
+        let p = &self.telemetry_paths;
+        let others = [
+            ("locomotion", &p.locomotion),
+            ("crew_role", &p.crew_role),
+            ("vehicle_class", &p.vehicle_class),
+            ("vehicle_type", &p.vehicle_type),
+            ("is_landed", &p.is_landed),
+            ("quantum_destination", &p.quantum_destination),
+            ("quantum_eta_seconds", &p.quantum_eta_seconds),
+        ];
+        for (field, path) in others {
+            if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
+                return Err(DataError::ForbiddenPath { field });
+            }
+        }
+        Ok(())
+    }
+
+    /// Nom affichable d'un vaisseau à partir de sa classe en jeu
+    /// (suffixe d'entité `_\d{9,}$` ignoré). Repli : préfixe constructeur
+    /// retiré, `_` remplacé par des espaces.
+    pub fn ship_display(&self, class_name: &str) -> (String, Option<&ShipInfo>) {
+        let base = strip_entity_id(class_name);
+        if let Some(info) = self.ships.get(base) {
+            return (info.name.clone(), Some(info));
+        }
+        let mut parts: Vec<&str> = base.split('_').collect();
+        if parts.len() > 1 {
+            parts.remove(0);
+        }
+        (parts.join(" "), None)
+    }
+}
+
+/// Retire un suffixe `_` + au moins 9 chiffres.
+fn strip_entity_id(s: &str) -> &str {
+    match s.rfind('_') {
+        Some(i) => {
+            let digits = &s[i + 1..];
+            if digits.len() >= 9 && digits.bytes().all(|b| b.is_ascii_digit()) {
+                &s[..i]
+            } else {
+                s
+            }
+        }
+        None => s,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn embedded_json() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../../data/sc-rpc-data.json")).unwrap()
+    }
+
+    #[test]
+    fn embedded_bundle_is_valid() {
+        DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
+        assert_eq!(DataBundle::embedded().version, 1);
+    }
+
+    #[test]
+    fn rejects_uec_balance_path_outside_its_field() {
+        let mut v = embedded_json();
+        v["telemetry_paths"]["locomotion"] = "actor.state.uec_balance".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(err, DataError::ForbiddenPath { .. }));
+
+        let mut v = embedded_json();
+        v["telemetry_paths"]["uec_balance"] = "actor.state.uec_balance".into();
+        assert!(DataBundle::parse(&v.to_string()).is_ok());
+    }
+
+    #[test]
+    fn rejects_rule_missing_named_group() {
+        let mut v = embedded_json();
+        v["log_rules"][1]["pattern"] = "<Join PU> .*shard\\[([^\\]]+)\\]".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(
+            err,
+            DataError::MissingGroup { group: "shard", .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_bad_regex() {
+        let mut v = embedded_json();
+        v["log_rules"][0]["pattern"] = "(".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(err, DataError::BadRegex { .. }));
+    }
+
+    #[test]
+    fn rejects_version_zero_and_bad_json() {
+        let mut v = embedded_json();
+        v["version"] = 0.into();
+        assert!(matches!(
+            DataBundle::parse(&v.to_string()).unwrap_err(),
+            DataError::BadVersion
+        ));
+        assert!(matches!(
+            DataBundle::parse("{").unwrap_err(),
+            DataError::Json(_)
+        ));
+    }
+
+    #[test]
+    fn required_groups_per_event() {
+        assert_eq!(required_groups(LogEventKind::JoinPu), &["shard"]);
+        assert!(required_groups(LogEventKind::QuantumArrived).is_empty());
+    }
+
+    #[test]
+    fn ship_display_strips_entity_id_and_falls_back() {
+        let d = DataBundle::embedded();
+        let (name, info) = d.ship_display("RSI_Perseus_000000000123");
+        assert_eq!(name, "Perseus");
+        assert_eq!(info.unwrap().mfr_code, "rsi");
+        let (name, info) = d.ship_display("XNAA_Unknown_Ship");
+        assert_eq!(name, "Unknown Ship");
+        assert!(info.is_none());
+        assert_eq!(d.ship_display("Solo_123456789").0, "Solo");
+    }
+}

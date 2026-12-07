@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "log_rules": [
+    { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
+    { "id": "join_pu", "event": "join_pu", "pattern": "<Join PU> .*shard\\[(?P<shard>[^\\]]+)\\]" },
+    { "id": "armistice_enter", "event": "armistice_enter", "pattern": "Entering Armistice Zone" },
+    { "id": "armistice_leave", "event": "armistice_leave", "pattern": "Leaving Armistice Zone" },
+    { "id": "jurisdiction_enter", "event": "jurisdiction_enter", "pattern": "Entered (?P<name>.+?) Jurisdiction" },
+    { "id": "quantum_arrived", "event": "quantum_arrived", "pattern": "<Quantum Drive Arrived" },
+    { "id": "telemetry_port", "event": "telemetry_port", "pattern": "GameTelemetryService\\]: 127\\.0\\.0\\.1:(?P<port>\\d+)" },
+    { "id": "handle", "event": "handle", "pattern": "Handle\\[(?P<handle>[^\\]]+)\\]" },
+    { "id": "vehicle_control_released", "event": "vehicle_control_released", "pattern": "releasing control token for '(?P<class>[A-Za-z0-9_]+)'" }
+  ],
+  "telemetry_paths": {
+    "locomotion": "actor.state.locomotion",
+    "crew_role": "actor.state.crew_role",
+    "vehicle_class": "vehicle.state.class_name",
+    "vehicle_type": "vehicle.state.type",
+    "is_landed": "vehicle.state.flight.state.is_landed",
+    "quantum_destination": null,
+    "quantum_eta_seconds": null,
+    "uec_balance": "actor.state.uec_balance"
+  },
+  "ships": {
+    "RSI_Perseus": { "name": "Perseus", "manufacturer": "Roberts Space Industries", "mfr_code": "rsi" },
+    "AEGS_Gladius": { "name": "Gladius", "manufacturer": "Aegis Dynamics", "mfr_code": "aegs" },
+    "AEGS_Avenger_Titan": { "name": "Avenger Titan", "manufacturer": "Aegis Dynamics", "mfr_code": "aegs" },
+    "DRAK_Cutlass_Black": { "name": "Cutlass Black", "manufacturer": "Drake Interplanetary", "mfr_code": "drak" },
+    "DRAK_Cutter": { "name": "Cutter", "manufacturer": "Drake Interplanetary", "mfr_code": "drak" },
+    "MISC_Freelancer": { "name": "Freelancer", "manufacturer": "Musashi Industrial & Starflight Concern", "mfr_code": "misc" },
+    "MISC_Prospector": { "name": "Prospector", "manufacturer": "Musashi Industrial & Starflight Concern", "mfr_code": "misc" },
+    "RSI_Constellation_Andromeda": { "name": "Constellation Andromeda", "manufacturer": "Roberts Space Industries", "mfr_code": "rsi" },
+    "CRUS_Starlifter_C2": { "name": "C2 Hercules", "manufacturer": "Crusader Industries", "mfr_code": "crus" },
+    "ANVL_Carrack": { "name": "Carrack", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
+    "ANVL_Arrow": { "name": "Arrow", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" }
+  },
+  "systems": {
+    "Stanton": "Stanton",
+    "Pyro": "Pyro",
+    "Nyx": "Nyx"
+  },
+  "regions": {
+    "use1": { "fr": "US Est", "en": "US East" },
+    "usw2": { "fr": "US Ouest", "en": "US West" },
+    "euw1": { "fr": "Europe", "en": "Europe" },
+    "apse2": { "fr": "Asie-Pacifique", "en": "Asia-Pacific" }
+  }
+}
