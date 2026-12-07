@@ -105,7 +105,7 @@ pub fn save_settings(
         .filter(|u| !u.is_empty());
 
     let saved = s.save(&state.settings_path());
-    state.apply_settings(&app, s.clone());
+    state.apply_settings(s.clone());
     tray::refresh(&app, s.lang, state.paused());
     saved.map_err(|e| CmdError::with("settings.save_failed", e))?;
 
@@ -122,7 +122,7 @@ pub fn save_settings(
             let mut actual = s.clone();
             actual.autostart = manager.is_enabled().unwrap_or(false);
             let _ = actual.save(&state.settings_path());
-            state.apply_settings(&app, actual);
+            state.apply_settings(actual);
             return Err(CmdError::with("settings.autostart_failed", e));
         }
     }

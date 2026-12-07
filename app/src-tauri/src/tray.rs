@@ -78,8 +78,7 @@ pub fn setup(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let state = app.state::<AppState>();
-                    let paused = !state.paused();
-                    state.set_paused(&app, paused);
+                    state.toggle_pause();
                     tray_lang_refresh(&app, &state);
                 });
             }

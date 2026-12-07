@@ -7,7 +7,7 @@ mod tray;
 
 use sc_rpc_core::engine::AppDirs;
 use sc_rpc_core::settings::Settings;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
 use app_state::AppState;
@@ -46,7 +46,17 @@ pub fn run() {
             };
             let settings = Settings::load(&dirs.config.join("settings.json"));
             let lang = settings.lang;
-            app.manage(AppState::new(dirs, settings, demo));
+            let handle = app.handle().clone();
+            let sink: app_state::Sink = std::sync::Arc::new(move |status| {
+                let _ = handle.emit("status-changed", status.clone());
+            });
+            app.manage(AppState::new(
+                dirs,
+                settings,
+                demo,
+                app_state::real_launch(),
+                sink,
+            ));
 
             tray::setup(app.handle(), lang)?;
 
@@ -63,7 +73,7 @@ pub fn run() {
                 }
             }
 
-            app.state::<AppState>().start(app.handle());
+            app.state::<AppState>().start();
             Ok(())
         })
         .build(tauri::generate_context!())
