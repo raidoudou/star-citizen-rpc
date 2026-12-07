@@ -315,9 +315,23 @@ impl Core {
     }
 
     fn poll_log(&mut self) {
-        let Some(tailer) = self.game.as_mut().and_then(|g| g.tailer.as_mut()) else {
+        let Some(game) = self.game.as_mut() else {
             return;
         };
+        let started = game.started;
+        let Some(tailer) = game.tailer.as_mut() else {
+            return;
+        };
+        // Un Game.log plus ancien que le processus appartient à la session précédente.
+        let mtime = game
+            .paths
+            .as_ref()
+            .and_then(|p| std::fs::metadata(&p.game_log).ok())
+            .and_then(|m| m.modified().ok());
+        if mtime.is_some_and(|m| m < started) {
+            self.log_health = SourceHealth::Waiting("log.waiting_game".into());
+            return;
+        }
         match tailer.poll() {
             Ok(out) => {
                 self.log_health = SourceHealth::Ok;
@@ -331,6 +345,12 @@ impl Core {
                     self.state.game_running = running;
                     self.state.session_start = start;
                     self.state.channel = channel;
+                    // L'ancien port est périmé avec l'ancien journal.
+                    self.port = None;
+                    if let Some(t) = &self.telemetry {
+                        t.port_tx.send_replace(None);
+                        self.telemetry_health = SourceHealth::Waiting("telemetry.no_port".into());
+                    }
                 }
                 for line in &out.lines {
                     if let Some(ev) = self.rules.match_line(line) {
@@ -578,6 +598,17 @@ mod tests {
     }
 
     fn start(log_content: &str, settings: Settings) -> Fixture {
+        let started = SystemTime::now() - Duration::from_secs(60);
+        start_at(log_content, settings, started, None)
+    }
+
+    /// `log_mtime` : date de modification imposée au Game.log initial.
+    fn start_at(
+        log_content: &str,
+        settings: Settings,
+        started: SystemTime,
+        log_mtime: Option<SystemTime>,
+    ) -> Fixture {
         let tmp = tempfile::tempdir().unwrap();
         let live = tmp.path().join("StarCitizen").join("LIVE");
         let bin = live.join("Bin64");
@@ -586,7 +617,15 @@ mod tests {
         fs::write(&exe, b"MZ dummy").unwrap();
         let log = live.join("Game.log");
         fs::write(&log, log_content).unwrap();
-        let probe: ProbeCell = Arc::new(Mutex::new(Some((exe.clone(), SystemTime::now()))));
+        if let Some(m) = log_mtime {
+            fs::File::options()
+                .write(true)
+                .open(&log)
+                .unwrap()
+                .set_modified(m)
+                .unwrap();
+        }
+        let probe: ProbeCell = Arc::new(Mutex::new(Some((exe.clone(), started))));
         let transport = FakeTransport::default();
         let dirs = AppDirs {
             config: tmp.path().join("config"),
@@ -676,8 +715,8 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
         wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
 
-        // Nouveau processus (autre heure de démarrage) + log recréé vide de système.
-        fs::write(&f.log, "").unwrap();
+        // Nouveau processus (démarré après la dernière écriture du log) ; le log
+        // reste intact mais appartient à l'ancienne session : état remis à zéro.
         *f.probe.lock().unwrap() =
             Some((f.exe.clone(), SystemTime::now() + Duration::from_secs(5)));
         let st = wait_for(&mut f.status, |s| {
@@ -685,6 +724,27 @@ mod tests {
         })
         .await;
         assert_eq!(st.game.as_deref(), Some("LIVE"));
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_ignores_log_older_than_process_until_rewritten() {
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}"),
+            Settings::default_fr(),
+            SystemTime::now(),
+            Some(old),
+        );
+        // Le jeu est détecté, mais rien de l'ancien log ne doit apparaître.
+        let st = wait_for(&mut f.status, |s| s.game.is_some()).await;
+        assert!(st.presence.unwrap().state.is_none());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(f.status.borrow().presence.as_ref().unwrap().state.is_none());
+
+        // Le jeu réécrit son log (mtime actuel, postérieur au démarrage du processus).
+        fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
         f.handle.take().unwrap().shutdown();
     }
 }
