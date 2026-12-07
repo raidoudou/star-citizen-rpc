@@ -366,7 +366,10 @@ mod tests {
 
     #[test]
     fn unix_millis_and_button_limit() {
-        assert_eq!(unix_millis(UNIX_EPOCH + Duration::from_secs(1234)), 1_234_000);
+        assert_eq!(
+            unix_millis(UNIX_EPOCH + Duration::from_secs(1234)),
+            1_234_000
+        );
         let b: Vec<(String, String)> = (0..3).map(|i| (format!("l{i}"), "u".into())).collect();
         assert_eq!(limited_buttons(&b).len(), 2);
     }
