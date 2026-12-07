@@ -1,0 +1,690 @@
+//! Moteur d'orchestration : sonde le processus, suit `Game.log`, reçoit la
+//! télémétrie, tient l'état du joueur et publie la présence Discord.
+
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::Serialize;
+use tokio::sync::{mpsc, watch};
+
+use crate::data::DataBundle;
+use crate::datasync::{self, DATA_PUBKEY};
+use crate::discord::{DiscordTransport, Publisher};
+use crate::log::rules::{region_code, LogEvent, LogRules};
+use crate::log::tailer::LogTailer;
+use crate::presence::{build_presence, Presence};
+use crate::process::{paths_from_dir, paths_from_exe, GamePaths, ProcessProbe};
+use crate::settings::Settings;
+use crate::state::{GameMode, PlayerState, Source, Zone};
+use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
+use crate::telemetry::schema::load_pool;
+use crate::telemetry::snapshot::TelemetrySnapshot;
+
+/// Période de la boucle (courte en test).
+#[cfg(not(test))]
+const LOOP_INTERVAL: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const LOOP_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Toutes les clés i18n que le moteur peut émettre dans `SourceHealth`.
+pub const HEALTH_KEYS: &[&str] = &[
+    "log.missing",
+    "log.waiting_game",
+    "telemetry.waiting_game",
+    "telemetry.no_port",
+    "telemetry.schema_missing",
+    "telemetry.disconnected",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum SourceHealth {
+    Ok,
+    /// Clé i18n.
+    Waiting(String),
+    /// Clé i18n.
+    Off(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineStatus {
+    /// Canal du jeu en cours (`LIVE`, ...), `None` si le jeu est fermé.
+    pub game: Option<String>,
+    pub log: SourceHealth,
+    pub telemetry: SourceHealth,
+    pub discord: bool,
+    pub data_version: u32,
+    pub presence: Option<Presence>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AppDirs {
+    pub config: PathBuf,
+    pub cache: PathBuf,
+    pub data: PathBuf,
+}
+
+enum Command {
+    Settings(Box<Settings>),
+    Data(Box<DataBundle>),
+    Shutdown,
+}
+
+pub struct Engine;
+
+pub struct EngineHandle {
+    cmd_tx: mpsc::UnboundedSender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EngineHandle {
+    pub fn set_settings(&self, settings: Settings) {
+        let _ = self.cmd_tx.send(Command::Settings(Box::new(settings)));
+    }
+
+    pub fn set_data(&self, data: DataBundle) {
+        let _ = self.cmd_tx.send(Command::Data(Box::new(data)));
+    }
+
+    /// Efface la présence, arrête la télémétrie et attend la fin du moteur.
+    pub fn shutdown(mut self) {
+        let _ = self.cmd_tx.send(Command::Shutdown);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Engine {
+    pub fn start(
+        settings: Settings,
+        dirs: AppDirs,
+        probe: Box<dyn ProcessProbe + Send>,
+        transport: Box<dyn DiscordTransport + Send>,
+    ) -> (EngineHandle, watch::Receiver<EngineStatus>) {
+        let data = datasync::load_best(&dirs.cache, DATA_PUBKEY);
+        let (status_tx, status_rx) = watch::channel(EngineStatus {
+            game: None,
+            log: SourceHealth::Waiting("log.waiting_game".into()),
+            telemetry: SourceHealth::Waiting("telemetry.waiting_game".into()),
+            discord: false,
+            data_version: data.version,
+            presence: None,
+        });
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let core = Core::new(settings, dirs, data, probe, transport, status_tx);
+        let thread = std::thread::Builder::new()
+            .name("sc-rpc-engine".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("engine runtime");
+                rt.block_on(core.run(cmd_rx));
+            })
+            .expect("engine thread");
+        (
+            EngineHandle {
+                cmd_tx,
+                thread: Some(thread),
+            },
+            status_rx,
+        )
+    }
+}
+
+/// Adaptateur `Box<dyn DiscordTransport + Send>` -> `DiscordTransport`.
+struct BoxedTransport(Box<dyn DiscordTransport + Send>);
+
+impl DiscordTransport for BoxedTransport {
+    fn connect(&mut self) -> Result<(), String> {
+        self.0.connect()
+    }
+    fn set(&mut self, a: &Presence) -> Result<(), String> {
+        self.0.set(a)
+    }
+    fn clear(&mut self) -> Result<(), String> {
+        self.0.clear()
+    }
+}
+
+/// Partie de l'état propre à une instance du jeu.
+struct GameCtx {
+    started: SystemTime,
+    paths: Option<GamePaths>,
+    tailer: Option<LogTailer>,
+}
+
+struct Telemetry {
+    task: tokio::task::JoinHandle<()>,
+    port_tx: watch::Sender<Option<u16>>,
+}
+
+struct Core {
+    settings: Settings,
+    dirs: AppDirs,
+    data: DataBundle,
+    rules: LogRules,
+    probe: Box<dyn ProcessProbe + Send>,
+    publisher: Publisher<BoxedTransport>,
+    state: PlayerState,
+    game: Option<GameCtx>,
+    log_health: SourceHealth,
+    telemetry_health: SourceHealth,
+    telemetry: Option<Telemetry>,
+    telem_rx: Option<mpsc::Receiver<TelemetryEvent>>,
+    /// Dernier port lu dans `Game.log` (conservé si la télémétrie redémarre).
+    port: Option<u16>,
+    read_uec_tx: watch::Sender<bool>,
+    status_tx: watch::Sender<EngineStatus>,
+}
+
+fn compile(data: &DataBundle) -> LogRules {
+    LogRules::compile(&data.log_rules).expect("validated bundle compiles")
+}
+
+fn waiting_game() -> (SourceHealth, SourceHealth) {
+    (
+        SourceHealth::Waiting("log.waiting_game".into()),
+        SourceHealth::Waiting("telemetry.waiting_game".into()),
+    )
+}
+
+impl Core {
+    fn new(
+        settings: Settings,
+        dirs: AppDirs,
+        data: DataBundle,
+        probe: Box<dyn ProcessProbe + Send>,
+        transport: Box<dyn DiscordTransport + Send>,
+        status_tx: watch::Sender<EngineStatus>,
+    ) -> Core {
+        let (log_health, telemetry_health) = waiting_game();
+        let (read_uec_tx, _) = watch::channel(settings.show_uec);
+        Core {
+            rules: compile(&data),
+            settings,
+            dirs,
+            data,
+            probe,
+            publisher: Publisher::new(BoxedTransport(transport)),
+            state: PlayerState::default(),
+            game: None,
+            log_health,
+            telemetry_health,
+            telemetry: None,
+            telem_rx: None,
+            port: None,
+            read_uec_tx,
+            status_tx,
+        }
+    }
+
+    async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<Command>) {
+        let mut interval = tokio::time::interval(LOOP_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => self.step(),
+                cmd = cmd_rx.recv() => match cmd {
+                    Some(Command::Settings(s)) => self.apply_settings(*s),
+                    Some(Command::Data(d)) => self.apply_data(*d),
+                    Some(Command::Shutdown) | None => break,
+                },
+                ev = recv_telemetry(&mut self.telem_rx) => match ev {
+                    Some(ev) => self.on_telemetry(ev),
+                    None => self.telem_rx = None,
+                },
+            }
+            self.publish();
+        }
+        self.stop_telemetry();
+        self.state = PlayerState::default();
+        self.publish();
+    }
+
+    /// Un cycle : processus, journal, expiration.
+    fn step(&mut self) {
+        match self.probe.find_game_exe() {
+            None => {
+                if self.game.is_some() {
+                    self.on_game_closed();
+                }
+            }
+            Some((exe, started)) => {
+                if self.game.as_ref().map(|g| g.started) != Some(started) {
+                    self.on_new_game(&exe, started);
+                }
+                self.retry_paths();
+                self.poll_log();
+            }
+        }
+        self.state.expire(SystemTime::now());
+    }
+
+    fn resolve_paths(&self, exe: &std::path::Path) -> Option<GamePaths> {
+        paths_from_exe(exe).or_else(|| self.settings.game_dir.as_deref().and_then(paths_from_dir))
+    }
+
+    fn on_new_game(&mut self, exe: &std::path::Path, started: SystemTime) {
+        self.stop_telemetry();
+        self.port = None;
+        self.state = PlayerState {
+            game_running: true,
+            session_start: Some(started),
+            ..PlayerState::default()
+        };
+        let paths = self.resolve_paths(exe);
+        self.game = Some(GameCtx {
+            started,
+            paths: None,
+            tailer: None,
+        });
+        self.log_health = SourceHealth::Off("log.missing".into());
+        self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+        self.set_paths(paths);
+    }
+
+    /// Réessaie la résolution des chemins (réglage `game_dir` modifié en cours de partie).
+    fn retry_paths(&mut self) {
+        let Some(g) = &self.game else { return };
+        if g.paths.is_some() {
+            return;
+        }
+        let paths = self.settings.game_dir.as_deref().and_then(paths_from_dir);
+        self.set_paths(paths);
+    }
+
+    fn set_paths(&mut self, paths: Option<GamePaths>) {
+        let Some(paths) = paths else { return };
+        self.state.channel = Some(paths.channel.clone());
+        self.log_health = SourceHealth::Ok;
+        if let Some(g) = &mut self.game {
+            g.tailer = Some(LogTailer::new(paths.game_log.clone()));
+            g.paths = Some(paths);
+        }
+        self.start_telemetry();
+    }
+
+    fn on_game_closed(&mut self) {
+        self.stop_telemetry();
+        self.game = None;
+        self.port = None;
+        self.state = PlayerState::default();
+        (self.log_health, self.telemetry_health) = waiting_game();
+    }
+
+    fn poll_log(&mut self) {
+        let Some(tailer) = self.game.as_mut().and_then(|g| g.tailer.as_mut()) else {
+            return;
+        };
+        match tailer.poll() {
+            Ok(out) => {
+                self.log_health = SourceHealth::Ok;
+                if out.reset {
+                    let (running, start, channel) = (
+                        self.state.game_running,
+                        self.state.session_start,
+                        self.state.channel.take(),
+                    );
+                    self.state.reset_session();
+                    self.state.game_running = running;
+                    self.state.session_start = start;
+                    self.state.channel = channel;
+                }
+                for line in &out.lines {
+                    if let Some(ev) = self.rules.match_line(line) {
+                        self.on_log_event(ev);
+                    }
+                }
+            }
+            Err(_) => self.log_health = SourceHealth::Waiting("log.missing".into()),
+        }
+    }
+
+    fn on_log_event(&mut self, ev: LogEvent) {
+        let now = Instant::now();
+        let s = &mut self.state;
+        match ev {
+            LogEvent::LoadingScreenClosed { map } => {
+                if map.starts_with("Frontend") {
+                    crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
+                } else {
+                    let system = self.data.systems.get(&map).cloned().unwrap_or(map);
+                    crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
+                    crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                }
+            }
+            LogEvent::JoinPu { shard } => {
+                crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
+                crate::state::set(&mut s.region, region_code(&shard), Source::Log, now);
+            }
+            LogEvent::ArmisticeEnter => {
+                crate::state::set(&mut s.zone, Some(Zone::Armistice), Source::Log, now)
+            }
+            LogEvent::ArmisticeLeave => crate::state::set(&mut s.zone, None, Source::Log, now),
+            LogEvent::JurisdictionEnter { name } => crate::state::set(
+                &mut s.zone,
+                Some(Zone::Jurisdiction(name)),
+                Source::Log,
+                now,
+            ),
+            LogEvent::QuantumArrived => crate::state::set(&mut s.quantum, None, Source::Log, now),
+            LogEvent::TelemetryPort(p) => self.on_port(p),
+            LogEvent::Handle(h) => crate::state::set(&mut s.handle, Some(h), Source::Log, now),
+            LogEvent::VehicleControlReleased { .. } => {
+                crate::state::set(&mut s.crew_role, None, Source::Log, now)
+            }
+        }
+    }
+
+    fn on_port(&mut self, port: u16) {
+        self.port = Some(port);
+        if let Some(t) = &self.telemetry {
+            t.port_tx.send_replace(Some(port));
+            if self.telemetry_health == SourceHealth::Waiting("telemetry.no_port".into()) {
+                self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
+            }
+        }
+    }
+
+    fn on_telemetry(&mut self, ev: TelemetryEvent) {
+        match ev {
+            TelemetryEvent::Connected(_) => self.telemetry_health = SourceHealth::Ok,
+            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(snap),
+            TelemetryEvent::Disconnected(_) => {
+                self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
+                self.state.clear_source(Source::Telemetry);
+            }
+        }
+    }
+
+    fn apply_snapshot(&mut self, snap: TelemetrySnapshot) {
+        use crate::state::set;
+        let now = Instant::now();
+        let s = &mut self.state;
+        set(&mut s.activity, snap.activity, Source::Telemetry, now);
+        set(&mut s.crew_role, snap.crew_role, Source::Telemetry, now);
+        set(
+            &mut s.vehicle_class,
+            snap.vehicle_class,
+            Source::Telemetry,
+            now,
+        );
+        set(
+            &mut s.vehicle_kind,
+            snap.vehicle_kind,
+            Source::Telemetry,
+            now,
+        );
+        set(&mut s.quantum, snap.quantum, Source::Telemetry, now);
+        if self.settings.show_uec {
+            set(&mut s.uec, snap.uec_balance, Source::Telemetry, now);
+        }
+    }
+
+    fn start_telemetry(&mut self) {
+        self.stop_telemetry();
+        let Some(paths) = self.game.as_ref().and_then(|g| g.paths.as_ref()) else {
+            self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+            return;
+        };
+        let pool = match load_pool(&paths.exe, &self.dirs.cache) {
+            Ok(pool) => pool,
+            Err(_) => {
+                self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+                return;
+            }
+        };
+        let (port_tx, port_rx) = watch::channel(self.port);
+        let (ev_tx, ev_rx) = mpsc::channel(64);
+        let task = spawn_telemetry(
+            port_rx,
+            pool,
+            self.data.telemetry_paths.clone(),
+            self.read_uec_tx.subscribe(),
+            ev_tx,
+        );
+        self.telemetry = Some(Telemetry { task, port_tx });
+        self.telem_rx = Some(ev_rx);
+        self.telemetry_health = SourceHealth::Waiting(
+            if self.port.is_some() {
+                "telemetry.disconnected"
+            } else {
+                "telemetry.no_port"
+            }
+            .into(),
+        );
+    }
+
+    fn stop_telemetry(&mut self) {
+        if let Some(t) = self.telemetry.take() {
+            t.task.abort();
+        }
+        self.telem_rx = None;
+        self.state.clear_source(Source::Telemetry);
+        if self.game.is_none() {
+            self.telemetry_health = waiting_game().1;
+        }
+    }
+
+    fn apply_settings(&mut self, settings: Settings) {
+        self.read_uec_tx.send_replace(settings.show_uec);
+        if !settings.show_uec {
+            self.state.uec = None;
+        }
+        self.settings = settings;
+    }
+
+    fn apply_data(&mut self, data: DataBundle) {
+        let Ok(rules) = LogRules::compile(&data.log_rules) else {
+            return;
+        };
+        let paths_changed = data.telemetry_paths != self.data.telemetry_paths;
+        self.rules = rules;
+        self.data = data;
+        if paths_changed && self.game.as_ref().is_some_and(|g| g.paths.is_some()) {
+            self.start_telemetry();
+        }
+    }
+
+    /// Construit la présence, la publie et met à jour le statut s'il a changé.
+    fn publish(&mut self) {
+        let now = Instant::now();
+        let presence = build_presence(&self.state, &self.settings, &self.data);
+        self.publisher.update(presence.clone(), now);
+        self.publisher.tick(now);
+        let status = EngineStatus {
+            game: self.state.game_running.then(|| {
+                self.state
+                    .channel
+                    .clone()
+                    .unwrap_or_else(|| "UNKNOWN".to_string())
+            }),
+            log: self.log_health.clone(),
+            telemetry: self.telemetry_health.clone(),
+            discord: self.publisher.connected(),
+            data_version: self.data.version,
+            presence,
+        };
+        self.status_tx.send_if_modified(|cur| {
+            if *cur == status {
+                false
+            } else {
+                *cur = status;
+                true
+            }
+        });
+    }
+}
+
+async fn recv_telemetry(rx: &mut Option<mpsc::Receiver<TelemetryEvent>>) -> Option<TelemetryEvent> {
+    match rx {
+        Some(r) => r.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::{Arc, Mutex};
+
+    type ProbeCell = Arc<Mutex<Option<(PathBuf, SystemTime)>>>;
+
+    struct FakeProbe(ProbeCell);
+
+    impl ProcessProbe for FakeProbe {
+        fn find_game_exe(&mut self) -> Option<(PathBuf, SystemTime)> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeTransport(Arc<Mutex<Vec<String>>>);
+
+    impl DiscordTransport for FakeTransport {
+        fn connect(&mut self) -> Result<(), String> {
+            self.0.lock().unwrap().push("connect".into());
+            Ok(())
+        }
+        fn set(&mut self, a: &Presence) -> Result<(), String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("set:{}", a.details.clone().unwrap_or_default()));
+            Ok(())
+        }
+        fn clear(&mut self) -> Result<(), String> {
+            self.0.lock().unwrap().push("clear".into());
+            Ok(())
+        }
+    }
+
+    const JOIN: &str = "<2026-12-01T20:00:00.000Z> [Notice] <Join PU> address[1.2.3.4] port[64300] shard[pub_use1b_9999999_100] locationId[123]\n";
+    const STANTON: &str = "<2026-12-01T20:00:05.000Z> [Notice] Loading screen for Stanton : SC_Frontend closed after 12.3 seconds\n";
+    const PYRO: &str = "<2026-12-01T20:10:05.000Z> [Notice] Loading screen for Pyro : SC_Frontend closed after 9.0 seconds\n";
+    const HANDLE: &str = "<2026-12-01T20:01:00.000Z> [Notice] <AccountLoginCharacterStatus_Character> User Login Success - Handle[TestPilot] - Time[123]\n";
+
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        exe: PathBuf,
+        log: PathBuf,
+        probe: ProbeCell,
+        transport: FakeTransport,
+        handle: Option<EngineHandle>,
+        status: watch::Receiver<EngineStatus>,
+    }
+
+    fn start(log_content: &str, settings: Settings) -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let live = tmp.path().join("StarCitizen").join("LIVE");
+        let bin = live.join("Bin64");
+        fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("StarCitizen.exe");
+        fs::write(&exe, b"MZ dummy").unwrap();
+        let log = live.join("Game.log");
+        fs::write(&log, log_content).unwrap();
+        let probe: ProbeCell = Arc::new(Mutex::new(Some((exe.clone(), SystemTime::now()))));
+        let transport = FakeTransport::default();
+        let dirs = AppDirs {
+            config: tmp.path().join("config"),
+            cache: tmp.path().join("cache"),
+            data: tmp.path().join("data"),
+        };
+        let (handle, status) = Engine::start(
+            settings,
+            dirs,
+            Box::new(FakeProbe(probe.clone())),
+            Box::new(transport.clone()),
+        );
+        Fixture {
+            _tmp: tmp,
+            exe,
+            log,
+            probe,
+            transport,
+            handle: Some(handle),
+            status,
+        }
+    }
+
+    async fn wait_for(
+        rx: &mut watch::Receiver<EngineStatus>,
+        pred: impl FnMut(&EngineStatus) -> bool,
+    ) -> EngineStatus {
+        tokio::time::timeout(Duration::from_secs(10), rx.wait_for(pred))
+            .await
+            .expect("timed out waiting for status")
+            .expect("engine stopped")
+            .clone()
+    }
+
+    fn state_is(s: &EngineStatus, text: &str) -> bool {
+        s.presence.as_ref().and_then(|p| p.state.as_deref()) == Some(text)
+    }
+
+    #[tokio::test]
+    async fn engine_end_to_end_with_fakes() {
+        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+        let p = st.presence.unwrap();
+        assert_eq!(p.details.as_deref(), Some("Dans l'univers persistant"));
+        assert_eq!(st.game.as_deref(), Some("LIVE"));
+        assert_eq!(st.log, SourceHealth::Ok);
+        assert_eq!(
+            st.telemetry,
+            SourceHealth::Off("telemetry.schema_missing".into())
+        );
+        assert!(st.discord);
+        assert_eq!(st.data_version, DataBundle::embedded().version);
+        assert!(f.exe.is_file());
+
+        *f.probe.lock().unwrap() = None;
+        let st = wait_for(&mut f.status, |s| s.presence.is_none()).await;
+        assert_eq!(st.game, None);
+        assert_eq!(st.log, SourceHealth::Waiting("log.waiting_game".into()));
+        assert!(f.transport.0.lock().unwrap().contains(&"clear".to_string()));
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_resets_on_log_recreated() {
+        let settings = Settings {
+            show_handle: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{HANDLE}"), settings);
+        let st = wait_for(&mut f.status, |s| {
+            s.presence
+                .as_ref()
+                .and_then(|p| p.state.as_deref())
+                .is_some_and(|t| t.contains("Stanton") && t.contains("TestPilot"))
+        })
+        .await;
+        assert!(st.presence.is_some());
+
+        // Game.log recréé, plus petit : la session est réinitialisée (plus de pseudo).
+        fs::write(&f.log, PYRO).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_resets_state_on_new_process() {
+        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+
+        // Nouveau processus (autre heure de démarrage) + log recréé vide de système.
+        fs::write(&f.log, "").unwrap();
+        *f.probe.lock().unwrap() =
+            Some((f.exe.clone(), SystemTime::now() + Duration::from_secs(5)));
+        let st = wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| p.state.is_none())
+        })
+        .await;
+        assert_eq!(st.game.as_deref(), Some("LIVE"));
+        f.handle.take().unwrap().shutdown();
+    }
+}

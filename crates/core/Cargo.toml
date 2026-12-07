@@ -25,9 +25,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen"] }
 bytes = "1"
 discord-rich-presence = "1.1.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+minisign-verify = "0.3"
+base64 = "0.23.1"
 
 [dev-dependencies]
+minisign = "0.10"
 protox = "0.10.0"
+tempfile = "3.27.0"
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = { version = "0.14", default-features = false, features = ["transport", "router", "codegen"] }
 

@@ -1,5 +1,7 @@
 pub mod data;
+pub mod datasync;
 pub mod discord;
+pub mod engine;
 pub mod i18n;
 pub mod log;
 pub mod presence;

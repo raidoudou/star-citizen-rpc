@@ -18,6 +18,10 @@ pub enum DataError {
     MissingGroup { rule: String, group: &'static str },
     #[error("telemetry path '{field}' must not reference uec_balance")]
     ForbiddenPath { field: &'static str },
+    #[error("signature verification failed")]
+    BadSignature,
+    #[error("data update failed: {0}")]
+    Update(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
