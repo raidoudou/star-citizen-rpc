@@ -6,6 +6,8 @@ Everything in this folder (ship images, manufacturer logos and any other game ma
 
 Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved. This project is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies.
 
+Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are the adapted versions in this folder: each one is credited (source, author, license, changes) in [CREDITS.md](CREDITS.md). Reusing one means following that license and crediting it the same way.
+
 If you are a rights holder and want an image removed, open an issue and it will be taken down.
 
 ## Layout
@@ -23,6 +25,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 
 1. Put the PNG in its folder, named as above.
 2. Add its key (the file name without `.png`) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
-3. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
+3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
+4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
 
 The app only uses an image whose key is listed: an unlisted one falls back to the Discord asset (`ship`, `onfoot`...) or, for the small image, to none. The URLs point to the `main` branch, so an image is live once merged; Discord may keep showing the old version of a replaced image for a while.

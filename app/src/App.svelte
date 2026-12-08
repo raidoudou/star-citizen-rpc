@@ -53,5 +53,6 @@
       trademarks of Cloud Imperium Rights LLC. All rights reserved.
     </p>
     <p>{t("app.official_site")}</p>
+    <p>{t("app.image_credits")}</p>
   </footer>
 </main>

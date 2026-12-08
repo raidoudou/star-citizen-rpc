@@ -7,6 +7,8 @@ export const FR: Dict = {
   "app.unofficial":
     "Application de fan non officielle, ni approuvée par le groupe Cloud Imperium ou Roberts Space Industries, ni affiliée à eux. Tout le contenu du jeu est sous copyright Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd.",
   "app.official_site": "Site officiel : robertsspaceindustries.com",
+  "app.image_credits":
+    "Images de vaisseaux et de lieux : Star Citizen Wiki (starcitizen.tools), sous licence CC BY-SA 4.0, adaptées. Crédits : assets/game/CREDITS.md sur GitHub.",
 
   "update.available": "Mise à jour disponible :",
   "update.install": "Installer",
@@ -109,6 +111,8 @@ export const EN: Dict = {
   "app.unofficial":
     "Unofficial fan app, not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.",
   "app.official_site": "Official website: robertsspaceindustries.com",
+  "app.image_credits":
+    "Ship and place images: Star Citizen Wiki (starcitizen.tools), licensed under CC BY-SA 4.0, adapted. Credits: assets/game/CREDITS.md on GitHub.",
 
   "update.available": "Update available:",
   "update.install": "Install",
