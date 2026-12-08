@@ -20,7 +20,7 @@ The app checks for updates at startup and offers to install them.
 
 ## Telemetry (optional)
 
-Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds `server.game.telemetry.enabled` to `user.cfg` and sets two user environment variables (`GRPC_CLIENT_SERVER_ENABLED`, `GRPC_CLIENT_SERVER_PORT`). Then restart the RSI launcher, then the game. **Disable** reverts these changes: only the telemetry line is removed or set back to its original value, and your other `user.cfg` edits are kept. The actual port is read from `Game.log`.
+Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds the keys `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, local machine only), `grpc.client.server.port` and `server.game.telemetry.enabled` to `user.cfg`; the game ignores the ones its version does not know. Then restart the game. **Disable** reverts these changes: only these lines are removed or set back to their original values, and your other `user.cfg` edits are kept. The actual port is read from `Game.log`.
 
 ## Uninstalling
 
@@ -28,8 +28,8 @@ Before uninstalling, open the **Telemetry** tab and click **Disable** for each i
 
 If you already uninstalled, at most this remains:
 
-- the `server.game.telemetry.enabled = 1` line in `user.cfg` (channel folder, for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`): delete it, and `user.cfg.scrpc.bak` next to it if present;
-- the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`: delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
+- the `grpc.client.server.*` and `server.game.telemetry.enabled` lines in `user.cfg` (channel folder, for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`): delete them, and `user.cfg.scrpc.bak` next to it if present;
+- only with an older version of the app, the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`: delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
 
   ```powershell
   [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', $null, 'User')
