@@ -40,6 +40,9 @@
   "game_modes": {
     "EA_FreeFlight": "Arena Commander · Free Flight"
   },
+  "game_maps": {
+    "TheGoodDr": "The Good Doctor"
+  },
   "prison_locations": ["Klescher"],
   "ships": {
     "RSI_Perseus": { "name": "Perseus", "manufacturer": "Roberts Space Industries", "mfr_code": "rsi" },

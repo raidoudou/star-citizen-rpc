@@ -139,6 +139,9 @@ pub struct DataBundle {
     /// Règles de jeu (`gamerules`) hors univers → nom du mode affiché.
     #[serde(default)]
     pub game_modes: HashMap<String, String>,
+    /// Code de carte de simulation (`EA_<carte>_<mode>`) → nom affiché.
+    #[serde(default)]
+    pub game_maps: HashMap<String, String>,
     /// Fragments (casse ignorée) des lieux d'inventaire situés en prison.
     #[serde(default)]
     pub prison_locations: Vec<String>,

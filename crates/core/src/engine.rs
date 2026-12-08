@@ -217,6 +217,14 @@ fn mode_label(rules: &str) -> String {
     }
 }
 
+/// Code de carte d'un écran de chargement de simulation :
+/// `EA_TheGoodDr_FreeFlight` → `TheGoodDr` (le dernier segment est le mode).
+fn sim_map_code(map: &str) -> Option<&str> {
+    let rest = map.strip_prefix("EA_")?;
+    let code = rest.rsplit_once('_').map_or(rest, |(m, _)| m);
+    (!code.is_empty()).then_some(code)
+}
+
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
 }
@@ -421,6 +429,15 @@ impl Core {
                     s.life = None;
                     s.in_prison = false;
                     s.sim_mode = None;
+                    s.sim_map = None;
+                } else if let Some(code) = sim_map_code(&map) {
+                    s.sim_map = Some(
+                        self.data
+                            .game_maps
+                            .get(code)
+                            .cloned()
+                            .unwrap_or_else(|| mode_label(code)),
+                    );
                 } else {
                     crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
                     // Seules les cartes connues nomment un système (LIVE : « pu »).
@@ -483,6 +500,9 @@ impl Core {
                 s.contracts.remove(&mission);
             }
             LogEvent::GameRules { rules } => {
+                if rules.starts_with("SC_") {
+                    s.sim_map = None;
+                }
                 s.sim_mode = if rules.starts_with("SC_") {
                     None
                 } else {
@@ -872,6 +892,11 @@ mod tests {
         assert_eq!(mode_label("EA_Race_Classic"), "Race Classic");
         assert_eq!(mode_label("EA_Duel2v2"), "Duel2v2");
         assert_eq!(mode_label("EA_"), "Electronic Access");
+        assert_eq!(sim_map_code("EA_TheGoodDr_FreeFlight"), Some("TheGoodDr"));
+        assert_eq!(sim_map_code("EA_Broken_Moon_Duel"), Some("Broken_Moon"));
+        assert_eq!(sim_map_code("EA_Kareah"), Some("Kareah"));
+        assert_eq!(sim_map_code("pu"), None);
+        assert_eq!(sim_map_code("Frontend_Main"), None);
         // Le mode relevé en jeu est nommé par les données.
         assert_eq!(
             DataBundle::embedded()
@@ -907,10 +932,12 @@ mod tests {
 
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, ARENA.as_bytes()).unwrap();
+        const ARENA_MAP: &str = "<2026-12-01T20:30:40.000Z> Loading screen for EA_TheGoodDr_FreeFlight : SC_Frontend closed after 20.0 seconds\n";
+        std::io::Write::write_all(&mut log, ARENA_MAP.as_bytes()).unwrap();
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
                 p.details.as_deref() == Some("Arena Commander · Free Flight")
-                    && p.state.as_deref() == Some("K/D 1/1")
+                    && p.state.as_deref() == Some("The Good Doctor · K/D 1/1")
             })
         })
         .await;

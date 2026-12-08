@@ -84,6 +84,11 @@ pub fn build_presence(
     if let Some(c) = &channel {
         chunks.push(c.clone());
     }
+    if sim_mode.is_some() {
+        if let Some(m) = &state.sim_map {
+            chunks.push(m.clone());
+        }
+    }
     if sim_mode.is_none() {
         if settings.show_system {
             if let Some(s) = &state.system {
@@ -665,6 +670,12 @@ mod tests {
         assert_eq!(a.details.as_deref(), Some("Arena Commander"));
         // No universe place nor contract in a simulation.
         assert_eq!(a.state.as_deref(), Some("PTU"));
+        let with_map = PlayerState {
+            sim_map: Some("The Good Doctor".into()),
+            ..arena
+        };
+        let a = build_presence(&with_map, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
     }
 
     #[test]

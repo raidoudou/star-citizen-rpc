@@ -122,6 +122,8 @@ pub struct PlayerState {
     pub contracts: BTreeSet<String>,
     /// Mode hors univers persistant (Arena Commander, Star Marine...).
     pub sim_mode: Option<String>,
+    /// Carte de la simulation en cours.
+    pub sim_map: Option<String>,
     pub in_prison: bool,
 }
 
