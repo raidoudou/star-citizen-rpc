@@ -10,7 +10,7 @@ No endorsement by the Star Citizen Wiki, its contributors or Cloud Imperium is i
 
 ## Adding an image from the wiki
 
-1. Open the image's **file page** on the wiki (`https://starcitizen.tools/File:...`) and check its license. Use it only if it is CC BY-SA 4.0 (or a compatible free license, noted as such below), or if it is official Cloud Imperium material (see above).
+1. Open the image's **file page** on the wiki (`https://starcitizen.tools/File:...`) and check its license. Use it only if it is CC BY-SA 4.0 (or a compatible free license, noted as such below), or if it is official Cloud Imperium material (see above). A non-commercial license (CC BY-NC-SA) is also accepted, since this project is non-commercial: the row then gives that license, which also applies to the adapted version.
 2. Note the author as the file page credits it (uploader or original author).
 3. Add one row below, in the same commit as the image. The `Changes` column says what was done to it.
 
@@ -56,7 +56,7 @@ No endorsement by the Star Citizen Wiki, its contributors or Cloud Imperium is i
 | `locations/everus_harbor.png` | [File:Hurston-everus-harbor-01.jpg](https://starcitizen.tools/File:Hurston-everus-harbor-01.jpg) | Jonrellim | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 2560×1440 image, resized to 1024×1024, PNG |
 | `locations/port_tressler.png` | [File:Port-Tressler-Exterior-Alpha-3.12.png](https://starcitizen.tools/File:Port-Tressler-Exterior-Alpha-3.12.png) | T00dled00 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 3840×2160 image, resized to 1024×1024, PNG |
 | `locations/seraphim_station.png` | [File:Seraphim_Station.png](https://starcitizen.tools/File:Seraphim_Station.png) | Hasgaha | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 3840×2160 image, resized to 1024×1024, PNG |
-| `locations/grim_hex.png` | [File:GrimHEX-Icon.png](https://starcitizen.tools/File:GrimHEX-Icon.png) | Cloud Imperium (edit by Weehamster) | Cloud Imperium IP (Fankit) | cropped to a square, resized to 1024×1024, PNG |
+| `locations/grim_hex.png` | [File:Star Citizen - GrimHEX.png](https://starcitizen.tools/File:Star_Citizen_-_GrimHEX.png) | Aelanna Tesla | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) (the adapted version is shared under the same license) | square crop of the 3840×2160 image, resized to 1024×1024, PNG |
 | `locations/arc_l1_wide_forest_station.png` | [File:ARC-L1-Exterior-Alpha3.12.png](https://starcitizen.tools/File:ARC-L1-Exterior-Alpha3.12.png) | T00dled00 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 3840×2160 image, resized to 1024×1024, PNG |
 | `locations/arc_l2_lively_pathway_station.png` | [File:ARC-L2-Exterior-Alpha-3.17.2.jpg](https://starcitizen.tools/File:ARC-L2-Exterior-Alpha-3.17.2.jpg) | T00dled00 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 2715×1527 image, resized to 1024×1024, PNG |
 | `locations/arc_l3_modern_express_station.png` | [File:ARC-L3-Exterior-Alpha-3.17.2.jpg](https://starcitizen.tools/File:ARC-L3-Exterior-Alpha-3.17.2.jpg) | T00dled00 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | square crop of the 2715×1527 image, resized to 1024×1024, PNG |
