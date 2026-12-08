@@ -23,6 +23,9 @@
     "show_uec",
   ];
 
+  // Infos que seule la télémétrie du jeu fournit (Game.log ne les contient pas).
+  const needsTelemetry = new Set<BoolKey>(["show_ship", "show_role", "show_quantum", "show_uec"]);
+
   const s = $derived(app.settings);
 </script>
 
@@ -41,6 +44,9 @@
               onchange={(e) => update({ [key]: e.currentTarget.checked })}
             />
             <span>{t(`settings.${key}`)}</span>
+            {#if needsTelemetry.has(key)}
+              <span class="tele-badge" title={t("settings.needs_telemetry_hint")}>{t("settings.needs_telemetry")}</span>
+            {/if}
           </label>
           {#if key === "show_uec"}
             <span class="note warn">{t("settings.show_uec_note")}</span>
