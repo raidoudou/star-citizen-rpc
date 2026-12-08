@@ -15,8 +15,8 @@
       {
         "label": "main",
         "title": "SC Rich Presence",
-        "width": 420,
-        "height": 640,
+        "width": 560,
+        "height": 960,
         "minWidth": 380,
         "minHeight": 560,
         "resizable": true,
