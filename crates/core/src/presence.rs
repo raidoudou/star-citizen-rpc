@@ -84,7 +84,7 @@ pub fn build_presence(
     }
     if settings.show_handle {
         if let Some(h) = &state.handle {
-            chunks.push(i18n::pilot_handle(lang, &h.value));
+            chunks.push(i18n::citizen_handle(lang, &h.value));
         }
     }
     if settings.show_uec {
@@ -312,7 +312,7 @@ mod tests {
         };
         let a = build_presence(&st, &s, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Nyx · Ungoverned"));
-        assert_eq!(a.state.as_deref(), Some("Pilot: raidstone"));
+        assert_eq!(a.state.as_deref(), Some("Citizen: raidstone"));
 
         let no_handle = PlayerState {
             handle: None,
@@ -334,7 +334,7 @@ mod tests {
         );
         assert_eq!(
             a.state.as_deref(),
-            Some("Nyx · Ungoverned · Pilot: raidstone")
+            Some("Nyx · Ungoverned · Citizen: raidstone")
         );
     }
 

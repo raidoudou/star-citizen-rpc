@@ -71,10 +71,10 @@ pub fn quantum(lang: Lang) -> &'static str {
     }
 }
 
-pub fn pilot_handle(lang: Lang, handle: &str) -> String {
+pub fn citizen_handle(lang: Lang, handle: &str) -> String {
     match lang {
-        Lang::Fr => format!("Pilote : {handle}"),
-        Lang::En => format!("Pilot: {handle}"),
+        Lang::Fr => format!("Citoyen : {handle}"),
+        Lang::En => format!("Citizen: {handle}"),
     }
 }
 
