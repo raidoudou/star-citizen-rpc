@@ -385,6 +385,12 @@ impl Core {
             LogEvent::LoadingScreenClosed { map } => {
                 if map.starts_with("Frontend") {
                     crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
+                    // Retour au menu : l'univers quitté n'a plus de lieu.
+                    crate::state::set(&mut s.system, None, Source::Log, now);
+                    crate::state::set(&mut s.zone, None, Source::Log, now);
+                    crate::state::set(&mut s.quantum, None, Source::Log, now);
+                    crate::state::set(&mut s.region, None, Source::Log, now);
+                    s.last_jurisdiction = None;
                 } else {
                     crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
                     // Seules les cartes connues nomment un système (LIVE : « pu »).
@@ -752,6 +758,31 @@ mod tests {
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, MT.as_bytes()).unwrap();
         wait_for(&mut f.status, |s| state_is(s, "Stanton · microTech")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn back_to_menu_forgets_the_location() {
+        const MT: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [1]\n";
+        const MENU: &str = "<2026-12-01T20:30:00.000Z> Loading screen for Frontend_Main : SC_Frontend closed after 15.82 seconds\n";
+        let settings = Settings {
+            show_zone: true,
+            show_region: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{MT}"), settings);
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · US East")
+        })
+        .await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, MENU.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| {
+            s.presence
+                .as_ref()
+                .is_some_and(|p| p.details.as_deref() == Some("Main menu") && p.state.is_none())
+        })
+        .await;
         f.handle.take().unwrap().shutdown();
     }
 
