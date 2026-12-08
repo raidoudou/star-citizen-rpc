@@ -19,6 +19,11 @@
     "is_landed": "vehicle.state.flight.state.is_landed",
     "quantum_destination": null,
     "quantum_eta_seconds": null,
+    "quantum_when": [
+      { "path": "vehicle.state.annunciators.thr", "is": "ANNUNCIATOR_STATE_MAJOR_ON" },
+      { "path": "vehicle.state.flight.settings.ifcs_esp.active", "is": "false" },
+      { "path": "vehicle.state.flight.settings.ifcs_g_safe.active", "is": "false" }
+    ],
     "uec_balance": "actor.state.uec_balance"
   },
   "ships": {

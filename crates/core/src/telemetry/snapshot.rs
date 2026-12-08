@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 
-use crate::data::TelemetryPaths;
+use crate::data::{PathCondition, TelemetryPaths};
 use crate::state::{Activity, CrewRole, Quantum, VehicleKind};
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -98,6 +98,33 @@ fn enum_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
     enum_name_at(msg, path_of(path)?)
 }
 
+/// Valeur du champ en texte, valeur par défaut comprise (proto3 ne transmet
+/// pas `false` ni `0`). `None` si un message intermédiaire manque.
+fn text_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
+    let (parent, name) = resolve(msg, dotted)?;
+    let field = parent.descriptor().get_field_by_name(name)?;
+    let value = parent.get_field_by_name(name)?;
+    Some(match (value.as_ref(), field.kind()) {
+        (Value::EnumNumber(n), Kind::Enum(ed)) => ed.get_value(*n)?.name().to_owned(),
+        (Value::Bool(b), _) => b.to_string(),
+        (Value::String(s), _) => s.clone(),
+        (Value::I32(i), _) => i.to_string(),
+        (Value::I64(i), _) => i.to_string(),
+        (Value::U32(i), _) => i.to_string(),
+        (Value::U64(i), _) => i.to_string(),
+        (Value::F32(f), _) => f.to_string(),
+        (Value::F64(f), _) => f.to_string(),
+        _ => return None,
+    })
+}
+
+fn signature_matches(msg: &DynamicMessage, when: &[PathCondition]) -> bool {
+    !when.is_empty()
+        && when
+            .iter()
+            .all(|c| text_at(msg, &c.path).is_some_and(|v| v == c.is))
+}
+
 pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) -> TelemetrySnapshot {
     let locomotion = enum_at(msg, &paths.locomotion);
     let crew_role = enum_at(msg, &paths.crew_role).and_then(|n| {
@@ -147,7 +174,9 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         .filter(|s| s.is_finite() && *s >= 0.0)
         .and_then(|s| Duration::try_from_secs_f64(s).ok())
         .map(|d| SystemTime::now() + d);
-    let quantum = (destination.is_some() || eta.is_some()).then_some(Quantum { destination, eta });
+    let in_quantum =
+        destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when);
+    let quantum = in_quantum.then_some(Quantum { destination, eta });
 
     let uec_balance = if read_uec {
         path_of(&paths.uec_balance)
@@ -176,7 +205,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::TelemetryPaths;
+    use crate::data::{PathCondition, TelemetryPaths};
     use crate::telemetry::schema::STREAM_RESPONSE;
     use prost_reflect::DescriptorPool;
 
@@ -196,8 +225,130 @@ mod tests {
             is_landed: Some("vehicle.state.flight.state.is_landed".into()),
             quantum_destination: None,
             quantum_eta_seconds: None,
+            quantum_when: vec![
+                cond(
+                    "vehicle.state.annunciators.thr",
+                    "ANNUNCIATOR_STATE_MAJOR_ON",
+                ),
+                cond("vehicle.state.flight.settings.ifcs_esp.active", "false"),
+                cond("vehicle.state.flight.settings.ifcs_g_safe.active", "false"),
+            ],
             uec_balance: Some("actor.state.uec_balance".into()),
         }
+    }
+
+    fn cond(path: &str, is: &str) -> PathCondition {
+        PathCondition {
+            path: path.into(),
+            is: is.into(),
+        }
+    }
+
+    /// Pilote en vol, avec les signaux observés en jeu pendant un saut quantique.
+    fn flying_with(thr: &str, esp_active: bool, g_safe_active: bool) -> DynamicMessage {
+        let mut msg = build(
+            SEATED,
+            PILOT,
+            Some((
+                "DRAK_Cutter_Rambler_975294510560",
+                "VEHICLE_TYPE_SPACESHIP",
+                false,
+            )),
+            0,
+        );
+        let pool = pool();
+        let get = |n: &str| {
+            pool.get_message_by_name(&format!("sc.game.telemetry.v1.{n}"))
+                .unwrap()
+        };
+        let availability = |active: bool| {
+            let mut a = DynamicMessage::new(get("Availability"));
+            a.set_field_by_name("enabled", Value::Bool(true));
+            a.set_field_by_name("active", Value::Bool(active));
+            Value::Message(a)
+        };
+        let mut settings = DynamicMessage::new(get("VehicleFlightSettings"));
+        settings.set_field_by_name("ifcs_esp", availability(esp_active));
+        settings.set_field_by_name("ifcs_g_safe", availability(g_safe_active));
+        let mut ann = DynamicMessage::new(get("VehicleAnnunciator"));
+        let thr_enum = get("VehicleAnnunciator")
+            .get_field_by_name("thr")
+            .unwrap()
+            .kind();
+        let Kind::Enum(ed) = thr_enum else { panic!() };
+        ann.set_field_by_name(
+            "thr",
+            Value::EnumNumber(ed.get_value_by_name(thr).unwrap().number()),
+        );
+
+        let Some(Value::Message(vf)) = msg.get_field_by_name_mut("vehicle") else {
+            panic!()
+        };
+        let Some(Value::Message(vs)) = vf.get_field_by_name_mut("state") else {
+            panic!()
+        };
+        vs.set_field_by_name("annunciators", Value::Message(ann));
+        let Some(Value::Message(fl)) = vs.get_field_by_name_mut("flight") else {
+            panic!()
+        };
+        fl.set_field_by_name("settings", Value::Message(settings));
+        msg
+    }
+
+    const MAJOR_ON: &str = "ANNUNCIATOR_STATE_MAJOR_ON";
+    const NOMINAL: &str = "ANNUNCIATOR_STATE_NOMINAL";
+
+    #[test]
+    fn quantum_signature_means_quantum_travel() {
+        let s = snapshot(&flying_with(MAJOR_ON, false, false), &paths(), false);
+        assert_eq!(
+            s.quantum,
+            Some(Quantum {
+                destination: None,
+                eta: None
+            })
+        );
+        assert_eq!(s.activity, Some(Activity::Flying));
+    }
+
+    #[test]
+    fn boost_is_not_quantum_travel() {
+        // Observé en jeu: le boost coupe le G-safe, rien d'autre.
+        let s = snapshot(&flying_with(NOMINAL, true, false), &paths(), false);
+        assert_eq!(s.quantum, None);
+    }
+
+    #[test]
+    fn partial_signature_is_not_quantum_travel() {
+        for (thr, esp, g_safe) in [
+            (MAJOR_ON, true, false),
+            (MAJOR_ON, false, true),
+            (NOMINAL, false, false),
+        ] {
+            let s = snapshot(&flying_with(thr, esp, g_safe), &paths(), false);
+            assert_eq!(s.quantum, None, "{thr} esp={esp} g_safe={g_safe}");
+        }
+    }
+
+    #[test]
+    fn no_vehicle_is_not_quantum_travel() {
+        // Les champs absents valent false par défaut: sans vaisseau, le
+        // chemin manquant doit faire échouer la condition.
+        let msg = build(
+            "ACTOR_LOCOMOTION_STATE_ON_FOOT",
+            "ACTOR_CREW_ROLE_UNSPECIFIED",
+            None,
+            0,
+        );
+        assert_eq!(snapshot(&msg, &paths(), false).quantum, None);
+    }
+
+    #[test]
+    fn no_conditions_never_means_quantum_travel() {
+        let mut p = paths();
+        p.quantum_when.clear();
+        let s = snapshot(&flying_with(MAJOR_ON, false, false), &p, false);
+        assert_eq!(s.quantum, None);
     }
 
     fn build(

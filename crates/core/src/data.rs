@@ -69,7 +69,18 @@ pub struct TelemetryPaths {
     pub is_landed: Option<String>,
     pub quantum_destination: Option<String>,
     pub quantum_eta_seconds: Option<String>,
+    /// Saut quantique déduit d'une signature: vrai si toutes les conditions
+    /// tiennent (la télémétrie n'a pas de champ « en quantum »). Vide = jamais.
+    #[serde(default)]
+    pub quantum_when: Vec<PathCondition>,
     pub uec_balance: Option<String>,
+}
+
+/// Le champ `path` vaut `is` (nom d'enum, `true`/`false`, texte ou nombre).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathCondition {
+    pub path: String,
+    pub is: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +157,14 @@ impl DataBundle {
                 return Err(DataError::ForbiddenPath { field });
             }
         }
+        if p.quantum_when
+            .iter()
+            .any(|c| c.path.contains("uec_balance"))
+        {
+            return Err(DataError::ForbiddenPath {
+                field: "quantum_when",
+            });
+        }
         Ok(())
     }
 
@@ -203,6 +222,29 @@ mod tests {
         let mut v = embedded_json();
         v["telemetry_paths"]["uec_balance"] = "actor.state.uec_balance".into();
         assert!(DataBundle::parse(&v.to_string()).is_ok());
+
+        let mut v = embedded_json();
+        v["telemetry_paths"]["quantum_when"] =
+            serde_json::json!([{ "path": "actor.state.uec_balance", "is": "0" }]);
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(
+            err,
+            DataError::ForbiddenPath {
+                field: "quantum_when"
+            }
+        ));
+    }
+
+    #[test]
+    fn quantum_when_is_optional_and_shipped() {
+        let mut v = embedded_json();
+        v["telemetry_paths"]
+            .as_object_mut()
+            .unwrap()
+            .remove("quantum_when");
+        let old = DataBundle::parse(&v.to_string()).unwrap();
+        assert!(old.telemetry_paths.quantum_when.is_empty());
+        assert_eq!(DataBundle::embedded().telemetry_paths.quantum_when.len(), 3);
     }
 
     #[test]

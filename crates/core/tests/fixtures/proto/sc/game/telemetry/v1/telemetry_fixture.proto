@@ -49,6 +49,31 @@ message VehicleState {
   string class_name = 2;
   VehicleType type = 3;
   VehicleFlight flight = 4;
+  VehicleAnnunciator annunciators = 5;
+}
+
+message VehicleAnnunciator {
+  AnnunciatorState thr = 1;
+
+  enum AnnunciatorState {
+    ANNUNCIATOR_STATE_UNSPECIFIED = 0;
+    ANNUNCIATOR_STATE_NOMINAL = 1;
+    ANNUNCIATOR_STATE_OFF = 2;
+    ANNUNCIATOR_STATE_MINOR_FLASHING = 3;
+    ANNUNCIATOR_STATE_MINOR_ON = 4;
+    ANNUNCIATOR_STATE_MAJOR_FLASHING = 5;
+    ANNUNCIATOR_STATE_MAJOR_ON = 6;
+  }
+}
+
+message Availability {
+  bool enabled = 1;
+  bool active = 2;
+}
+
+message VehicleFlightSettings {
+  Availability ifcs_esp = 1;
+  Availability ifcs_g_safe = 2;
 }
 
 enum VehicleType {
@@ -61,6 +86,7 @@ enum VehicleType {
 
 message VehicleFlight {
   VehicleFlightState state = 1;
+  VehicleFlightSettings settings = 2;
 }
 
 message VehicleFlightState {

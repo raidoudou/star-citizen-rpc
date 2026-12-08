@@ -375,6 +375,7 @@ mod tests {
             is_landed: None,
             quantum_destination: None,
             quantum_eta_seconds: None,
+            quantum_when: Vec::new(),
             uec_balance: None,
         }
     }

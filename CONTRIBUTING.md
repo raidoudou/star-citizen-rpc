@@ -13,6 +13,16 @@ Log rules and the ships table live in one file, `data/sc-rpc-data.json`, which i
 
 After merge, the maintainer tags `data-vN` (N = `version`). The `data-release` workflow validates, signs and publishes the file, and running apps pick it up within 6 hours.
 
+## Find which telemetry fields change in game
+
+The telemetry has no field for some states (quantum travel, for example): the app infers them from a signature of other fields, set in `telemetry_paths.quantum_when` (every condition must hold). To find such a signature, record the stream while you play and note the times of what you do:
+
+```
+cargo run -p sc-rpc-core --example telemetry-dump -- "<game folder>\LIVE\Bin64\StarCitizen.exe" > dump.txt
+```
+
+Each line is a UTC time, a field path and its new value (`<default>` when a field drops back to `0` or `false`). Telemetry must be enabled for the game channel. Check the signature against actions that could look alike (boost, landing...) before proposing it.
+
 ## Run the tests
 
 ```
