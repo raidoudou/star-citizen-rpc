@@ -19,7 +19,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 | `ships/` | in-game ship class, lowercased (`anvl_carrack.png`) | large image, in that ship |
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
 | `locations/` | city or station, lowercased (`new_babbage.png`, `hur_l1_green_glade_station.png`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.png`, `pyro_gateway_nyx.png`) | not used yet: prepared for the 5.0 telemetry locations |
-| `manufacturers/` | `mfr_code` (`anvl.png`) | small image, in a ship of that manufacturer |
+| `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer; Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
 | `icons/` | generic key (`ship`, `ground`, `onfoot`, `eva`, `menu`, `logo`) | large image when there is no ship or planet image; replaces the Discord asset of the same key |
 
 ## Adding an image
