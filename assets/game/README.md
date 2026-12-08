@@ -1,0 +1,28 @@
+# Star Citizen images
+
+**These images are not covered by the project's MIT license.**
+
+Everything in this folder (ship images, manufacturer logos and any other game material) is the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners. They are used here under the [Star Citizen Fankit and Fandom FAQ](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ) and the Fankit Agreement, in a free and non-commercial fan project, only to be shown in the Discord status this app sets. Do not reuse them under the project's license: anyone who wants to use them must follow the same terms.
+
+Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved. This project is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies.
+
+If you are a rights holder and want an image removed, open an issue and it will be taken down.
+
+## Layout
+
+All file names are lowercase, without spaces or accents (spaces and dashes become `_`), and every image is a square 1024×1024 PNG.
+
+| Folder | File name | Used for |
+|---|---|---|
+| `ships/` | in-game ship class, lowercased (`anvl_carrack.png`) | large image, in that ship |
+| `planets/` | jurisdiction, lowercased (`hurston.png`, `microtech.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
+| `manufacturers/` | `mfr_code` (`anvl.png`) | small image, in a ship of that manufacturer |
+| `icons/` | generic key (`ship`, `ground`, `onfoot`, `eva`, `menu`, `logo`) | large image when there is no ship or planet image; replaces the Discord asset of the same key |
+
+## Adding an image
+
+1. Put the PNG in its folder, named as above.
+2. Add its key (the file name without `.png`) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
+3. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
+
+The app only uses an image whose key is listed: an unlisted one falls back to the Discord asset (`ship`, `onfoot`...) or, for the small image, to none. The URLs point to the `main` branch, so an image is live once merged; Discord may keep showing the old version of a replaced image for a while.

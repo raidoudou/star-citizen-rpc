@@ -81,5 +81,12 @@
     "usw2": { "fr": "US Ouest", "en": "US West" },
     "euw1": { "fr": "Europe", "en": "Europe" },
     "apse2": { "fr": "Asie-Pacifique", "en": "Asia-Pacific" }
+  },
+  "images": {
+    "base_url": "https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/",
+    "ships": [],
+    "manufacturers": [],
+    "planets": [],
+    "icons": []
   }
 }

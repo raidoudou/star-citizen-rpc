@@ -30,9 +30,13 @@
       <div class="playing">{t("preview.playing")} <strong>{t("preview.game_name")}</strong></div>
       <div class="row">
         <div class="art" title={presence.large_text ?? ""}>
-          <span class="art-key">{presence.large_image}</span>
+          {#if presence.large_image.startsWith("https://")}
+            <img class="art-img" src={presence.large_image} alt="" />
+          {:else}
+            <span class="art-key">{presence.large_image}</span>
+          {/if}
           {#if presence.small_image}
-            <span class="badge">{presence.small_image.replace("mfr_", "")}</span>
+            <img class="badge-img" src={presence.small_image} alt="" />
           {/if}
         </div>
         <div class="lines">

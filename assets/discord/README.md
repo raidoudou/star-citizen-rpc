@@ -18,4 +18,4 @@ Six generic icons (1024×1024 PNG), original to this project: no CIG/RSI assets.
 3. Upload each PNG with a **key equal to the file name, without extension** (`ship.png` becomes `ship`, etc.).
 4. Save and wait: it can take a few minutes (sometimes longer) before the images show up in the presence.
 
-Manufacturer logos `mfr_<code>` (used as `small_image`) are not provided in v1. Discord should ignore an unknown `small_image` key; this is still to be confirmed (task 15).
+Ship, planet and manufacturer images are not Discord assets: they are hosted in [`assets/game/`](../game/README.md) and sent as URLs. An image in `assets/game/icons/` with the same key replaces the asset uploaded here.

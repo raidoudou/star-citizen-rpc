@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
-use crate::data::DataBundle;
+use crate::data::{image_key, DataBundle};
 use crate::i18n;
 use crate::settings::{Lang, Settings};
 use crate::state::{Activity, GameMode, PlayerState, VehicleKind, Zone};
@@ -35,7 +35,7 @@ pub fn build_presence(
     // `settings.lang` only drives the app's own interface.
     let lang = Lang::En;
     if state.loading_since.is_some() {
-        return Some(loading_presence(state, settings, lang));
+        return Some(loading_presence(state, settings, data, lang));
     }
 
     let class = state.vehicle_class.as_ref().map(|c| c.value.as_str());
@@ -106,12 +106,7 @@ pub fn build_presence(
             // The jurisdiction stays shown in an armistice zone; the city or
             // station, when known, says more than "Armistice zone".
             let zone = state.zone.as_ref().map(|z| &z.value);
-            let jurisdiction = match zone {
-                Some(Zone::Jurisdiction(j)) => Some(j),
-                Some(Zone::Armistice) => state.last_jurisdiction.as_ref(),
-                None => None,
-            };
-            chunks.extend(jurisdiction.cloned());
+            chunks.extend(jurisdiction(state).map(str::to_string));
             match (&state.place, zone) {
                 (Some(place), _) => chunks.push(place.clone()),
                 (None, Some(Zone::Armistice)) => chunks.push(i18n::armistice(lang).to_string()),
@@ -178,12 +173,23 @@ pub fn build_presence(
         (None, None) => (None, None),
     };
 
-    let large_image = large_image(state).to_string();
+    let images = data.images.as_ref();
+    let ship_image = shown_class
+        .map(DataBundle::ship_key)
+        .and_then(|k| images?.url("ships", &k));
+    // The planet only where the player is in the universe and shows where.
+    let planet_image = (sim_mode.is_none() && settings.show_zone && !in_menu)
+        .then(|| jurisdiction(state))
+        .flatten()
+        .and_then(|j| images?.url("planets", &image_key(j)));
+    let large_image = ship_image
+        .or(planet_image)
+        .unwrap_or_else(|| generic_image(data, large_image(state)));
     let known = ship.as_ref().and_then(|(_, info)| *info);
     let large_text = known
         .map(|i| format!("{} — {}", i.name, i.manufacturer))
         .or_else(|| channel.map(|c| format!("Star Citizen {c}")));
-    let small_image = known.map(|i| format!("mfr_{}", i.mfr_code));
+    let small_image = known.and_then(|i| images?.url("manufacturers", &image_key(&i.mfr_code)));
 
     Some(Presence {
         details,
@@ -200,7 +206,12 @@ pub fn build_presence(
 
 /// Loading screen: where the player goes is only known once it closes, so
 /// nothing of the place being left is shown.
-fn loading_presence(state: &PlayerState, settings: &Settings, lang: Lang) -> Presence {
+fn loading_presence(
+    state: &PlayerState,
+    settings: &Settings,
+    data: &DataBundle,
+    lang: Lang,
+) -> Presence {
     let channel = state
         .channel
         .as_deref()
@@ -217,7 +228,7 @@ fn loading_presence(state: &PlayerState, settings: &Settings, lang: Lang) -> Pre
         state: (!chunks.is_empty()).then(|| chunks.join(" · ")),
         start: state.session_start.filter(|_| settings.show_session_time),
         end: None,
-        large_image: "logo".to_string(),
+        large_image: generic_image(data, "logo"),
         large_text: channel.map(|c| format!("Star Citizen {c}")),
         small_image: None,
         small_text: None,
@@ -311,6 +322,23 @@ fn region_name(data: &DataBundle, code: &str, lang: Lang) -> String {
         },
         None => code.to_string(),
     }
+}
+
+/// Current jurisdiction, kept in an armistice zone.
+fn jurisdiction(state: &PlayerState) -> Option<&str> {
+    match state.zone.as_ref().map(|z| &z.value) {
+        Some(Zone::Jurisdiction(j)) => Some(j),
+        Some(Zone::Armistice) => state.last_jurisdiction.as_deref(),
+        None => None,
+    }
+}
+
+/// A generic image: its hosted icon if there is one, else the Discord asset key.
+fn generic_image(data: &DataBundle, key: &str) -> String {
+    data.images
+        .as_ref()
+        .and_then(|i| i.url("icons", key))
+        .unwrap_or_else(|| key.to_string())
 }
 
 fn large_image(state: &PlayerState) -> &'static str {
@@ -422,8 +450,53 @@ mod tests {
         assert_eq!(a.end, Some(t()));
         assert_eq!(a.start, None);
         assert_eq!(a.large_image, "ship");
-        assert_eq!(a.small_image.as_deref(), Some("mfr_rsi"));
+        // No manufacturer image hosted yet: no small image.
+        assert_eq!(a.small_image, None);
         assert!(a.large_text.unwrap().starts_with("Perseus — "));
+    }
+
+    #[test]
+    fn hosted_images_with_fallbacks() {
+        let mut d = data();
+        let images = d.images.as_mut().unwrap();
+        let base = images.base_url.clone();
+        images.ships.insert("rsi_perseus".into());
+        images.manufacturers.insert("rsi".into());
+        images.planets.insert("hurston".into());
+        images.icons.insert("onfoot".into());
+        let s = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+
+        let a = build_presence(&flying_perseus(), &s, &d).unwrap();
+        assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.png"));
+        assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
+
+        // Ship without an image: the generic key.
+        let mut st = flying_perseus();
+        st.vehicle_class = sourced("AEGS_Gladius_123456789".to_string());
+        let a = build_presence(&st, &s, &d).unwrap();
+        assert_eq!(a.large_image, "ship");
+        assert_eq!(a.small_image, None);
+
+        // On foot on Hurston, also in its armistice zone.
+        let mut st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            activity: sourced(Activity::OnFoot),
+            zone: sourced(Zone::Jurisdiction("Hurston".into())),
+            ..running()
+        };
+        let a = build_presence(&st, &s, &d).unwrap();
+        assert_eq!(a.large_image, format!("{base}planets/hurston.png"));
+        st.zone = sourced(Zone::Armistice);
+        st.last_jurisdiction = Some("Hurston".into());
+        let a = build_presence(&st, &s, &d).unwrap();
+        assert_eq!(a.large_image, format!("{base}planets/hurston.png"));
+
+        // Location hidden (the default): the hosted icon, not the planet.
+        let a = build_presence(&st, &Settings::default_fr(), &d).unwrap();
+        assert_eq!(a.large_image, format!("{base}icons/onfoot.png"));
     }
 
     #[test]

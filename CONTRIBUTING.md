@@ -1,6 +1,8 @@
 # Contributing
 
-Contributions are welcome (issues and pull requests, French or English). The project is MIT-licensed.
+Contributions are welcome (issues and pull requests, French or English). The project is MIT-licensed, except the Star Citizen images in `assets/game/` and `assets/fankit/` (see [assets/game/README.md](assets/game/README.md)).
+
+To add a ship, planet or manufacturer image, follow [assets/game/README.md](assets/game/README.md).
 
 ## Fix a log rule or add a ship
 

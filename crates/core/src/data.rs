@@ -1,7 +1,7 @@
 //! Replaceable data bundle (log rules, telemetry paths,
 //! ships, systems, regions) and its validation.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,8 @@ pub enum DataError {
     MissingGroup { rule: String, group: &'static str },
     #[error("telemetry path '{field}' must not reference uec_balance")]
     ForbiddenPath { field: &'static str },
+    #[error("images.base_url must start with https:// and end with /")]
+    BadImageUrl,
     #[error("signature verification failed")]
     BadSignature,
     #[error("data update failed: {0}")]
@@ -139,6 +141,49 @@ pub struct ShipInfo {
     pub mfr_code: String,
 }
 
+/// Images hosted in the repository (`assets/game/`), sent to Discord as
+/// URLs. Each list holds the lowercase keys that have a PNG file: a key
+/// missing from its list falls back to the Discord asset key.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Images {
+    /// `https://` URL of the folder, ending with `/`.
+    pub base_url: String,
+    /// Ship keys (`anvl_carrack`), in `ships/`.
+    #[serde(default)]
+    pub ships: BTreeSet<String>,
+    /// Manufacturer codes (`anvl`), in `manufacturers/`.
+    #[serde(default)]
+    pub manufacturers: BTreeSet<String>,
+    /// Jurisdictions (`hurston`, `microtech`), in `planets/`.
+    #[serde(default)]
+    pub planets: BTreeSet<String>,
+    /// Generic images (`ship`, `onfoot`, `menu`, `logo`...), in `icons/`.
+    #[serde(default)]
+    pub icons: BTreeSet<String>,
+}
+
+impl Images {
+    /// URL of `<folder>/<key>.png` if the key is listed in that folder.
+    pub fn url(&self, folder: &str, key: &str) -> Option<String> {
+        let list = match folder {
+            "ships" => &self.ships,
+            "manufacturers" => &self.manufacturers,
+            "planets" => &self.planets,
+            "icons" => &self.icons,
+            _ => return None,
+        };
+        list.contains(key)
+            .then(|| format!("{}{folder}/{key}.png", self.base_url))
+    }
+}
+
+/// Image key of a name: lowercase, spaces and dashes as `_`.
+pub fn image_key(name: &str) -> String {
+    name.trim()
+        .to_lowercase()
+        .replace([' ', '-'], "_")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegionName {
     pub fr: String,
@@ -170,6 +215,9 @@ pub struct DataBundle {
     /// the readable name derived from the code does not fit.
     #[serde(default)]
     pub location_names: HashMap<String, String>,
+    /// Hosted images. Missing from older bundles: Discord asset keys only.
+    #[serde(default)]
+    pub images: Option<Images>,
 }
 
 impl DataBundle {
@@ -232,6 +280,11 @@ impl DataBundle {
                 field: "quantum_when",
             });
         }
+        if let Some(i) = &self.images {
+            if !i.base_url.starts_with("https://") || !i.base_url.ends_with('/') {
+                return Err(DataError::BadImageUrl);
+            }
+        }
         Ok(())
     }
 
@@ -248,6 +301,12 @@ impl DataBundle {
             parts.remove(0);
         }
         (parts.join(" "), None)
+    }
+
+    /// Image key of a ship from its in-game class: entity suffix removed,
+    /// lowercase (`ANVL_Carrack_000000000123` → `anvl_carrack`).
+    pub fn ship_key(class_name: &str) -> String {
+        image_key(strip_entity_id(class_name))
     }
 }
 
@@ -351,6 +410,24 @@ mod tests {
             DataBundle::parse("{").unwrap_err(),
             DataError::Json(_)
         ));
+    }
+
+    #[test]
+    fn images_are_optional_and_need_https_folder() {
+        let mut v = embedded_json();
+        v.as_object_mut().unwrap().remove("images");
+        assert!(DataBundle::parse(&v.to_string()).unwrap().images.is_none());
+
+        for bad in ["http://example.com/", "https://example.com/assets"] {
+            let mut v = embedded_json();
+            v["images"]["base_url"] = bad.into();
+            assert!(matches!(
+                DataBundle::parse(&v.to_string()).unwrap_err(),
+                DataError::BadImageUrl
+            ));
+        }
+        assert_eq!(DataBundle::ship_key("ANVL_Carrack_000000000123"), "anvl_carrack");
+        assert_eq!(image_key("Port Tressler"), "port_tressler");
     }
 
     #[test]

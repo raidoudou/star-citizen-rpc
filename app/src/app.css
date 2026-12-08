@@ -76,9 +76,10 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   display: grid; place-items: center;
 }
 .art-key { font-size: 10px; text-transform: uppercase; color: var(--accent); }
-.badge {
-  position: absolute; right: -6px; bottom: -6px; font-size: 9px; text-transform: uppercase;
-  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 1px 5px; color: var(--muted);
+.art-img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
+.badge-img {
+  position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; object-fit: cover;
+  border-radius: 50%; background: var(--bg); border: 2px solid var(--bg);
 }
 .lines { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .l1 { font-weight: 600; }
