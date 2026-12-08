@@ -4,12 +4,12 @@ Six generic icons (1024×1024 PNG), original to this project: no CIG/RSI assets.
 
 | Key (file name) | Used for |
 |---|---|
-| `logo` | project logo |
-| `ship` | in a ship |
-| `ground` | in a ground vehicle |
+| `logo` | menus, loading and anything else not listed below |
+| `ship` | in a ship with neither photo nor manufacturer logo |
+| `ground` | in a ground vehicle with neither photo nor manufacturer logo |
 | `onfoot` | on foot |
 | `eva` | EVA (extravehicular activity) |
-| `menu` | menus / not in game |
+| `menu` | no longer used: the menu shows `logo` |
 
 ## Uploading to Discord
 

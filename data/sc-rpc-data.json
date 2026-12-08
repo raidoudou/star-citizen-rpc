@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -421,6 +421,6 @@
     ],
     "manufacturers": ["aegs", "anvl", "argo", "banu", "cnou", "crus", "drak", "espr", "gama", "glsn", "grin", "krig", "misc", "mrai", "orig", "rsi", "tmbl", "xnaa"],
     "planets": ["arccorp", "crusader", "hurston", "microtech"],
-    "icons": []
+    "icons": ["eva", "logo"]
   }
 }

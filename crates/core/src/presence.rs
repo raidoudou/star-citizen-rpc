@@ -182,14 +182,21 @@ pub fn build_presence(
         .then(|| jurisdiction(state))
         .flatten()
         .and_then(|j| images?.url("planets", &image_key(j)));
-    let large_image = ship_image
-        .or(planet_image)
-        .unwrap_or_else(|| generic_image(data, large_image(state)));
     let known = ship.as_ref().and_then(|(_, info)| *info);
+    let brand_logo = known.and_then(|i| images?.url("manufacturers", &image_key(&i.mfr_code)));
+    // The ship photo with its brand logo as the small image; without a
+    // photo, the brand logo takes the large image.
+    let (large_image, small_image) = match (ship_image, brand_logo) {
+        (Some(photo), logo) => (photo, logo),
+        (None, Some(logo)) => (logo, None),
+        (None, None) => (
+            planet_image.unwrap_or_else(|| generic_image(data, large_image(state))),
+            None,
+        ),
+    };
     let large_text = known
         .map(|i| format!("{} — {}", i.name, i.manufacturer))
         .or_else(|| channel.map(|c| format!("Star Citizen {c}")));
-    let small_image = known.and_then(|i| images?.url("manufacturers", &image_key(&i.mfr_code)));
 
     Some(Presence {
         details,
@@ -352,10 +359,8 @@ fn large_image(state: &PlayerState) -> &'static str {
         Some(Activity::Eva) => return "eva",
         _ => {}
     }
-    match state.mode.as_ref().map(|m| m.value) {
-        Some(GameMode::MainMenu) => "menu",
-        _ => "logo",
-    }
+    // The Star Citizen logo, in the menu as everywhere else.
+    "logo"
 }
 
 #[cfg(test)]
@@ -474,17 +479,19 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.jpg"));
         assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
 
-        // Ship without an image: the generic key, still its manufacturer logo.
+        // Ship without a photo: its manufacturer logo as the large image,
+        // not repeated as the small one.
         d.images.as_mut().unwrap().ships.remove("aegs_gladius");
         let mut st = flying_perseus();
         st.vehicle_class = sourced("AEGS_Gladius_123456789".to_string());
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, "ship");
-        assert_eq!(a.small_image, Some(format!("{base}manufacturers/aegs.png")));
+        assert_eq!(a.large_image, format!("{base}manufacturers/aegs.png"));
+        assert_eq!(a.small_image, None);
 
-        // Manufacturer without a logo: no small image.
+        // Neither photo nor logo: the generic key.
         d.images.as_mut().unwrap().manufacturers.remove("aegs");
         let a = build_presence(&st, &s, &d).unwrap();
+        assert_eq!(a.large_image, "ship");
         assert_eq!(a.small_image, None);
 
         // On foot on Hurston, also in its armistice zone.
@@ -530,7 +537,8 @@ mod tests {
         assert_eq!(a.details.as_deref(), Some("In game"));
         assert_eq!(a.state, None);
         assert_eq!(a.start, Some(t()));
-        assert_eq!(a.large_image, "logo");
+        let base = data().images.unwrap().base_url;
+        assert_eq!(a.large_image, format!("{base}icons/logo.png"));
     }
 
     #[test]
@@ -541,7 +549,9 @@ mod tests {
         };
         let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Main menu"));
-        assert_eq!(a.large_image, "menu");
+        // The Star Citizen logo, as outside the menu.
+        let base = data().images.unwrap().base_url;
+        assert_eq!(a.large_image, format!("{base}icons/logo.png"));
 
         // No K/D in the menu, even when enabled.
         let st = PlayerState {
