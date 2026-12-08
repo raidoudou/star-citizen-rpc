@@ -54,14 +54,16 @@ pub fn build_presence(
         }
     });
 
-    let mut details = match (&ship, role) {
-        _ if headline.is_some() => headline,
+    let ship_line = match (&ship, role) {
         (Some((name, _)), Some(role)) if settings.show_role => {
             Some(i18n::details_role(lang, role, name))
         }
         (Some((name, _)), _) => Some(i18n::details_aboard(lang, name)),
         _ => None,
     };
+    // In a simulation the ship goes below the mode, before the map.
+    let sim_ship = ship_line.clone().filter(|_| sim_mode.is_some());
+    let mut details = headline.or(ship_line);
     let from_ship = details.is_some() && ship.is_some();
     // Only "in the PU" is known: the location says more on the first line.
     let vague = details.is_none() && state.activity.is_none();
@@ -85,6 +87,7 @@ pub fn build_presence(
         chunks.push(c.clone());
     }
     if sim_mode.is_some() {
+        chunks.extend(sim_ship);
         if let Some(m) = &state.sim_map {
             chunks.push(m.clone());
         }
@@ -668,13 +671,22 @@ mod tests {
         };
         let a = build_presence(&arena, &s, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Arena Commander"));
-        // No universe place nor contract in a simulation.
-        assert_eq!(a.state.as_deref(), Some("PTU"));
+        // No universe place nor contract in a simulation; the ship goes below.
+        assert_eq!(a.state.as_deref(), Some("PTU · Pilots a Perseus"));
         let with_map = PlayerState {
             sim_map: Some("The Good Doctor".into()),
-            ..arena
+            ..arena.clone()
         };
         let a = build_presence(&with_map, &s, &data()).unwrap();
+        assert_eq!(
+            a.state.as_deref(),
+            Some("PTU · Pilots a Perseus · The Good Doctor")
+        );
+        let no_ship = Settings {
+            show_ship: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&with_map, &no_ship, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
     }
 
