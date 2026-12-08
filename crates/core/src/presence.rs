@@ -450,8 +450,9 @@ mod tests {
         assert_eq!(a.end, Some(t()));
         assert_eq!(a.start, None);
         assert_eq!(a.large_image, "ship");
-        // No manufacturer image hosted yet: no small image.
-        assert_eq!(a.small_image, None);
+        // The hosted manufacturer logo as the small image.
+        let base = data().images.unwrap().base_url;
+        assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
         assert!(a.large_text.unwrap().starts_with("Perseus — "));
     }
 
@@ -473,11 +474,16 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.png"));
         assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
 
-        // Ship without an image: the generic key.
+        // Ship without an image: the generic key, still its manufacturer logo.
         let mut st = flying_perseus();
         st.vehicle_class = sourced("AEGS_Gladius_123456789".to_string());
         let a = build_presence(&st, &s, &d).unwrap();
         assert_eq!(a.large_image, "ship");
+        assert_eq!(a.small_image, Some(format!("{base}manufacturers/aegs.png")));
+
+        // Manufacturer without a logo: no small image.
+        d.images.as_mut().unwrap().manufacturers.remove("aegs");
+        let a = build_presence(&st, &s, &d).unwrap();
         assert_eq!(a.small_image, None);
 
         // On foot on Hurston, also in its armistice zone.
