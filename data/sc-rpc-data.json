@@ -3,9 +3,9 @@
   "log_rules": [
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
     { "id": "join_pu", "event": "join_pu", "pattern": "<Join PU> .*shard\\[(?P<shard>[^\\]]+)\\]" },
-    { "id": "armistice_enter", "event": "armistice_enter", "pattern": "Entering Armistice Zone" },
-    { "id": "armistice_leave", "event": "armistice_leave", "pattern": "Leaving Armistice Zone" },
-    { "id": "jurisdiction_enter", "event": "jurisdiction_enter", "pattern": "Entered (?P<name>.+?) Jurisdiction" },
+    { "id": "armistice_enter", "event": "armistice_enter", "pattern": "Added notification \"Entering Armistice Zone" },
+    { "id": "armistice_leave", "event": "armistice_leave", "pattern": "Added notification \"Leaving Armistice Zone" },
+    { "id": "jurisdiction_enter", "event": "jurisdiction_enter", "pattern": "Added notification \"Entered (?P<name>.+?) Jurisdiction" },
     { "id": "quantum_arrived", "event": "quantum_arrived", "pattern": "<Quantum Drive Arrived" },
     { "id": "telemetry_port", "event": "telemetry_port", "pattern": "GameTelemetryService\\]: 127\\.0\\.0\\.1:(?P<port>\\d+)" },
     { "id": "handle", "event": "handle", "pattern": "<Expect Incoming Connection> .*nickname=\"(?P<handle>[^\"]+)\"" },

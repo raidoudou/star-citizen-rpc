@@ -4,6 +4,9 @@
 <2026-12-01T20:00:10.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Entering Armistice Zone" [1]
 <2026-12-01T20:00:20.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Leaving Armistice Zone" [2]
 <2026-12-01T20:00:30.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Entered Crusader Security Jurisdiction: " [3]
+<2026-12-01T20:00:35.000Z> [Notice] <UpdateNotificationItem> Notification "Entering Armistice Zone - Combat Prohibited: " [1], Action: Remove [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T20:00:36.000Z>    "Entered Crusader Security Jurisdiction: " [3]
+<2026-12-01T20:00:37.000Z> [Notice] <UpdateNotificationItem> Notification "Entered Crusader Security Jurisdiction: " [3], Action: Remove [Team_CoreGameplayFeatures][Missions][Comms]
 <2026-12-01T20:00:40.000Z> [Notice] <Quantum Drive Arrived - Arrived at Final Destination> Quantum drive arrived
 <2026-12-01T20:00:50.000Z> [Notice] <GRPC Server> Listening on [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:50051 [Insecure]
 <2026-12-01T20:01:00.000Z> [Notice] <Expect Incoming Connection> session=00000000000000000000000000000000 node_id=00000000-0000-0000-0000-000000000000 nickname="TestPilot" playerGEID=111111111111 [Team_Network][Network][Replication]
