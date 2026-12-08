@@ -1,6 +1,7 @@
 //! Publication de la présence vers Discord : transport IPC et éditeur
 //! avec déduplication, limitation de débit et reconnexion.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -58,13 +59,27 @@ fn limited_buttons(buttons: &[(String, String)]) -> &[(String, String)] {
     &buttons[..buttons.len().min(2)]
 }
 
+/// Discord refuse toute l'activité si une ligne dépasse 128 caractères.
+const LINE_MAX: usize = 128;
+
+/// Coupe une ligne trop longue à la limite de Discord, avec « … ».
+fn fit(line: &str) -> Cow<'_, str> {
+    if line.chars().count() <= LINE_MAX {
+        return Cow::Borrowed(line);
+    }
+    let mut cut: String = line.chars().take(LINE_MAX - 1).collect();
+    cut.truncate(cut.trim_end_matches([' ', '·']).len());
+    cut.push('…');
+    Cow::Owned(cut)
+}
+
 fn to_activity(p: &Presence) -> Activity<'_> {
     let mut act = Activity::new().activity_type(ActivityType::Playing);
     if let Some(d) = &p.details {
-        act = act.details(d.as_str());
+        act = act.details(fit(d));
     }
     if let Some(s) = &p.state {
-        act = act.state(s.as_str());
+        act = act.state(fit(s));
     }
     if p.start.is_some() || p.end.is_some() {
         let mut ts = Timestamps::new();
@@ -211,6 +226,17 @@ impl<T: DiscordTransport> Publisher<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_lines_are_cut_to_discords_limit() {
+        assert_eq!(fit("Pilots a Perseus"), "Pilots a Perseus");
+        let exact = "é".repeat(LINE_MAX);
+        assert_eq!(fit(&exact), exact.as_str());
+        let long = format!("{} · On a contract", "x".repeat(LINE_MAX - 3));
+        let cut = fit(&long);
+        assert!(cut.chars().count() <= LINE_MAX);
+        assert!(cut.ends_with("x…"), "{cut}");
+    }
 
     #[derive(Debug, PartialEq, Clone)]
     enum Call {

@@ -121,8 +121,16 @@ pub fn build_presence(
     if vague && !in_menu && !chunks.is_empty() {
         details = Some(std::mem::take(&mut chunks).join(" · "));
     }
+    // What the player is doing: the contract follows the first line.
     if settings.show_contract && !state.contracts.is_empty() && sim_mode.is_none() {
-        chunks.push(i18n::on_contract(lang).to_string());
+        let contract = i18n::on_contract(lang);
+        match &mut details {
+            Some(d) => {
+                d.push_str(" · ");
+                d.push_str(contract);
+            }
+            None => chunks.push(contract.to_string()),
+        }
     }
     if settings.show_handle {
         if let Some(h) = &state.handle {
@@ -731,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn contract_and_kills_on_the_second_line() {
+    fn contract_on_the_first_line_kills_on_the_second() {
         let st = PlayerState {
             contracts: ["m".to_string()].into(),
             kills: 3,
@@ -739,8 +747,13 @@ mod tests {
             ..cruising(None)
         };
         let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert!(
+            a.details.as_deref().unwrap().ends_with(" · On a contract"),
+            "{:?}",
+            a.details
+        );
         // K/D is opt-in.
-        assert_eq!(a.state.as_deref(), Some("Stanton · On a contract"));
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
         let s = Settings {
             show_kills: true,
             show_contract: false,

@@ -926,8 +926,8 @@ mod tests {
         let mut f = start(&log, settings);
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
-                p.details.as_deref() == Some("In prison")
-                    && p.state.as_deref() == Some("Stanton · On a contract · K/D 1/1")
+                p.details.as_deref() == Some("In prison · On a contract")
+                    && p.state.as_deref() == Some("Stanton · K/D 1/1")
             })
         })
         .await;
