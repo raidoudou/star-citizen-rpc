@@ -676,8 +676,9 @@ mod tests {
             .clone()
     }
 
+    /// Location line: with no known activity it is the first line (`details`).
     fn state_is(s: &EngineStatus, text: &str) -> bool {
-        s.presence.as_ref().and_then(|p| p.state.as_deref()) == Some(text)
+        s.presence.as_ref().and_then(|p| p.details.as_deref()) == Some(text)
     }
 
     #[tokio::test]
@@ -685,7 +686,7 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
         let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
         let p = st.presence.unwrap();
-        assert_eq!(p.details.as_deref(), Some("Dans l'univers persistant"));
+        assert_eq!(p.state, None);
         assert_eq!(st.game.as_deref(), Some("LIVE"));
         assert_eq!(st.log, SourceHealth::Ok);
         assert_eq!(
@@ -712,17 +713,21 @@ mod tests {
         };
         let mut f = start(&format!("{JOIN}{STANTON}{HANDLE}"), settings);
         let st = wait_for(&mut f.status, |s| {
-            s.presence
-                .as_ref()
-                .and_then(|p| p.state.as_deref())
-                .is_some_and(|t| t.contains("Stanton") && t.contains("TestPilot"))
+            state_is(s, "Stanton")
+                && s.presence
+                    .as_ref()
+                    .and_then(|p| p.state.as_deref())
+                    .is_some_and(|t| t.contains("TestPilot"))
         })
         .await;
         assert!(st.presence.is_some());
 
         // Game.log recréé, plus petit : la session est réinitialisée (plus de pseudo).
         fs::write(&f.log, PYRO).unwrap();
-        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Pyro") && s.presence.as_ref().is_some_and(|p| p.state.is_none())
+        })
+        .await;
         f.handle.take().unwrap().shutdown();
     }
 

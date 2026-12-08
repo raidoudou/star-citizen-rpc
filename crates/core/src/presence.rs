@@ -44,6 +44,8 @@ pub fn build_presence(
         (Some((name, _)), _) => Some(i18n::details_aboard(lang, name)),
         _ => None,
     };
+    // Only "in the PU" is known: the location says more on the first line.
+    let vague = details.is_none() && state.activity.is_none();
     if details.is_none() && settings.show_activity {
         details = activity_label(state, lang).map(str::to_string);
     }
@@ -69,6 +71,13 @@ pub fn build_presence(
         if let Some(r) = &state.region {
             chunks.push(region_name(data, &r.value, lang));
         }
+    }
+    let in_menu = matches!(
+        state.mode.as_ref().map(|m| m.value),
+        Some(GameMode::MainMenu)
+    );
+    if vague && !in_menu && !chunks.is_empty() {
+        details = Some(std::mem::take(&mut chunks).join(" · "));
     }
     if settings.show_handle {
         if let Some(h) = &state.handle {
@@ -282,6 +291,48 @@ mod tests {
         };
         let a = build_presence(&st, &en, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("In the Persistent Universe"));
+    }
+
+    #[test]
+    fn location_moves_up_when_activity_unknown() {
+        let st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            system: sourced("Nyx".to_string()),
+            zone: sourced(Zone::Jurisdiction("Ungoverned".to_string())),
+            handle: sourced("raidstone".to_string()),
+            ..running()
+        };
+        let s = Settings {
+            show_zone: true,
+            show_handle: true,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Nyx · Ungoverned"));
+        assert_eq!(a.state.as_deref(), Some("Pilote : raidstone"));
+
+        let no_handle = PlayerState {
+            handle: None,
+            ..st.clone()
+        };
+        let a = build_presence(&no_handle, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Nyx · Ungoverned"));
+        assert_eq!(a.state, None);
+
+        // A known activity keeps the first line; location stays below.
+        let on_foot = PlayerState {
+            activity: sourced(Activity::OnFoot),
+            ..st
+        };
+        let a = build_presence(&on_foot, &s, &data()).unwrap();
+        assert_eq!(
+            a.details.as_deref(),
+            Some(i18n::activity(Lang::Fr, Activity::OnFoot))
+        );
+        assert_eq!(
+            a.state.as_deref(),
+            Some("Nyx · Ungoverned · Pilote : raidstone")
+        );
     }
 
     #[test]
