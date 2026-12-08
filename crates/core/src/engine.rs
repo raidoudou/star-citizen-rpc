@@ -386,9 +386,11 @@ impl Core {
                 if map.starts_with("Frontend") {
                     crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
                 } else {
-                    let system = self.data.systems.get(&map).cloned().unwrap_or(map);
                     crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
-                    crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                    // Seules les cartes connues nomment un système (LIVE : « pu »).
+                    if let Some(system) = self.data.systems.get(&map).cloned() {
+                        crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                    }
                 }
             }
             LogEvent::JoinPu { shard } => {
@@ -403,6 +405,9 @@ impl Core {
                 crate::state::set(&mut s.zone, back, Source::Log, now)
             }
             LogEvent::JurisdictionEnter { name } => {
+                if let Some(system) = self.data.jurisdiction_systems.get(&name).cloned() {
+                    crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                }
                 s.last_jurisdiction = Some(name.clone());
                 // Still inside an armistice zone: that stays the shown zone.
                 let in_armistice = s.zone.as_ref().is_some_and(|z| z.value == Zone::Armistice);
@@ -726,6 +731,27 @@ mod tests {
         };
         let mut f = start(&format!("{JOIN}{STANTON}{JURIS}{ENTER}{LEAVE}"), settings);
         wait_for(&mut f.status, |s| state_is(s, "Stanton · Ungoverned")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn live_pu_map_is_not_a_system_and_jurisdiction_gives_it() {
+        const PU: &str = "<2026-12-01T20:00:05.000Z> Loading screen for pu : SC_Frontend closed after 114.18 seconds\n";
+        const MT: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [1]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{PU}"), settings);
+        // « pu » n'est pas un système : rien à afficher pour le lieu.
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().and_then(|p| p.details.as_deref())
+                == Some("In the Persistent Universe")
+        })
+        .await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, MT.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Stanton · microTech")).await;
         f.handle.take().unwrap().shutdown();
     }
 

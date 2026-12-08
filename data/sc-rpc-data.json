@@ -34,6 +34,12 @@
     "ANVL_Carrack": { "name": "Carrack", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Arrow": { "name": "Arrow", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" }
   },
+  "jurisdiction_systems": {
+    "microTech": "Stanton",
+    "Hurston": "Stanton",
+    "Crusader": "Stanton",
+    "ArcCorp": "Stanton"
+  },
   "systems": {
     "Stanton": "Stanton",
     "Pyro": "Pyro",

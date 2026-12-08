@@ -93,6 +93,10 @@ pub struct DataBundle {
     pub ships: HashMap<String, ShipInfo>,
     pub systems: HashMap<String, String>,
     pub regions: HashMap<String, RegionName>,
+    /// Juridiction → système, pour le LIVE dont l'écran de chargement ne
+    /// nomme pas le système (`pu`). Absent des anciens bundles.
+    #[serde(default)]
+    pub jurisdiction_systems: HashMap<String, String>,
 }
 
 impl DataBundle {
