@@ -115,6 +115,13 @@ pub fn quantum(lang: Lang) -> &'static str {
     }
 }
 
+pub fn loading(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "Chargement",
+        Lang::En => "Loading",
+    }
+}
+
 pub fn quantum_to(lang: Lang, destination: &str) -> String {
     match lang {
         Lang::Fr => format!("Saut quantique vers {destination}"),

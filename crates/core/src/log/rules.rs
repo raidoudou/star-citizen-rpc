@@ -6,6 +6,7 @@ use crate::data::{required_groups, DataError, LogEventKind, RuleDef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LogEvent {
+    LoadingScreenOpened,
     LoadingScreenClosed { map: String },
     JoinPu { shard: String },
     ArmisticeEnter,
@@ -62,6 +63,7 @@ impl LogRules {
             .find_map(|(kind, re)| re.captures(line).map(|c| (*kind, c)))?;
         let group = |name: &str| caps.name(name).map(|m| m.as_str().to_string());
         Some(match kind {
+            LogEventKind::LoadingScreenOpened => LogEvent::LoadingScreenOpened,
             LogEventKind::LoadingScreenClosed => {
                 LogEvent::LoadingScreenClosed { map: group("map")? }
             }
@@ -175,6 +177,10 @@ mod tests {
         use LogEvent::*;
         let r = rules();
         let cases: Vec<(String, LogEvent)> = vec![
+            (
+                "<2026-12-08T15:48:47.632Z> [CGlobalGameUI::OpenLoadingScreen] Started".into(),
+                LoadingScreenOpened,
+            ),
             (
                 "<2026-12-08T03:00:00.000Z> [Notice] <Actor Death> CActor::Kill: 'Victim01' [201] in zone 'OOC_Stanton_2b' killed by 'raidstone' [205] using 'KLWE_Rifle' [Class KLWE_Rifle] with damage type 'Bullet' from direction x: 0 [Team_ActorTech][Actor]".into(),
                 ActorDeath { victim: "Victim01".into(), killer: "raidstone".into() },

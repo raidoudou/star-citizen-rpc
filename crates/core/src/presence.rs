@@ -34,6 +34,9 @@ pub fn build_presence(
     // language, so the presence is always in English (owner decision).
     // `settings.lang` only drives the app's own interface.
     let lang = Lang::En;
+    if state.loading_since.is_some() {
+        return Some(loading_presence(state, settings, lang));
+    }
 
     let class = state.vehicle_class.as_ref().map(|c| c.value.as_str());
     let shown_class = class.filter(|_| settings.show_ship);
@@ -182,6 +185,47 @@ pub fn build_presence(
         .or_else(|| channel.map(|c| format!("Star Citizen {c}")));
     let small_image = known.map(|i| format!("mfr_{}", i.mfr_code));
 
+    Some(Presence {
+        details,
+        state: state_text,
+        start,
+        end,
+        large_image,
+        large_text,
+        small_image,
+        small_text: None,
+        buttons: buttons(state, settings, lang),
+    })
+}
+
+/// Loading screen: where the player goes is only known once it closes, so
+/// nothing of the place being left is shown.
+fn loading_presence(state: &PlayerState, settings: &Settings, lang: Lang) -> Presence {
+    let channel = state
+        .channel
+        .as_deref()
+        .filter(|c| settings.show_channel.iter().any(|s| s == c))
+        .map(channel_label);
+    let mut chunks: Vec<String> = channel.iter().cloned().collect();
+    if settings.show_handle {
+        if let Some(h) = &state.handle {
+            chunks.push(i18n::citizen_handle(lang, &h.value));
+        }
+    }
+    Presence {
+        details: Some(i18n::loading(lang).to_string()),
+        state: (!chunks.is_empty()).then(|| chunks.join(" · ")),
+        start: state.session_start.filter(|_| settings.show_session_time),
+        end: None,
+        large_image: "logo".to_string(),
+        large_text: channel.map(|c| format!("Star Citizen {c}")),
+        small_image: None,
+        small_text: None,
+        buttons: buttons(state, settings, lang),
+    }
+}
+
+fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String, String)> {
     let mut buttons = Vec::new();
     if settings.show_profile_button {
         if let Some(h) = &state.handle {
@@ -198,18 +242,7 @@ pub fn build_presence(
     {
         buttons.push((i18n::org_button(lang).to_string(), url.to_string()));
     }
-
-    Some(Presence {
-        details,
-        state: state_text,
-        start,
-        end,
-        large_image,
-        large_text,
-        small_image,
-        small_text: None,
-        buttons,
-    })
+    buttons
 }
 
 /// Suffixe du vol après le vaisseau (ou l'activité « Flying ») : quantum,

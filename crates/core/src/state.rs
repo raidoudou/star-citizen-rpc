@@ -13,6 +13,7 @@ const QUANTUM_GRACE: Duration = Duration::from_secs(30);
 const DOWNED_MAX: Duration = Duration::from_secs(5 * 60);
 const DEAD_MAX: Duration = Duration::from_secs(10 * 60);
 const RESPAWNING_MAX: Duration = Duration::from_secs(5 * 60);
+const LOADING_MAX: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -155,6 +156,8 @@ pub struct PlayerState {
     /// Ville ou station où le joueur se trouve (lieu de son inventaire local),
     /// oubliée en quittant la zone d'armistice.
     pub place: Option<String>,
+    /// Écran de chargement affiché depuis cet instant.
+    pub loading_since: Option<SystemTime>,
 }
 
 /// Met à jour `slot`. Une valeur `Log` n'écrase pas une valeur `Telemetry`
@@ -253,6 +256,13 @@ impl PlayerState {
             .is_some_and(|eta| now.duration_since(eta).is_ok_and(|d| d > QUANTUM_GRACE));
         if expired {
             self.quantum = None;
+        }
+        // Fin de chargement jamais vue (crash, déconnexion) : on n'y reste pas.
+        if self
+            .loading_since
+            .is_some_and(|t| now.duration_since(t).is_ok_and(|d| d > LOADING_MAX))
+        {
+            self.loading_since = None;
         }
         if let Some(l) = self.life {
             let max = match l.kind {

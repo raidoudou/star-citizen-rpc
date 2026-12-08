@@ -439,7 +439,9 @@ impl Core {
         let now = Instant::now();
         let s = &mut self.state;
         match ev {
+            LogEvent::LoadingScreenOpened => s.loading_since = Some(SystemTime::now()),
             LogEvent::LoadingScreenClosed { map } => {
+                s.loading_since = None;
                 if map.starts_with("Frontend") {
                     crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
                     // Retour au menu : l'univers quitté n'a plus de lieu.
@@ -887,6 +889,18 @@ mod tests {
         };
         let mut f = start(&format!("{JOIN}{STANTON}{JURIS}{ENTER}{LEAVE}"), settings);
         wait_for(&mut f.status, |s| state_is(s, "Stanton · Ungoverned")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn loading_screen_until_it_closes() {
+        const OPEN: &str =
+            "<2026-12-08T15:48:47.632Z> [CGlobalGameUI::OpenLoadingScreen] Started\n";
+        let mut f = start(&format!("{JOIN}{STANTON}{OPEN}"), Settings::default_fr());
+        wait_for(&mut f.status, |s| state_is(s, "Loading")).await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, STANTON.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
         f.handle.take().unwrap().shutdown();
     }
 

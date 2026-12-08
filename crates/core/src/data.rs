@@ -27,6 +27,7 @@ pub enum DataError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogEventKind {
+    LoadingScreenOpened,
     LoadingScreenClosed,
     JoinPu,
     ArmisticeEnter,
@@ -73,7 +74,8 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
         LogEventKind::GameRules => &["rules"],
         LogEventKind::InventoryLocation => &["location"],
-        LogEventKind::ArmisticeEnter
+        LogEventKind::LoadingScreenOpened
+        | LogEventKind::ArmisticeEnter
         | LogEventKind::ArmisticeLeave
         | LogEventKind::QuantumArrived
         | LogEventKind::LocalDeath
@@ -315,7 +317,13 @@ mod tests {
     #[test]
     fn rejects_rule_missing_named_group() {
         let mut v = embedded_json();
-        v["log_rules"][1]["pattern"] = "<Join PU> .*shard\\[([^\\]]+)\\]".into();
+        let join = v["log_rules"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["id"] == "join_pu")
+            .unwrap();
+        join["pattern"] = "<Join PU> .*shard\\[([^\\]]+)\\]".into();
         let err = DataBundle::parse(&v.to_string()).unwrap_err();
         assert!(matches!(
             err,
