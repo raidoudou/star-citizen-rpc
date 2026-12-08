@@ -6,6 +6,6 @@
 <2026-12-01T20:00:30.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Entered Crusader Security Jurisdiction: " [3]
 <2026-12-01T20:00:40.000Z> [Notice] <Quantum Drive Arrived - Arrived at Final Destination> Quantum drive arrived
 <2026-12-01T20:00:50.000Z> [Notice] <GRPC Server> Listening on [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:50051 [Insecure]
-<2026-12-01T20:01:00.000Z> [Notice] <AccountLoginCharacterStatus_Character> User Login Success - Handle[TestPilot] - Time[123]
+<2026-12-01T20:01:00.000Z> [Notice] <Expect Incoming Connection> session=00000000000000000000000000000000 node_id=00000000-0000-0000-0000-000000000000 nickname="TestPilot" playerGEID=111111111111 [Team_Network][Network][Replication]
 <2026-12-01T20:01:10.000Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [1] releasing control token for 'RSI_Perseus_000000000123' [4]
 <2026-12-01T20:01:20.000Z> [Notice] <Actor Stall> Some other unrelated line

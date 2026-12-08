@@ -601,7 +601,7 @@ mod tests {
     const JOIN: &str = "<2026-12-01T20:00:00.000Z> [Notice] <Join PU> address[1.2.3.4] port[64300] shard[pub_use1b_9999999_100] locationId[123]\n";
     const STANTON: &str = "<2026-12-01T20:00:05.000Z> [Notice] Loading screen for Stanton : SC_Frontend closed after 12.3 seconds\n";
     const PYRO: &str = "<2026-12-01T20:10:05.000Z> [Notice] Loading screen for Pyro : SC_Frontend closed after 9.0 seconds\n";
-    const HANDLE: &str = "<2026-12-01T20:01:00.000Z> [Notice] <AccountLoginCharacterStatus_Character> User Login Success - Handle[TestPilot] - Time[123]\n";
+    const HANDLE: &str = "<2026-12-01T20:01:00.000Z> [Notice] <Expect Incoming Connection> session=00000000000000000000000000000000 nickname=\"TestPilot\" playerGEID=111111111111 [Team_Network][Network][Replication]\n";
 
     struct Fixture {
         _tmp: tempfile::TempDir,
