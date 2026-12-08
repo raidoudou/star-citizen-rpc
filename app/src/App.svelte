@@ -44,4 +44,9 @@
       <TelemetryTab />
     {/if}
   </div>
+
+  <footer class="fan-notice">
+    <p>{t("app.unofficial")}</p>
+    <p>{t("app.official_site")}</p>
+  </footer>
 </main>
