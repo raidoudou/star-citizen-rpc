@@ -142,8 +142,9 @@ pub struct ShipInfo {
 }
 
 /// Images hosted in the repository (`assets/game/`), sent to Discord as
-/// URLs. Each list holds the lowercase keys that have a PNG file: a key
-/// missing from its list falls back to the Discord asset key.
+/// URLs. Each list holds the lowercase keys that have a file: a key
+/// missing from its list falls back to the Discord asset key. Photos
+/// (`ships/`) are JPEG, the others PNG (transparency).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Images {
     /// `https://` URL of the folder, ending with `/`.
@@ -163,17 +164,18 @@ pub struct Images {
 }
 
 impl Images {
-    /// URL of `<folder>/<key>.png` if the key is listed in that folder.
+    /// URL of `<folder>/<key>.<ext>` if the key is listed in that folder
+    /// (`.jpg` for the photos of `ships/`, `.png` elsewhere).
     pub fn url(&self, folder: &str, key: &str) -> Option<String> {
-        let list = match folder {
-            "ships" => &self.ships,
-            "manufacturers" => &self.manufacturers,
-            "planets" => &self.planets,
-            "icons" => &self.icons,
+        let (list, ext) = match folder {
+            "ships" => (&self.ships, "jpg"),
+            "manufacturers" => (&self.manufacturers, "png"),
+            "planets" => (&self.planets, "png"),
+            "icons" => (&self.icons, "png"),
             _ => return None,
         };
         list.contains(key)
-            .then(|| format!("{}{folder}/{key}.png", self.base_url))
+            .then(|| format!("{}{folder}/{key}.{ext}", self.base_url))
     }
 }
 
@@ -335,7 +337,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 3);
+        assert_eq!(DataBundle::embedded().version, 4);
     }
 
     #[test]

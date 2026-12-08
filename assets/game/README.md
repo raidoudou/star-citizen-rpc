@@ -12,20 +12,20 @@ If you are a rights holder and want an image removed, open an issue and it will 
 
 ## Layout
 
-All file names are lowercase, without spaces or accents (spaces and dashes become `_`), and every image is a square 1024×1024 PNG.
+All file names are lowercase, without spaces or accents (spaces and dashes become `_`), and every image is a 1024×1024 square. Photos (`ships/`, `locations/`) are JPEG (quality 90) to keep the repository small; planets, logos and icons are PNG, for their transparency.
 
 | Folder | File name | Used for |
 |---|---|---|
-| `ships/` | in-game ship class, lowercased (`anvl_carrack.png`) | large image, in that ship |
+| `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`) | large image, in that ship |
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
-| `locations/` | city or station, lowercased (`new_babbage.png`, `hur_l1_green_glade_station.png`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.png`, `pyro_gateway_nyx.png`) | not used yet: prepared for the 5.0 telemetry locations |
+| `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | not used yet: prepared for the 5.0 telemetry locations |
 | `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer; Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
 | `icons/` | generic key (`ship`, `ground`, `onfoot`, `eva`, `menu`, `logo`) | large image when there is no ship or planet image; replaces the Discord asset of the same key |
 
 ## Adding an image
 
-1. Put the PNG in its folder, named as above.
-2. Add its key (the file name without `.png`) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
+1. Put the image in its folder, named and in the format given above.
+2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
 3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
 4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
 

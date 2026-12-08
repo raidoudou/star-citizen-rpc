@@ -449,9 +449,9 @@ mod tests {
         assert_eq!(a.state.as_deref(), Some("Stanton"));
         assert_eq!(a.end, Some(t()));
         assert_eq!(a.start, None);
-        assert_eq!(a.large_image, "ship");
-        // The hosted manufacturer logo as the small image.
+        // The hosted ship photo, with its manufacturer logo as the small image.
         let base = data().images.unwrap().base_url;
+        assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.jpg"));
         assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
         assert!(a.large_text.unwrap().starts_with("Perseus — "));
     }
@@ -471,10 +471,11 @@ mod tests {
         };
 
         let a = build_presence(&flying_perseus(), &s, &d).unwrap();
-        assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.png"));
+        assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.jpg"));
         assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
 
         // Ship without an image: the generic key, still its manufacturer logo.
+        d.images.as_mut().unwrap().ships.remove("aegs_gladius");
         let mut st = flying_perseus();
         st.vehicle_class = sourced("AEGS_Gladius_123456789".to_string());
         let a = build_presence(&st, &s, &d).unwrap();
