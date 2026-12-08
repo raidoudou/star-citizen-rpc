@@ -100,10 +100,19 @@ pub fn build_presence(
             }
         }
         if settings.show_zone {
-            match state.zone.as_ref().map(|z| &z.value) {
-                Some(Zone::Armistice) => chunks.push(i18n::armistice(lang).to_string()),
-                Some(Zone::Jurisdiction(j)) => chunks.push(j.clone()),
-                None => {}
+            // The jurisdiction stays shown in an armistice zone; the city or
+            // station, when known, says more than "Armistice zone".
+            let zone = state.zone.as_ref().map(|z| &z.value);
+            let jurisdiction = match zone {
+                Some(Zone::Jurisdiction(j)) => Some(j),
+                Some(Zone::Armistice) => state.last_jurisdiction.as_ref(),
+                None => None,
+            };
+            chunks.extend(jurisdiction.cloned());
+            match (&state.place, zone) {
+                (Some(place), _) => chunks.push(place.clone()),
+                (None, Some(Zone::Armistice)) => chunks.push(i18n::armistice(lang).to_string()),
+                _ => {}
             }
         }
         if settings.show_region {

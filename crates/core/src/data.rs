@@ -47,6 +47,12 @@ pub enum LogEventKind {
     GameRules,
     /// Lieu dont le joueur ouvre l'inventaire local.
     InventoryLocation,
+    /// Le joueur local est à terre (incapacité).
+    LocalDowned,
+    /// Le joueur local apparaît (connexion ou respawn).
+    LocalSpawned,
+    /// Soins complets (lit médical) : fin de l'incapacité.
+    LocalHealed,
 }
 
 /// Groupes nommés que le motif d'un événement doit contenir.
@@ -65,7 +71,10 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::ArmisticeEnter
         | LogEventKind::ArmisticeLeave
         | LogEventKind::QuantumArrived
-        | LogEventKind::LocalDeath => &[],
+        | LogEventKind::LocalDeath
+        | LogEventKind::LocalDowned
+        | LogEventKind::LocalSpawned
+        | LogEventKind::LocalHealed => &[],
     }
 }
 
@@ -149,6 +158,10 @@ pub struct DataBundle {
     /// Fragments (casse ignorée) des lieux d'inventaire situés en prison.
     #[serde(default)]
     pub prison_locations: Vec<String>,
+    /// Code de lieu d'inventaire (`Stanton4_NewBabbage`) → nom affiché, quand
+    /// le nom lisible déduit du code ne convient pas.
+    #[serde(default)]
+    pub location_names: HashMap<String, String>,
 }
 
 impl DataBundle {

@@ -16,7 +16,10 @@
     { "id": "contract_notified_end", "event": "contract_ended", "pattern": "Added notification \"Contract (?:Complete|Completed|Failed|Abandoned|Withdrawn|Expired)\\b.*MissionId: \\[(?P<mission>[0-9a-f-]{36})\\]" },
     { "id": "end_mission", "event": "contract_ended", "pattern": "<EndMission> .*MissionId\\[(?P<mission>[0-9a-f-]{36})\\]" },
     { "id": "game_rules", "event": "game_rules", "pattern": "<Context Establisher Done> .*gamerules=\"(?P<rules>[^\"]+)\"" },
-    { "id": "inventory_location", "event": "inventory_location", "pattern": "<RequestLocationInventory> .*requested inventory for Location\\[(?P<location>[^\\]]+)\\]" }
+    { "id": "inventory_location", "event": "inventory_location", "pattern": "<RequestLocationInventory> .*requested inventory for Location\\[(?P<location>[^\\]]+)\\]" },
+    { "id": "local_downed", "event": "local_downed", "pattern": "Added notification \"Incapacitated:" },
+    { "id": "local_spawned", "event": "local_spawned", "pattern": "\\[CSessionManager::OnClientSpawned\\] Spawned!" },
+    { "id": "local_healed", "event": "local_healed", "pattern": "Added notification \"Medical Bed: The bed has restored your health" }
   ],
   "telemetry_paths": {
     "locomotion": "actor.state.locomotion",

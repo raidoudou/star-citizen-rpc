@@ -217,6 +217,29 @@ fn mode_label(rules: &str) -> String {
     }
 }
 
+/// Nom lisible d'un lieu d'inventaire : `Stanton4_NewBabbage` → `New Babbage`
+/// (préfixe du système et de l'astre retiré, mots séparés).
+fn place_label(code: &str) -> String {
+    let rest = match code.split_once('_') {
+        Some((head, rest)) if !rest.is_empty() && head.chars().any(|c| c.is_ascii_digit()) => rest,
+        _ => code,
+    };
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in rest.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else {
+            if c.is_ascii_uppercase() && prev.is_some_and(|p| p.is_ascii_lowercase()) {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Code de carte d'un écran de chargement de simulation :
 /// `EA_TheGoodDr_FreeFlight` → `TheGoodDr` (le dernier segment est le mode).
 fn sim_map_code(map: &str) -> Option<&str> {
@@ -428,6 +451,7 @@ impl Core {
                     s.last_jurisdiction = None;
                     s.life = None;
                     s.in_prison = false;
+                    s.place = None;
                     s.sim_mode = None;
                     s.sim_map = None;
                 } else if let Some(code) = sim_map_code(&map) {
@@ -454,6 +478,7 @@ impl Core {
                 crate::state::set(&mut s.zone, Some(Zone::Armistice), Source::Log, now)
             }
             LogEvent::ArmisticeLeave => {
+                s.place = None;
                 let back = s.last_jurisdiction.clone().map(Zone::Jurisdiction);
                 crate::state::set(&mut s.zone, back, Source::Log, now)
             }
@@ -516,12 +541,30 @@ impl Core {
                 };
             }
             LogEvent::InventoryLocation { location } => {
-                let location = location.to_lowercase();
+                let lower = location.to_lowercase();
                 s.in_prison = self
                     .data
                     .prison_locations
                     .iter()
-                    .any(|p| location.contains(&p.to_lowercase()));
+                    .any(|p| lower.contains(&p.to_lowercase()));
+                s.place = (!s.in_prison).then(|| {
+                    self.data
+                        .location_names
+                        .get(&location)
+                        .cloned()
+                        .unwrap_or_else(|| place_label(&location))
+                });
+            }
+            LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
+            LogEvent::LocalSpawned => {
+                // Respawn : nouvelle vie, et le lieu sera redonné par le jeu.
+                s.life = None;
+                s.place = None;
+            }
+            LogEvent::LocalHealed => {
+                if s.life.is_some_and(|l| l.kind == crate::state::Life::Downed) {
+                    s.life = None;
+                }
             }
         }
     }
@@ -839,6 +882,52 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}{JURIS}{ENTER}{LEAVE}"), settings);
         wait_for(&mut f.status, |s| state_is(s, "Stanton · Ungoverned")).await;
         f.handle.take().unwrap().shutdown();
+    }
+
+    /// Lignes relevées en jeu (LIVE 4.10) : incapacité, respawn à New Babbage.
+    #[tokio::test]
+    async fn downed_then_respawn_in_a_city() {
+        const MT: &str = "<2026-12-08T15:02:26.875Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [25] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const INCAP: &str = "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const SPAWN: &str =
+            "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!\n";
+        const ENTER: &str = "<2026-12-08T15:11:50.643Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entering Armistice Zone - Combat Prohibited: \" [31] to queue. New queue size: 2, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const INV: &str = "<2026-12-08T15:11:56.424Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{MT}{INCAP}"), settings);
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("Downed")
+                    && p.state.as_deref() == Some("Stanton · microTech")
+            })
+        })
+        .await;
+        let append = |text: &str| {
+            let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+            std::io::Write::write_all(&mut log, text.as_bytes()).unwrap();
+        };
+        append(&format!("{SPAWN}{ENTER}{MT}"));
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · Armistice zone")
+        })
+        .await;
+        append(INV);
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · New Babbage")
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[test]
+    fn place_codes_get_readable_names() {
+        assert_eq!(place_label("Stanton4_NewBabbage"), "New Babbage");
+        assert_eq!(place_label("Stanton1_Lorville"), "Lorville");
+        assert_eq!(place_label("GrimHEX"), "Grim HEX");
+        assert_eq!(place_label("Pyro_Ruin_Station"), "Pyro Ruin Station");
     }
 
     #[tokio::test]

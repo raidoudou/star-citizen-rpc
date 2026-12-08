@@ -149,6 +149,9 @@ pub struct PlayerState {
     /// Carte de la simulation en cours.
     pub sim_map: Option<String>,
     pub in_prison: bool,
+    /// Ville ou station où le joueur se trouve (lieu de son inventaire local),
+    /// oubliée en quittant la zone d'armistice.
+    pub place: Option<String>,
 }
 
 /// Met à jour `slot`. Une valeur `Log` n'écrase pas une valeur `Telemetry`

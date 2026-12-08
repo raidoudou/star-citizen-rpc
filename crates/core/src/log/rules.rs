@@ -21,6 +21,9 @@ pub enum LogEvent {
     ContractEnded { mission: String },
     GameRules { rules: String },
     InventoryLocation { location: String },
+    LocalDowned,
+    LocalSpawned,
+    LocalHealed,
 }
 
 #[derive(Debug)]
@@ -91,6 +94,9 @@ impl LogRules {
             LogEventKind::InventoryLocation => LogEvent::InventoryLocation {
                 location: group("location")?,
             },
+            LogEventKind::LocalDowned => LogEvent::LocalDowned,
+            LogEventKind::LocalSpawned => LogEvent::LocalSpawned,
+            LogEventKind::LocalHealed => LogEvent::LocalHealed,
         })
     }
 }
@@ -190,6 +196,19 @@ mod tests {
             (
                 "<2026-12-08T02:30:00.000Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]".into(),
                 InventoryLocation { location: "Stanton4_NewBabbage".into() },
+            ),
+            // Lignes relevées en jeu (LIVE 4.10, 2026-12-08).
+            (
+                "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
+                LocalDowned,
+            ),
+            (
+                "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!".into(),
+                LocalSpawned,
+            ),
+            (
+                "<2026-12-08T15:12:25.099Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Medical Bed: The bed has restored your health and reset your BDL. Use the Treatment tab to heal injuries (depending on tier), and the Medication tab for dosage.\" [35] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
+                LocalHealed,
             ),
         ];
         for (line, want) in cases {
