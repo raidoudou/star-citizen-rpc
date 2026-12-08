@@ -146,7 +146,8 @@ pub fn build_presence(
             chunks.push(i18n::citizen_handle(lang, &h.value));
         }
     }
-    if settings.show_kills {
+    // Nothing to fight in the menu.
+    if settings.show_kills && !in_menu {
         chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
     if settings.show_uec {
@@ -428,6 +429,19 @@ mod tests {
         let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Main menu"));
         assert_eq!(a.large_image, "menu");
+
+        // No K/D in the menu, even when enabled.
+        let st = PlayerState {
+            kills: 2,
+            deaths: 1,
+            ..st
+        };
+        let s = Settings {
+            show_kills: true,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert!(!a.state.unwrap_or_default().contains("K/D"));
     }
 
     #[test]
