@@ -6,7 +6,7 @@ Everything in this folder (ship images, manufacturer logos and any other game ma
 
 Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved. This project is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies.
 
-Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are the adapted versions in this folder: each one is credited (source, author, license, changes) in [CREDITS.md](CREDITS.md). Reusing one means following that license and crediting it the same way.
+Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), except official Cloud Imperium material, marked as such in [CREDITS.md](CREDITS.md), and so are the adapted versions in this folder: each one is credited (source, author, license, changes) in [CREDITS.md](CREDITS.md). Reusing one means following that license and crediting it the same way.
 
 If you are a rights holder and want an image removed, open an issue and it will be taken down.
 
