@@ -1,58 +1,56 @@
 # SC Rich Presence
 
-[English version](README.en.md)
+A community, open-source (MIT) app that shows your Star Citizen activity in your Discord status: activity (flying, on foot, EVA, main menu), ship and crew role, flight (in space, in atmosphere, landing, landed, quantum travel), downed or dead, active contract, prison, Arena Commander and Star Marine, star system, session time, and optionally session kills/deaths.
 
-Application communautaire et open source (licence MIT) qui affiche votre activité Star Citizen dans votre statut Discord : activité (en vol, à pied, en EVA, menu), vaisseau et rôle à bord, vol (espace, atmosphère, atterrissage, posé, saut quantique), à terre ou mort, contrat en cours, prison, Arena Commander et Star Marine, système, durée de session, et en option les kills/morts de la session.
+![Presence preview](docs/screenshot.png)
 
-![Aperçu de la présence](docs/screenshot.png)
+*Screenshot: coming soon (`docs/screenshot.png` does not exist yet).*
 
-*Capture d'écran : à venir (le fichier `docs/screenshot.png` n'existe pas encore).*
-
-> **Non affilié à Cloud Imperium Games.** Star Citizen et Roberts Space Industries sont des marques de Cloud Imperium Games (CIG). Ce projet est une application de fans, non officielle. Il lit le fichier `Game.log` et la télémétrie locale que le jeu expose, et ne modifie que `user.cfg` pour activer cette télémétrie. Il ne lit pas la mémoire du jeu, n'injecte rien et n'installe aucun hook. Utilisation à vos risques.
+> **Not affiliated with Cloud Imperium Games.** Star Citizen and Roberts Space Industries are trademarks of Cloud Imperium Games (CIG). This is an unofficial fan project. It reads the `Game.log` file and the local telemetry the game exposes, and only modifies `user.cfg` to enable that telemetry. It does not read game memory, inject anything or install hooks. Use at your own risk.
 
 ## Installation
 
-1. Téléchargez le dernier installeur Windows (`.exe`) depuis la page [Releases](https://github.com/raidoudou/star-citizen-rpc/releases/latest).
-2. Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'installeur n'est pas encore signé par un certificat payant. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
-3. Lancez l'application : elle s'installe dans la zone de notification. Discord doit être ouvert (application de bureau).
+1. Download the latest Windows installer (`.exe`) from the [Releases](https://github.com/raidoudou/star-citizen-rpc/releases/latest) page.
+2. Windows SmartScreen may show "Windows protected your PC", because the installer is not yet signed with a paid certificate. Click **More info**, then **Run anyway**.
+3. Start the app: it lives in the system tray. The Discord desktop app must be running.
 
-L'application vérifie les mises à jour au démarrage et vous propose de les installer.
+The app checks for updates at startup and offers to install them.
 
-## Télémétrie (optionnelle)
+## Telemetry (optional)
 
-Sans télémétrie, l'application utilise uniquement `Game.log` : vous gardez le système, le menu, la durée de session, mais pas le vaisseau, le rôle à bord ni l'activité détaillée. Pour les obtenir, ouvrez l'onglet **Télémétrie** et cliquez sur **Activer**. L'application ajoute dans `user.cfg` les clés `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, la machine locale seulement), `grpc.client.server.port` et `server.game.telemetry.enabled` : le jeu ignore celles que sa version ne connaît pas. Redémarrez ensuite le jeu. Le bouton **Désactiver** annule ces changements : seules ces lignes sont retirées ou remises à leur valeur d'origine, vos autres modifications de `user.cfg` sont conservées. Le port réel est lu dans `Game.log`.
+Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds the keys `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, local machine only), `grpc.client.server.port` and `server.game.telemetry.enabled` to `user.cfg`; the game ignores the ones its version does not know. Then restart the game. **Disable** reverts these changes: only these lines are removed or set back to their original values, and your other `user.cfg` edits are kept. The actual port is read from `Game.log`.
 
-## Désinstallation
+## Uninstalling
 
-Avant de désinstaller, ouvrez l'onglet **Télémétrie** et cliquez sur **Désactiver**, pour chaque installation où vous l'avez activée (LIVE, PTU...). Le bouton agit sur le jeu en cours d'exécution, sinon sur le dossier indiqué dans les réglages, sinon sur LIVE. Le désinstalleur ne le fait pas pour vous.
+Before uninstalling, open the **Telemetry** tab and click **Disable** for each install where you enabled it (LIVE, PTU...). The button acts on the running game, otherwise on the folder set in the settings, otherwise on LIVE. The uninstaller does not do this for you.
 
-Si vous avez déjà désinstallé, il reste au plus :
+If you already uninstalled, at most this remains:
 
-- les lignes `grpc.client.server.*` et `server.game.telemetry.enabled` dans `user.cfg` (dossier du canal, par exemple `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`) : supprimez-les, ainsi que `user.cfg.scrpc.bak` à côté s'il existe ;
-- avec une ancienne version de l'application seulement, les variables d'environnement utilisateur `GRPC_CLIENT_SERVER_ENABLED` et `GRPC_CLIENT_SERVER_PORT` : supprimez-les dans **Modifier les variables d'environnement pour votre compte** (menu Démarrer), ou dans PowerShell :
+- the `grpc.client.server.*` and `server.game.telemetry.enabled` lines in `user.cfg` (channel folder, for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`): delete them, and `user.cfg.scrpc.bak` next to it if present;
+- only with an older version of the app, the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`: delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
 
   ```powershell
   [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', $null, 'User')
   [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_PORT', $null, 'User')
   ```
 
-  Si l'une de ces variables existait avant l'application, remettez plutôt son ancienne valeur.
+  If one of these variables existed before you installed the app, set its old value back instead.
 
-## Confidentialité
+## Privacy
 
-- Le shard et l'adresse du serveur ne sont jamais affichés ni stockés.
-- Le solde aUEC n'est affiché que si vous cochez l'option correspondante (décochée par défaut). Attention : votre profil Discord est public.
-- Chaque information (vaisseau, zone, région, pseudo RSI, boutons...) se règle dans l'onglet **Réglages**.
-- Les seuls accès réseau sont le client Discord local et GitHub (mises à jour de l'application et des règles de log).
+- The shard and server address are never shown or stored.
+- The aUEC balance is only shown if you tick the matching option (unticked by default). Note that your Discord profile is public.
+- Each piece of information (ship, zone, region, RSI handle, buttons...) is toggled in the **Settings** tab.
+- The only network access is the local Discord client and GitHub (app updates and log-rule updates).
 
 ## Linux (bonus)
 
-Windows est la plateforme de référence. Linux est pris en charge au mieux (AppImage et `.deb`) : indiquez le dossier du jeu dans les réglages, l'application lit le log et la télémétrie et tente le socket Discord standard. Pas de détection Wine/Proton/Lutris ni de garantie pour Discord Flatpak.
+Windows is the reference platform. Linux is best-effort (AppImage and `.deb`): set the game folder in the settings, and the app reads the log and telemetry and tries the standard Discord socket. No Wine/Proton/Lutris detection and no guarantee for Flatpak Discord.
 
-## Contribuer
+## Contributing
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md) (corriger une règle de log, ajouter un vaisseau, lancer les tests).
+See [CONTRIBUTING.md](CONTRIBUTING.md) (fix a log rule, add a ship, run the tests).
 
-## Licence
+## License
 
 [MIT](LICENSE).
