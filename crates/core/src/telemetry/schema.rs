@@ -205,17 +205,17 @@ mod tests {
     #[test]
     fn pool_resolves_stream_response() {
         let dir = tempdir("pool");
-        let exe = dir.join("fake.exe");
+        let exe = dir.path().join("fake.exe");
         std::fs::write(&exe, fake_exe(&[fixture_fdp()])).unwrap();
-        let pool = load_pool(&exe, &dir.join("cache")).unwrap();
+        let pool = load_pool(&exe, &dir.path().join("cache")).unwrap();
         assert!(pool.get_message_by_name(STREAM_RESPONSE).is_some());
     }
 
     #[test]
     fn cache_hit_skips_scan() {
         let dir = tempdir("cache");
-        let exe = dir.join("fake.exe");
-        let cache = dir.join("cache");
+        let exe = dir.path().join("fake.exe");
+        let cache = dir.path().join("cache");
         let original = fake_exe(&[fixture_fdp()]);
         std::fs::write(&exe, &original).unwrap();
         let mtime = std::fs::metadata(&exe).unwrap().modified().unwrap();
@@ -239,8 +239,8 @@ mod tests {
     #[test]
     fn corrupt_cache_is_rescanned() {
         let dir = tempdir("corrupt");
-        let exe = dir.join("fake.exe");
-        let cache = dir.join("cache");
+        let exe = dir.path().join("fake.exe");
+        let cache = dir.path().join("cache");
         std::fs::write(&exe, fake_exe(&[fixture_fdp()])).unwrap();
         load_pool(&exe, &cache).unwrap();
         let file = std::fs::read_dir(&cache).unwrap().next().unwrap().unwrap();
@@ -253,9 +253,9 @@ mod tests {
     #[test]
     fn no_descriptor_is_an_error() {
         let dir = tempdir("none");
-        let exe = dir.join("fake.exe");
+        let exe = dir.path().join("fake.exe");
         std::fs::write(&exe, noise(8192)).unwrap();
-        let err = load_pool(&exe, &dir.join("cache")).unwrap_err();
+        let err = load_pool(&exe, &dir.path().join("cache")).unwrap_err();
         assert!(matches!(err, SchemaError::NotFound));
     }
 
@@ -321,10 +321,11 @@ mod tests {
         }
     }
 
-    fn tempdir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("scrpc-schema-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// Dossier temporaire supprimé en fin de test.
+    fn tempdir(tag: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("scrpc-schema-{tag}-"))
+            .tempdir()
+            .unwrap()
     }
 }
