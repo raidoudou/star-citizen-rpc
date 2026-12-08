@@ -140,6 +140,7 @@ Correspondance nom de classe → nom lisible et image (`RSI_Perseus` → « Pers
 - CI GitHub Actions : build Windows (installeur MSI/NSIS) et Linux (AppImage/deb), releases signées par l'updater Tauri.
 - Démarrage avec Windows optionnel, réduit dans la barre des tâches.
 - Interface en français et anglais.
+- Texte de la présence Discord toujours en anglais (décision du porteur, 2026-12-08) : Discord montre le même texte à tous, quelle que soit la langue de leur client.
 - Mention dans l'app et le README : projet non affilié à CIG, utilise des fonctions du jeu non documentées, à vos risques.
 
 ## 8. Décisions du porteur après relecture (2026-12-07)

@@ -68,6 +68,7 @@
         <option value="fr">Français</option>
         <option value="en">English</option>
       </select>
+      <small class="muted">{t("settings.language_hint")}</small>
     </label>
 
     <label class="inline">

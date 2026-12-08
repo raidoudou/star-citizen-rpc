@@ -30,7 +30,10 @@ pub fn build_presence(
     if !state.game_running {
         return None;
     }
-    let lang = settings.lang;
+    // Discord shows the same text to every viewer whatever their client
+    // language, so the presence is always in English (owner decision).
+    // `settings.lang` only drives the app's own interface.
+    let lang = Lang::En;
 
     let class = state.vehicle_class.as_ref().map(|c| c.value.as_str());
     let shown_class = class.filter(|_| settings.show_ship);
@@ -230,8 +233,8 @@ mod tests {
     #[test]
     fn default_settings_match_spec_example() {
         let a = build_presence(&flying_perseus(), &Settings::default_fr(), &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Pilote un Perseus"));
-        assert_eq!(a.state.as_deref(), Some("Stanton · Saut quantique"));
+        assert_eq!(a.details.as_deref(), Some("Pilots a Perseus"));
+        assert_eq!(a.state.as_deref(), Some("Stanton · Quantum travel"));
         assert_eq!(a.end, Some(t()));
         assert_eq!(a.start, None);
         assert_eq!(a.large_image, "ship");
@@ -249,7 +252,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let a = build_presence(&flying_perseus(), &s, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("En vol"));
+        assert_eq!(a.details.as_deref(), Some("Flying"));
         assert_eq!(a.state, None);
         assert_eq!(a.small_image, None);
         assert_eq!(a.large_text, None);
@@ -260,7 +263,7 @@ mod tests {
     #[test]
     fn falls_back_to_in_game() {
         let a = build_presence(&running(), &Settings::default_fr(), &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("En jeu"));
+        assert_eq!(a.details.as_deref(), Some("In game"));
         assert_eq!(a.state, None);
         assert_eq!(a.start, Some(t()));
         assert_eq!(a.large_image, "logo");
@@ -273,7 +276,7 @@ mod tests {
             ..running()
         };
         let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Menu principal"));
+        assert_eq!(a.details.as_deref(), Some("Main menu"));
         assert_eq!(a.large_image, "menu");
     }
 
@@ -284,7 +287,7 @@ mod tests {
             ..running()
         };
         let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Dans l'univers persistant"));
+        assert_eq!(a.details.as_deref(), Some("In the Persistent Universe"));
         let en = Settings {
             lang: Lang::En,
             ..Settings::default()
@@ -309,7 +312,7 @@ mod tests {
         };
         let a = build_presence(&st, &s, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Nyx · Ungoverned"));
-        assert_eq!(a.state.as_deref(), Some("Pilote : raidstone"));
+        assert_eq!(a.state.as_deref(), Some("Pilot: raidstone"));
 
         let no_handle = PlayerState {
             handle: None,
@@ -327,11 +330,11 @@ mod tests {
         let a = build_presence(&on_foot, &s, &data()).unwrap();
         assert_eq!(
             a.details.as_deref(),
-            Some(i18n::activity(Lang::Fr, Activity::OnFoot))
+            Some(i18n::activity(Lang::En, Activity::OnFoot))
         );
         assert_eq!(
             a.state.as_deref(),
-            Some("Nyx · Ungoverned · Pilote : raidstone")
+            Some("Nyx · Ungoverned · Pilot: raidstone")
         );
     }
 
@@ -362,10 +365,10 @@ mod tests {
             a.buttons,
             vec![
                 (
-                    "Profil RSI".to_string(),
+                    "RSI profile".to_string(),
                     "https://robertsspaceindustries.com/citizens/Raid".to_string()
                 ),
-                ("Mon org".to_string(), "https://example.com/org".to_string()),
+                ("My org".to_string(), "https://example.com/org".to_string()),
             ]
         );
     }
@@ -384,7 +387,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let a = build_presence(&st, &fr, &data()).unwrap();
-        assert!(a.state.unwrap().ends_with("1 234 567 aUEC"));
+        assert!(a.state.unwrap().ends_with("1,234,567 aUEC"));
 
         let en = Settings {
             lang: Lang::En,
