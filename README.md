@@ -1,12 +1,11 @@
 # SC Rich Presence
 
+> [!WARNING]
+> **Work in progress.** The app is still in development and no version has been released yet. The source code and the Windows installer will be published here with the first release.
+
 A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status. It can show whether you are flying, on foot, in EVA or in the main menu, your ship and crew role, the flight phase (in space, in atmosphere, landing, landed, quantum travel), whether you are downed or dead, your active contract, whether you are in prison, Arena Commander and Star Marine modes, the star system and your session time. Session kills and deaths are optional.
 
 > **Not affiliated with Cloud Imperium Games.** Star Citizen and Roberts Space Industries are trademarks of Cloud Imperium Games (CIG). This is an unofficial fan project. It reads the `Game.log` file and the local telemetry the game exposes, and the only game file it changes is `user.cfg`, to turn that telemetry on. It does not read game memory, inject anything or install hooks. Use it at your own risk.
-
-## Status
-
-In development. No version has been released yet: the source code and the Windows installer will land here with the first release. Until then, this repository describes the project.
 
 ## Telemetry (optional)
 
