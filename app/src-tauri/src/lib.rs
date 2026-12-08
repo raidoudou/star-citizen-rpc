@@ -1,4 +1,4 @@
-//! Application de barre des tâches (Tauri 2) au-dessus de `sc-rpc-core`.
+//! System tray app (Tauri 2) on top of `sc-rpc-core`.
 
 mod app_state;
 mod commands;
@@ -19,7 +19,7 @@ pub fn run() {
     let hidden = args.iter().any(|a| a == "--hidden");
 
     let app = tauri::Builder::default()
-        // Doit être le premier plugin : une seconde instance ne fait qu'afficher la fenêtre.
+        // Must be the first plugin: a second instance only shows the window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main_window(app);
         }))
@@ -91,7 +91,7 @@ pub fn run() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            // Filet de sécurité : `stop` est idempotent (bloque brièvement la sortie).
+            // Safety net: `stop` is idempotent (briefly blocks the exit).
             if let Some(state) = app.try_state::<AppState>() {
                 state.stop();
             }
@@ -103,7 +103,7 @@ pub fn run() {
 mod tests {
     use sc_rpc_core::engine::HEALTH_KEYS;
 
-    /// `app/src/lib/healthKeys.ts` doit lister exactement `HEALTH_KEYS` du moteur.
+    /// `app/src/lib/healthKeys.ts` must list exactly the engine's `HEALTH_KEYS`.
     #[test]
     fn health_keys_ts_matches_engine() {
         let path =

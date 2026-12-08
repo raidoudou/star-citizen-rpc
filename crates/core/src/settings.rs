@@ -1,4 +1,4 @@
-//! Réglages utilisateur, persistés en JSON.
+//! User settings, persisted as JSON.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Langue de l'OS : `fr*` → français, sinon anglais.
+    /// OS language: `fr*` → French, otherwise English.
     pub fn from_os() -> Lang {
         match sys_locale::get_locale() {
             Some(l) if l.to_lowercase().starts_with("fr") => Lang::Fr,
@@ -37,15 +37,15 @@ pub struct Settings {
     pub show_handle: bool,
     pub show_profile_button: bool,
     pub show_uec: bool,
-    /// Espace, atmosphère, atterrissage, posé (à la suite du vaisseau).
+    /// Space, atmosphere, landing, landed (after the ship).
     pub show_flight: bool,
-    /// À terre ou mort.
+    /// Downed or dead.
     pub show_life: bool,
     pub show_contract: bool,
     pub show_prison: bool,
-    /// Kills et morts de la session.
+    /// Session kills and deaths.
     pub show_kills: bool,
-    /// Canaux (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`) dont le nom est affiché.
+    /// Channels (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`) whose name is shown.
     pub show_channel: Vec<String>,
     pub org_url: Option<String>,
     pub autostart: bool,
@@ -81,7 +81,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Réglages par défaut en français (tests).
+    /// Default settings in French (tests).
     pub fn default_fr() -> Settings {
         Settings {
             lang: Lang::Fr,
@@ -89,7 +89,7 @@ impl Settings {
         }
     }
 
-    /// Charge les réglages ; `Default` si le fichier est absent ou invalide.
+    /// Loads the settings; `Default` if the file is missing or invalid.
     pub fn load(path: &Path) -> Settings {
         std::fs::read_to_string(path)
             .ok()

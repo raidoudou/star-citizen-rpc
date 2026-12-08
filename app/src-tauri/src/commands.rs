@@ -1,7 +1,7 @@
-//! Commandes Tauri exposées à l'interface Svelte.
+//! Tauri commands exposed to the Svelte UI.
 //!
-//! Les erreurs renvoyées à l'UI sont des clés i18n ; le texte d'erreur système
-//! n'est joint que dans `details` (affiché dans une section repliable).
+//! Errors returned to the UI are i18n keys; the system error text
+//! is only attached in `details` (shown in a collapsible section).
 
 use sc_rpc_core::engine::EngineStatus;
 use sc_rpc_core::process::{channels_in, root_of};
@@ -40,10 +40,10 @@ impl CmdError {
 
 #[derive(Debug, Serialize)]
 pub struct TelemetryStatus {
-    /// Canal (`LIVE`, `PTU`, ...), tel que le dossier est nommé.
+    /// Channel (`LIVE`, `PTU`, ...), as the folder is named.
     pub channel: String,
     pub cfg_enabled: bool,
-    /// Quelques clés seulement (ancienne version de l'app, édition à la main).
+    /// Only some of the keys (older app version, hand edit).
     pub cfg_partial: bool,
     pub port: Option<u16>,
 }
@@ -59,7 +59,7 @@ impl TelemetryStatus {
     }
 }
 
-/// Dossier racine Star Citizen et état de la télémétrie de chaque canal installé.
+/// Star Citizen root folder and the telemetry state of each installed channel.
 #[derive(Debug, Serialize)]
 pub struct TelemetryOverview {
     pub root: Option<String>,
@@ -92,7 +92,7 @@ fn user_env() -> sc_rpc_core::setup::WindowsUserEnv {
     sc_rpc_core::setup::WindowsUserEnv
 }
 
-/// Variables d'environnement posées par les anciennes versions : rétablies à la désactivation.
+/// Environment variables set by older versions: restored on disable.
 #[cfg(not(windows))]
 fn user_env() -> sc_rpc_core::setup::MemEnv {
     sc_rpc_core::setup::MemEnv::default()
@@ -120,7 +120,7 @@ pub fn save_settings(
     tray::refresh(&app, s.lang, state.paused());
     saved.map_err(|e| CmdError::with("settings.save_failed", e))?;
 
-    // L'autostart est géré par le plugin ; en cas d'échec, on rétablit l'état réel.
+    // Autostart is handled by the plugin; on failure, the actual state is restored.
     let manager = app.autolaunch();
     let enabled = manager.is_enabled().unwrap_or(false);
     if s.autostart != enabled {
@@ -189,8 +189,8 @@ pub fn disable_telemetry(state: State<'_, AppState>, channel: String) -> Result<
         .map_err(|e| CmdError::with("setup.failed", e))
 }
 
-/// Mémorise le dossier racine du jeu en cours d'exécution si aucun n'est réglé.
-/// Renvoie les réglages à jour quand ils ont changé.
+/// Remembers the root folder of the running game when none is set.
+/// Returns the updated settings when they changed.
 #[tauri::command(async)]
 pub fn remember_game_root(state: State<'_, AppState>) -> Option<Settings> {
     let mut s = state.settings();
@@ -203,8 +203,8 @@ pub fn remember_game_root(state: State<'_, AppState>) -> Option<Settings> {
     Some(s)
 }
 
-/// Ouvre le sélecteur de dossier ; `None` si annulé. Accepte le dossier racine
-/// Star Citizen ou un dossier de canal, et renvoie la racine.
+/// Opens the folder picker; `None` if cancelled. Accepts the Star Citizen
+/// root folder or a channel folder, and returns the root.
 #[tauri::command(async)]
 pub fn pick_game_dir(app: AppHandle) -> Result<Option<String>, CmdError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {

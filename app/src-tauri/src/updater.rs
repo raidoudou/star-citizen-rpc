@@ -1,19 +1,19 @@
-//! Mise à jour de l'application (plugin updater de Tauri), pilotée côté Rust.
+//! App updates (Tauri updater plugin), driven from Rust.
 //!
-//! Au démarrage, une vérification silencieuse : en cas d'échec (réseau, clé non
-//! configurée...) on journalise seulement. Si une mise à jour existe, l'événement
-//! `update-available` (version) est émis ; l'interface propose « Installer / Plus tard ».
+//! At startup, one silent check: on failure (network, key not
+//! configured...) it only logs. If an update exists, the `update-available`
+//! event (version) is emitted; the UI offers "Install / Later".
 
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// Mise à jour trouvée au démarrage, en attente de la décision de l'utilisateur.
+/// Update found at startup, waiting for the user's decision.
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
 
-/// Vérifie une fois ; ne renvoie jamais d'erreur à l'appelant.
+/// Checks once; never returns an error to the caller.
 pub async fn check(app: AppHandle) {
     let found = match app.updater() {
         Ok(updater) => updater.check().await,
@@ -32,14 +32,14 @@ pub async fn check(app: AppHandle) {
     }
 }
 
-/// Version de la mise à jour en attente (l'interface peut s'ouvrir après l'événement).
+/// Version of the pending update (the UI may open after the event).
 #[tauri::command]
 pub fn pending_update(state: State<'_, PendingUpdate>) -> Option<String> {
     let g = state.0.lock().unwrap_or_else(|e| e.into_inner());
     g.as_ref().map(|u| u.version.clone())
 }
 
-/// Télécharge, installe puis redémarre l'application.
+/// Downloads, installs, then restarts the app.
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, PendingUpdate>) -> Result<(), String> {
     let update = state

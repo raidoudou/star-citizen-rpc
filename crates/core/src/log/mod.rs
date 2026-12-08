@@ -1,4 +1,4 @@
-//! Lecture de Game.log : règles de correspondance et suivi incrémental.
+//! Reading Game.log: matching rules and incremental following.
 
 pub mod rules;
 pub mod tailer;

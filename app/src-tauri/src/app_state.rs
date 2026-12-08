@@ -1,7 +1,7 @@
-//! État partagé de l'application : réglages, moteur, dernier statut, pause, mode démo.
+//! Shared app state: settings, engine, last status, pause, demo mode.
 //!
-//! Indépendant de Tauri : le lancement du moteur (`Launch`) et l'émission des statuts
-//! (`Sink`) sont injectés, ce qui permet de tester pause/reprise, concurrence et démo.
+//! Independent of Tauri: starting the engine (`Launch`) and emitting statuses
+//! (`Sink`) are injected, so pause/resume, concurrency and demo can be tested.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,13 +18,13 @@ use sc_rpc_core::state::{FlightPhase, VehicleKind, Zone};
 use sc_rpc_core::DISCORD_APP_ID;
 use tokio::sync::watch;
 
-/// Clé i18n affichée dans le diagnostic quand la présence est en pause.
+/// i18n key shown in diagnostics while the presence is paused.
 pub const PAUSED_KEY: &str = "app.paused";
 
-/// Ce dont l'application a besoin d'un moteur en marche.
+/// What the app needs from a running engine.
 pub trait EngineCtl: Send {
     fn set_settings(&self, settings: Settings);
-    /// BLOQUANT (joint le thread du moteur).
+    /// BLOCKING (joins the engine thread).
     fn shutdown(self: Box<Self>);
 }
 
@@ -37,11 +37,11 @@ impl EngineCtl for EngineHandle {
     }
 }
 
-/// Démarre un moteur avec ces réglages.
+/// Starts an engine with these settings.
 pub type Launch = Box<
     dyn Fn(Settings, &AppDirs) -> (Box<dyn EngineCtl>, watch::Receiver<EngineStatus>) + Send + Sync,
 >;
-/// Reçoit chaque statut publié (émission de l'événement `status-changed`).
+/// Receives each published status (emits the `status-changed` event).
 pub type Sink = Arc<dyn Fn(&EngineStatus) + Send + Sync>;
 
 struct Inner {
@@ -49,7 +49,7 @@ struct Inner {
     engine: Option<Box<dyn EngineCtl>>,
     status: EngineStatus,
     paused: bool,
-    /// Incrémentée à chaque (re)démarrage ou arrêt : invalide les anciens relais de statut.
+    /// Bumped on every (re)start or stop: invalidates old status relays.
     generation: u64,
 }
 
@@ -60,11 +60,11 @@ pub struct AppState {
     inner: Arc<Mutex<Inner>>,
     sink: Sink,
     launch: Launch,
-    /// Sérialise démarrage, arrêt, pause et reprise (opérations bloquantes).
+    /// Serializes start, stop, pause and resume (blocking operations).
     lifecycle: Mutex<()>,
 }
 
-/// Sonde de repli si `sysinfo` n'est pas disponible : le jeu n'est jamais détecté.
+/// Fallback probe when `sysinfo` is unavailable: the game is never detected.
 struct NoProbe;
 
 impl ProcessProbe for NoProbe {
@@ -73,7 +73,7 @@ impl ProcessProbe for NoProbe {
     }
 }
 
-/// Lancement du vrai moteur : sonde `sysinfo` et transport Discord IPC.
+/// Starts the real engine: `sysinfo` probe and Discord IPC transport.
 pub fn real_launch() -> Launch {
     Box::new(|settings, dirs| {
         let probe: Box<dyn ProcessProbe + Send> = match SysinfoProbe::new() {
@@ -94,7 +94,7 @@ fn sourced<T>(value: T) -> Option<Sourced<T>> {
     })
 }
 
-/// État d'exemple du mode `--demo` : pilote d'un Perseus en saut quantique à Stanton.
+/// Sample state for `--demo` mode: piloting a Perseus in quantum travel in Stanton.
 pub fn demo_state(now: SystemTime) -> PlayerState {
     PlayerState {
         game_running: true,
@@ -139,13 +139,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Stocke et émet `status` ; l'émission reste sous le verrou pour garder l'ordre.
+/// Stores and emits `status`; emitting stays under the lock to keep the order.
 fn publish_locked(g: &mut Inner, sink: &Sink, status: EngineStatus) {
     g.status = status.clone();
     sink(&status);
 }
 
-/// Accepte un statut du moteur de génération `generation` ; `false` s'il est périmé.
+/// Accepts a status from engine generation `generation`; `false` if it is stale.
 fn accept_engine_status(
     inner: &Mutex<Inner>,
     sink: &Sink,
@@ -160,7 +160,7 @@ fn accept_engine_status(
     true
 }
 
-/// Relaie les changements du moteur tant que `generation` est la courante.
+/// Relays engine changes while `generation` is the current one.
 async fn relay(
     inner: Arc<Mutex<Inner>>,
     sink: Sink,
@@ -237,7 +237,7 @@ impl AppState {
         }
     }
 
-    /// Démarre le moteur (ou publie le statut de démo). Sans effet si en pause.
+    /// Starts the engine (or publishes the demo status). No effect while paused.
     pub fn start(&self) {
         let _life = lock(&self.lifecycle);
         self.start_locked();
@@ -277,13 +277,13 @@ impl AppState {
         }
     }
 
-    /// Arrête le moteur s'il tourne. BLOQUANT : ne pas appeler depuis un thread du runtime async.
+    /// Stops the engine if it runs. BLOCKING: do not call from an async runtime thread.
     pub fn stop(&self) {
         let _life = lock(&self.lifecycle);
         self.stop_locked();
     }
 
-    /// Applique de nouveaux réglages au moteur ou à l'aperçu de démo.
+    /// Applies new settings to the engine or to the demo preview.
     pub fn apply_settings(&self, settings: Settings) {
         let mut g = lock(&self.inner);
         g.settings = settings.clone();
@@ -303,7 +303,7 @@ impl AppState {
         self.set_paused_locked(paused);
     }
 
-    /// Inverse l'état de pause atomiquement ; renvoie le nouvel état. BLOQUANT.
+    /// Toggles the pause state atomically; returns the new state. BLOCKING.
     pub fn toggle_pause(&self) -> bool {
         let _life = lock(&self.lifecycle);
         let paused = !self.paused();
@@ -322,7 +322,7 @@ impl AppState {
         if paused {
             self.stop_locked();
             let mut g = lock(&self.inner);
-            // Garde-fou : ne publie « en pause » que si la pause est toujours d'actualité.
+            // Guard: only publish "paused" if the pause still holds.
             if g.paused {
                 publish_locked(&mut g, &self.sink, paused_status(self.data.version));
             }
@@ -354,7 +354,7 @@ mod tests {
             *lock(&self.c.last_settings) = Some(s);
         }
         fn shutdown(self: Box<Self>) {
-            // Fenêtre de course élargie : la jointure du vrai moteur prend du temps.
+            // Wider race window: joining the real engine takes time.
             std::thread::sleep(Duration::from_millis(5));
             self.c.stopped.fetch_add(1, Ordering::SeqCst);
         }
@@ -459,7 +459,7 @@ mod tests {
             for t in threads {
                 t.join().unwrap();
             }
-            // 7 bascules depuis « actif » : en pause.
+            // 7 toggles from "running": paused.
             assert!(state.paused());
             assert_eq!(running(&c), 0);
             assert!(is_paused_status(&state.status()));
@@ -493,7 +493,7 @@ mod tests {
         assert!(accept_engine_status(&state.inner, &state.sink, gen, fresh));
         assert_eq!(state.status().data_version, 7);
 
-        // Après un arrêt, la génération courante est invalidée.
+        // After a stop, the current generation is invalidated.
         state.stop();
         assert!(!accept_engine_status(
             &state.inner,

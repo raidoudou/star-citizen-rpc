@@ -1,4 +1,4 @@
-//! Résolution des chemins du jeu pour les commandes de configuration de la télémétrie.
+//! Resolves game paths for the telemetry setup commands.
 
 use std::path::{Path, PathBuf};
 
@@ -8,8 +8,8 @@ use sc_rpc_core::process::{
 };
 use sc_rpc_core::settings::Settings;
 
-/// Dossier racine Star Citizen : celui du jeu en cours d'exécution, sinon le
-/// réglage `game_dir`, sinon le dossier par défaut s'il contient un canal.
+/// Star Citizen root folder: the running game's, otherwise the
+/// `game_dir` setting, otherwise the default folder if it contains a channel.
 pub fn root_with(
     settings: &Settings,
     probe: &mut dyn ProcessProbe,
@@ -28,14 +28,14 @@ pub fn root_with(
         })
 }
 
-/// Racine du jeu en cours d'exécution, s'il y en a un.
+/// Root of the running game, if any.
 pub fn running_root() -> Option<PathBuf> {
     let mut probe = SysinfoProbe::new().ok()?;
     let (exe, _) = probe.find_game_exe()?;
     paths_from_exe(&exe).map(|p| p.root)
 }
 
-/// Racine et canaux installés, pour l'onglet Télémétrie.
+/// Root and installed channels, for the Telemetry tab.
 pub fn resolve(settings: &Settings) -> (Option<PathBuf>, Vec<GamePaths>) {
     struct Never;
     impl ProcessProbe for Never {
@@ -52,7 +52,7 @@ pub fn resolve(settings: &Settings) -> (Option<PathBuf>, Vec<GamePaths>) {
     (root, channels)
 }
 
-/// Le canal `channel` installé, introuvable → `None`.
+/// The installed channel `channel`; not found → `None`.
 pub fn find_channel(settings: &Settings, channel: &str) -> Option<GamePaths> {
     resolve(settings)
         .1
@@ -94,10 +94,10 @@ mod tests {
         let default = t.path().join("c");
         let root = root_with(&settings, &mut probe, Some(&default)).unwrap();
         assert_eq!(root, t.path().join("b"));
-        // sans jeu lancé : le dossier configuré
+        // no game running: the configured folder
         let root = root_with(&settings, &mut FakeProbe(None), Some(&default)).unwrap();
         assert_eq!(root, t.path().join("a"));
-        // sans réglage : le dossier par défaut
+        // no setting: the default folder
         let none = Settings::default_fr();
         let root = root_with(&none, &mut FakeProbe(None), Some(&default)).unwrap();
         assert_eq!(root, default);

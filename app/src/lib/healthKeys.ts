@@ -1,5 +1,5 @@
-// Copie de `HEALTH_KEYS` (crates/core/src/engine.rs). Un test Rust (sc-rpc-app)
-// vérifie que cette liste est identique : une clé par ligne, entre guillemets doubles.
+// Copy of `HEALTH_KEYS` (crates/core/src/engine.rs). A Rust test (sc-rpc-app)
+// checks that this list is identical: one key per line, in double quotes.
 export const HEALTH_KEYS = [
   "log.missing",
   "log.waiting_game",

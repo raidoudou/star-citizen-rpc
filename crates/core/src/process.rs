@@ -1,30 +1,30 @@
-//! Détection du processus `StarCitizen.exe` et des chemins dérivés
-//! (`Game.log`, `user.cfg`) à partir de l'emplacement de l'exécutable.
+//! Detects the `StarCitizen.exe` process and the paths derived
+//! (`Game.log`, `user.cfg`) from the executable's location.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Chemins utiles dérivés de l'installation du jeu.
+/// Useful paths derived from the game install.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GamePaths {
-    /// Dossier d'installation racine (parent du dossier de canal).
+    /// Root install folder (parent of the channel folder).
     pub root: PathBuf,
-    /// Nom du canal, tel qu'écrit dans le chemin (`LIVE`, `PTU`, ...).
+    /// Channel name, as written in the path (`LIVE`, `PTU`, ...).
     pub channel: String,
-    /// Chemin de `StarCitizen.exe`.
+    /// Path of `StarCitizen.exe`.
     pub exe: PathBuf,
-    /// Chemin de `Game.log` dans le dossier de canal.
+    /// Path of `Game.log` in the channel folder.
     pub game_log: PathBuf,
-    /// Chemin de `user.cfg` dans le dossier de canal.
+    /// Path of `user.cfg` in the channel folder.
     pub user_cfg: PathBuf,
 }
 
 const EXE_NAME: &str = "StarCitizen.exe";
 const BIN_DIR_NAME: &str = "Bin64";
 
-/// Dérive les chemins à partir de `<root>/<channel>/Bin64/StarCitizen.exe`.
+/// Derives the paths from `<root>/<channel>/Bin64/StarCitizen.exe`.
 ///
-/// Ne vérifie pas l'existence du fichier sur le disque.
+/// Does not check that the file exists on disk.
 pub fn paths_from_exe(exe: &Path) -> Option<GamePaths> {
     let file_name = exe.file_name()?.to_str()?;
     if !file_name.eq_ignore_ascii_case(EXE_NAME) {
@@ -50,9 +50,9 @@ pub fn paths_from_exe(exe: &Path) -> Option<GamePaths> {
     })
 }
 
-/// Réglage manuel : `channel_dir` est le dossier de canal (`.../LIVE`).
+/// Manual setting: `channel_dir` is the channel folder (`.../LIVE`).
 ///
-/// Exige que `Bin64/StarCitizen.exe` existe.
+/// Requires `Bin64/StarCitizen.exe` to exist.
 pub fn paths_from_dir(channel_dir: &Path) -> Option<GamePaths> {
     let exe = channel_dir.join(BIN_DIR_NAME).join(EXE_NAME);
     if !exe.is_file() {
@@ -61,13 +61,13 @@ pub fn paths_from_dir(channel_dir: &Path) -> Option<GamePaths> {
     paths_from_exe(&exe)
 }
 
-/// Dossier racine d'installation par défaut (Windows uniquement).
+/// Default install root folder (Windows only).
 pub fn default_install_dir() -> Option<PathBuf> {
     cfg!(windows).then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen"))
 }
 
-/// Racine d'installation : `dir` lui-même, ou son parent si `dir` est un
-/// dossier de canal (ancien réglage `.../LIVE`, qui contient `Bin64`).
+/// Install root: `dir` itself, or its parent if `dir` is a
+/// channel folder (older `.../LIVE` setting, which contains `Bin64`).
 pub fn root_of(dir: &Path) -> PathBuf {
     match paths_from_dir(dir) {
         Some(p) => p.root,
@@ -75,8 +75,8 @@ pub fn root_of(dir: &Path) -> PathBuf {
     }
 }
 
-/// Canaux installés sous `root` (dossiers contenant `Bin64/StarCitizen.exe`) :
-/// LIVE, PTU, EPTU, TECH-PREVIEW d'abord, puis les autres par ordre alphabétique.
+/// Channels installed under `root` (folders containing `Bin64/StarCitizen.exe`):
+/// LIVE, PTU, EPTU, TECH-PREVIEW first, then the others alphabetically.
 pub fn channels_in(root: &Path) -> Vec<GamePaths> {
     const ORDER: [&str; 4] = ["LIVE", "PTU", "EPTU", "TECH-PREVIEW"];
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -95,8 +95,8 @@ pub fn channels_in(root: &Path) -> Vec<GamePaths> {
     found
 }
 
-/// Installation ciblée par le moteur : le jeu en cours d'exécution, sinon le
-/// premier canal du dossier configuré (`game_dir`), sinon du dossier par défaut.
+/// Install targeted by the engine: the running game, otherwise the
+/// first channel of the configured folder (`game_dir`), otherwise of the default folder.
 pub fn resolve_install(
     running_exe: Option<&Path>,
     game_dir: Option<&Path>,
@@ -109,13 +109,13 @@ pub fn resolve_install(
         .or_else(|| default_dir.and_then(first_in))
 }
 
-/// Source de découverte du processus de jeu.
+/// Source for discovering the game process.
 pub trait ProcessProbe {
-    /// Renvoie le chemin de l'exécutable et l'heure de démarrage du processus.
+    /// Returns the executable path and the process start time.
     fn find_game_exe(&mut self) -> Option<(PathBuf, SystemTime)>;
 }
 
-/// Implémentation de [`ProcessProbe`] fondée sur la crate `sysinfo`.
+/// [`ProcessProbe`] implementation based on the `sysinfo` crate.
 pub struct SysinfoProbe {
     system: sysinfo::System,
 }
@@ -158,7 +158,7 @@ mod tests {
 
     const CHANNELS: [&str; 4] = ["LIVE", "PTU", "EPTU", "TECH-PREVIEW"];
 
-    /// Racine d'installation de référence : `C:\RSI\StarCitizen`.
+    /// Reference install root: `C:\RSI\StarCitizen`.
     fn install_root() -> PathBuf {
         PathBuf::from_iter(["C:\\", "RSI", "StarCitizen"])
     }
@@ -180,8 +180,8 @@ mod tests {
             let channel_dir = install_root().join(channel);
             let exe = channel_dir.join("Bin64").join("StarCitizen.exe");
 
-            let paths = paths_from_exe(&exe)
-                .unwrap_or_else(|| panic!("aucun chemin pour le canal {channel}"));
+            let paths =
+                paths_from_exe(&exe).unwrap_or_else(|| panic!("no paths for channel {channel}"));
 
             assert_eq!(paths.channel, channel);
             assert_eq!(paths.root, install_root());
@@ -198,7 +198,7 @@ mod tests {
             .join("bin64")
             .join("starcitizen.EXE");
 
-        let paths = paths_from_exe(&exe).expect("layout attendu accepté");
+        let paths = paths_from_exe(&exe).expect("expected layout accepted");
 
         assert_eq!(paths.channel, "LIVE");
         assert_eq!(paths.root, install_root());
@@ -231,17 +231,17 @@ mod tests {
         let default = fake_install(&dir.join("c"), "EPTU");
         let running_exe = running.join(BIN_DIR_NAME).join(EXE_NAME);
 
-        // 1. jeu en cours d'exécution, même si un dossier est configuré
+        // 1. running game, even when a folder is configured
         let p = resolve_install(Some(&running_exe), Some(&configured), Some(&default)).unwrap();
         assert_eq!(p.channel, "LIVE");
-        // 2. sinon le dossier configuré
+        // 2. otherwise the configured folder
         let p = resolve_install(None, Some(&configured), Some(&default)).unwrap();
         assert_eq!(p.channel, "PTU");
-        // exe en cours hors disposition attendue (Wine) : dossier configuré
+        // running exe outside the expected layout (Wine): configured folder
         let odd = dir.join("odd").join("StarCitizen.exe");
         let p = resolve_install(Some(&odd), Some(&configured), Some(&default)).unwrap();
         assert_eq!(p.channel, "PTU");
-        // 3. sinon le dossier par défaut ; dossier configuré invalide ignoré
+        // 3. otherwise the default folder; invalid configured folder ignored
         let p = resolve_install(None, Some(&dir.join("missing")), Some(&default)).unwrap();
         assert_eq!(p.channel, "EPTU");
         assert_eq!(resolve_install(None, None, None), None);
@@ -255,7 +255,7 @@ mod tests {
         for c in ["TECH-PREVIEW", "PTU", "LIVE", "EPTU", "HOTFIX"] {
             fake_install(&dir, c);
         }
-        fs::create_dir_all(dir.join("Launcher")).unwrap(); // pas de Bin64 : ignoré
+        fs::create_dir_all(dir.join("Launcher")).unwrap(); // no Bin64: ignored
         let names: Vec<String> = channels_in(&dir).into_iter().map(|p| p.channel).collect();
         assert_eq!(names, ["LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX"]);
         assert!(channels_in(&dir.join("missing")).is_empty());
@@ -292,7 +292,7 @@ mod tests {
         fs::create_dir_all(&bin_dir).unwrap();
         fs::write(bin_dir.join("StarCitizen.exe"), b"").unwrap();
 
-        let paths = paths_from_dir(&channel_dir).expect("Bin64/StarCitizen.exe présent");
+        let paths = paths_from_dir(&channel_dir).expect("Bin64/StarCitizen.exe present");
         assert_eq!(paths.channel, "LIVE");
         assert_eq!(paths.root, dir);
         assert_eq!(paths.exe, bin_dir.join("StarCitizen.exe"));

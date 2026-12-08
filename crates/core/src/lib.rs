@@ -11,11 +11,11 @@ pub mod setup;
 pub mod state;
 pub mod telemetry;
 
-/// Dépôt GitHub du projet, au format `<owner>/<repo>`.
+/// The project's GitHub repository, as `<owner>/<repo>`.
 pub const REPO: &str = "raidoudou/star-citizen-rpc";
 
-/// Identifiant d'application Discord, injecté à la compilation via
-/// `SCRPC_DISCORD_APP_ID`. Vaut `"0"` si la variable n'est pas définie.
+/// Discord application ID, injected at build time through
+/// `SCRPC_DISCORD_APP_ID`. `"0"` when the variable is not set.
 pub const DISCORD_APP_ID: &str = match option_env!("SCRPC_DISCORD_APP_ID") {
     Some(id) => id,
     None => "0",

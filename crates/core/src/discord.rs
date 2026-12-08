@@ -1,5 +1,5 @@
-//! Publication de la présence vers Discord : transport IPC et éditeur
-//! avec déduplication, limitation de débit et reconnexion.
+//! Publishes the presence to Discord: IPC transport and publisher
+//! with deduplication, rate limiting and reconnection.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -10,21 +10,21 @@ use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
 use crate::presence::Presence;
 
-/// Nombre maximal d'envois réussis dans la fenêtre glissante.
+/// Maximum number of successful sends in the sliding window.
 const MAX_SENDS: usize = 5;
-/// Durée de la fenêtre glissante.
+/// Length of the sliding window.
 const WINDOW: Duration = Duration::from_secs(20);
-/// Délai minimal entre deux tentatives de connexion.
+/// Minimum delay between two connection attempts.
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
-/// Transport vers Discord (objet-sûr ; les implémentations doivent être `Send`).
+/// Transport to Discord (object-safe; implementations must be `Send`).
 pub trait DiscordTransport {
     fn connect(&mut self) -> Result<(), String>;
     fn set(&mut self, a: &Presence) -> Result<(), String>;
     fn clear(&mut self) -> Result<(), String>;
 }
 
-/// Transport réel via l'IPC local de Discord.
+/// Real transport over Discord's local IPC.
 pub struct IpcTransport {
     app_id: String,
     client: Option<DiscordIpcClient>,
@@ -45,8 +45,8 @@ impl IpcTransport {
     }
 }
 
-/// Millisecondes Unix d'un `SystemTime` (négatif avant l'epoch).
-/// Unité validée par la doc de la crate (ms) ; à confirmer sur le vrai client (tâche 15).
+/// Unix milliseconds of a `SystemTime` (negative before the epoch).
+/// Unit checked against the crate docs (ms); to confirm on the real client (task 15).
 fn unix_millis(t: SystemTime) -> i64 {
     match t.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_millis() as i64,
@@ -54,15 +54,15 @@ fn unix_millis(t: SystemTime) -> i64 {
     }
 }
 
-/// Les deux premiers boutons seulement (limite Discord).
+/// Only the first two buttons (Discord limit).
 fn limited_buttons(buttons: &[(String, String)]) -> &[(String, String)] {
     &buttons[..buttons.len().min(2)]
 }
 
-/// Discord refuse toute l'activité si une ligne dépasse 128 caractères.
+/// Discord rejects the whole activity if a line exceeds 128 characters.
 const LINE_MAX: usize = 128;
 
-/// Coupe une ligne trop longue à la limite de Discord, avec « … ».
+/// Cuts a line that is too long at Discord's limit, with "…".
 fn fit(line: &str) -> Cow<'_, str> {
     if line.chars().count() <= LINE_MAX {
         return Cow::Borrowed(line);
@@ -131,13 +131,13 @@ impl DiscordTransport for IpcTransport {
     }
 }
 
-/// Éditeur : déduplique, limite à 5 envois / 20 s, reconnecte et renvoie.
+/// Publisher: deduplicates, limits to 5 sends / 20 s, reconnects and resends.
 pub struct Publisher<T: DiscordTransport> {
     transport: T,
     connected: bool,
-    /// Dernière valeur envoyée avec succès (`None` = effacement).
+    /// Last value sent successfully (`None` = cleared).
     last_sent: Option<Presence>,
-    /// Valeur voulue, à envoyer si `pending`.
+    /// Wanted value, to send if `pending`.
     desired: Option<Presence>,
     pending: bool,
     sends: VecDeque<Instant>,
@@ -161,14 +161,14 @@ impl<T: DiscordTransport> Publisher<T> {
         self.connected
     }
 
-    /// Enregistre la présence voulue (`None` = effacer) et tente l'envoi.
+    /// Records the wanted presence (`None` = clear) and tries to send it.
     pub fn update(&mut self, a: Option<Presence>, now: Instant) {
         self.desired = a;
         self.pending = true;
         self.flush(now);
     }
 
-    /// Reconnexion et envoi de l'état en attente.
+    /// Reconnects and sends the pending state.
     pub fn tick(&mut self, now: Instant) {
         self.flush(now);
     }
@@ -188,7 +188,7 @@ impl<T: DiscordTransport> Publisher<T> {
                 return;
             }
             self.connected = true;
-            // Après (re)connexion, Discord n'a aucune activité.
+            // After a (re)connection, Discord has no activity.
             self.last_sent = None;
         }
         if self.desired == self.last_sent {
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(p.transport.sends(), expected);
         p.tick(t0 + Duration::from_secs(10));
         assert_eq!(p.transport.sends().len(), 5);
-        // La fenêtre de la 1re émission (t0) expire à t0+20 s.
+        // The window of the 1st send (t0) expires at t0+20 s.
         p.tick(t0 + Duration::from_secs(20));
         let sends = p.transport.sends();
         assert_eq!(sends.len(), 6);
@@ -362,7 +362,7 @@ mod tests {
         p.update(Some(pres("a")), t0);
         assert!(!p.connected());
         assert!(p.transport.sends().is_empty());
-        // Trop tôt : pas de nouvelle tentative.
+        // Too early: no new attempt.
         p.tick(t0 + Duration::from_secs(4));
         assert_eq!(p.transport.calls, vec![Call::Connect]);
         p.transport.connect_ok = true;
@@ -382,7 +382,7 @@ mod tests {
         p.tick(t0 + Duration::from_secs(6));
         assert!(p.connected());
         assert_eq!(p.transport.sends(), vec![set("a"), set("b")]);
-        // Reconnexion avec la même valeur que la dernière envoyée : renvoyée.
+        // Reconnection with the same value as the last one sent: resent.
         p.transport.connect_ok = true;
         p.connected = false;
         p.last_connect_attempt = None;

@@ -1,4 +1,4 @@
-//! Libellés FR/EN de la présence.
+//! FR/EN presence labels.
 
 use crate::settings::Lang;
 use crate::state::{Activity, CrewRole, FlightPhase, Life};
@@ -150,7 +150,7 @@ pub fn org_button(lang: Lang) -> &'static str {
     }
 }
 
-/// « 1 234 567 aUEC » (FR, espace ASCII) ou « 1,234,567 aUEC » (EN).
+/// "1 234 567 aUEC" (FR, ASCII space) or "1,234,567 aUEC" (EN).
 pub fn uec(lang: Lang, value: i64) -> String {
     let sep = match lang {
         Lang::Fr => ' ',

@@ -24,7 +24,7 @@
     }
   }
 
-  // Recharge à l'ouverture, quand le jeu apparaît ou disparaît, et quand le dossier change.
+  // Reload on open, when the game starts or stops, and when the folder changes.
   $effect(() => {
     void app.status?.game;
     void app.settings?.game_dir;

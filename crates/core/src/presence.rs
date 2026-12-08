@@ -1,4 +1,4 @@
-//! Construction de la présence Discord à partir de l'état et des réglages.
+//! Builds the Discord presence from the state and the settings.
 
 use std::time::SystemTime;
 
@@ -168,8 +168,8 @@ pub fn build_presence(
         details = Some(i18n::in_game(lang).to_string());
     }
 
-    // En saut : compte à rebours jusqu'à l'arrivée si le jeu la donne, sinon
-    // temps écoulé depuis le départ. Hors saut, retour au temps de session.
+    // In quantum: countdown to arrival if the game gives it, otherwise
+    // time elapsed since departure. Outside quantum, back to session time.
     let jump = quantum.filter(|_| settings.show_quantum);
     let (start, end) = match (jump.and_then(|q| q.eta), jump.and_then(|q| q.since)) {
         (Some(eta), _) => (None, Some(eta)),
@@ -245,8 +245,8 @@ fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String,
     buttons
 }
 
-/// Suffixe du vol après le vaisseau (ou l'activité « Flying ») : quantum,
-/// posé, atterrissage, atmosphère ou espace. Rien hors d'un vol en cours.
+/// Flight suffix after the ship (or the "Flying" activity): quantum,
+/// landed, landing, atmosphere or space. Nothing outside an ongoing flight.
 fn flight_status(
     state: &PlayerState,
     settings: &Settings,
@@ -271,7 +271,7 @@ fn flight_status(
         return None;
     }
     let activity = state.activity.as_ref().map(|a| a.value);
-    // Sans vaisseau affiché, l'activité « Landed » le dit déjà.
+    // Without a ship shown, the "Landed" activity already says it.
     if activity == Some(Activity::Landed) && from_ship {
         return Some(i18n::activity(lang, Activity::Landed).to_string());
     }
@@ -295,7 +295,7 @@ fn activity_label(state: &PlayerState, lang: Lang) -> Option<&'static str> {
     }
 }
 
-/// Nom affiché d'un canal : `TECH-PREVIEW` → `Tech Preview`, les autres tels quels.
+/// Display name of a channel: `TECH-PREVIEW` → `Tech Preview`, others unchanged.
 fn channel_label(channel: &str) -> String {
     match channel {
         "TECH-PREVIEW" => "Tech Preview".to_string(),
@@ -376,7 +376,7 @@ mod tests {
         let jump_start = t() + Duration::from_secs(600);
         let s = Settings::default_fr();
 
-        // LIVE : pas d'ETA, le chrono part du début du saut.
+        // LIVE: no ETA, the timer starts when the jump starts.
         let mut st = flying_perseus();
         st.quantum = sourced(Quantum {
             since: Some(jump_start),
@@ -385,7 +385,7 @@ mod tests {
         let a = build_presence(&st, &s, &data()).unwrap();
         assert_eq!((a.start, a.end), (Some(jump_start), None));
 
-        // 5.0 : compte à rebours et destination.
+        // 5.0: countdown and destination.
         st.quantum = sourced(Quantum {
             destination: Some("Hurston".into()),
             eta: Some(jump_start + Duration::from_secs(90)),
@@ -401,7 +401,7 @@ mod tests {
             Some("Pilots a Perseus · Quantum travel to Hurston")
         );
 
-        // Arrivée : retour au temps de jeu écoulé.
+        // Arrival: back to elapsed play time.
         st.quantum = None;
         let a = build_presence(&st, &s, &data()).unwrap();
         assert_eq!((a.start, a.end), (Some(t()), None));
@@ -713,7 +713,7 @@ mod tests {
             details(&cruising(Some(FlightPhase::Space)), &no_ship),
             "Flying · In space"
         );
-        // « Landed » alone already says it.
+        // "Landed" alone already says it.
         let landed = PlayerState {
             activity: sourced(Activity::Landed),
             ..cruising(None)

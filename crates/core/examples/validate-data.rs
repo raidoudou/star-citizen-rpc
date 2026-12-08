@@ -1,7 +1,7 @@
-//! Valide `data/sc-rpc-data.json` (schéma et règles compilables).
+//! Validates `data/sc-rpc-data.json` (schema and compilable rules).
 //!
-//! Avec un tag (argument ou `GITHUB_REF_NAME`, forme `data-vN`), vérifie aussi que
-//! `version == N`. Code de sortie non nul au moindre échec.
+//! With a tag (argument or `GITHUB_REF_NAME`, shaped `data-vN`), also checks that
+//! `version == N`. Non-zero exit code on any failure.
 
 use sc_rpc_core::data::DataBundle;
 use sc_rpc_core::datasync::data_tag_version;

@@ -1,4 +1,4 @@
-//! Suivi incrémental de Game.log (lecture à chaque sondage).
+//! Incremental following of Game.log (read on every poll).
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TailOutput {
-    /// Le fichier a été recréé (plus petit que la position suivie).
+    /// The file was recreated (smaller than the tracked position).
     pub reset: bool,
     pub lines: Vec<String>,
 }
@@ -27,7 +27,7 @@ impl LogTailer {
         }
     }
 
-    /// Lit les lignes complètes ajoutées depuis le dernier sondage.
+    /// Reads the complete lines added since the last poll.
     pub fn poll(&mut self) -> io::Result<TailOutput> {
         let mut file = File::open(&self.path)?;
         let len = file.metadata()?.len();
@@ -42,7 +42,7 @@ impl LogTailer {
         self.pos += buf.len() as u64;
         self.partial.extend_from_slice(&buf);
 
-        // Un seul parcours du tampon puis un seul `drain` : linéaire en taille de journal.
+        // A single pass over the buffer then a single `drain`: linear in log size.
         let mut lines = Vec::new();
         let mut start = 0;
         for i in memchr::memchr_iter(b'\n', &self.partial) {
@@ -124,7 +124,7 @@ mod tests {
         let elapsed = started.elapsed();
         assert_eq!(out.lines.len(), count);
         assert_eq!(out.lines[count - 1], line.trim_end_matches(['\r', '\n']));
-        // Ancienne implémentation quadratique : plusieurs minutes. Linéaire : bien moins d'une seconde.
+        // Old quadratic implementation: several minutes. Linear: well under a second.
         assert!(elapsed.as_secs() < 10, "replay took {elapsed:?}");
         fs::remove_file(p).ok();
     }

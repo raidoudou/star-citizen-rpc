@@ -1,5 +1,5 @@
-//! Bundle de données remplaçable (règles de log, chemins de télémétrie,
-//! vaisseaux, systèmes, régions) et sa validation.
+//! Replaceable data bundle (log rules, telemetry paths,
+//! ships, systems, regions) and its validation.
 
 use std::collections::HashMap;
 
@@ -37,30 +37,30 @@ pub enum LogEventKind {
     TelemetryPort,
     Handle,
     VehicleControlReleased,
-    /// Mort d'un personnage : la victime et le tueur (comparés au pseudo).
+    /// A character dies: the victim and the killer (compared with the handle).
     ActorDeath,
-    /// Le personnage du joueur local meurt.
+    /// The local player's character dies.
     LocalDeath,
-    /// Un personnage passe à l'état mort (comparé au pseudo).
+    /// A character enters the dead state (compared with the handle).
     ActorDead,
     ContractAccepted,
-    /// Contrat terminé, échoué ou abandonné.
+    /// Contract completed, failed or abandoned.
     ContractEnded,
-    /// Règles de jeu du niveau chargé (`SC_Default`, `SC_Frontend`, modes EA).
+    /// Game rules of the loaded level (`SC_Default`, `SC_Frontend`, EA modes).
     GameRules,
-    /// Lieu dont le joueur ouvre l'inventaire local.
+    /// Location whose local inventory the player opens.
     InventoryLocation,
-    /// Le joueur local est à terre (incapacité).
+    /// The local player is downed (incapacitated).
     LocalDowned,
-    /// Les secours sont en route : le joueur mort va réapparaître.
+    /// Emergency services are en route: the dead player is about to respawn.
     LocalRespawning,
-    /// Le joueur local apparaît (connexion ou respawn).
+    /// The local player spawns (connection or respawn).
     LocalSpawned,
-    /// Soins complets (lit médical) : fin de l'incapacité.
+    /// Full heal (medical bed): end of incapacitation.
     LocalHealed,
 }
 
-/// Groupes nommés que le motif d'un événement doit contenir.
+/// Named groups an event's pattern must contain.
 pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
     match kind {
         LogEventKind::LoadingScreenClosed => &["map"],
@@ -102,30 +102,30 @@ pub struct TelemetryPaths {
     pub is_landed: Option<String>,
     pub quantum_destination: Option<String>,
     pub quantum_eta_seconds: Option<String>,
-    /// Saut quantique déduit d'une signature: vrai si toutes les conditions
-    /// tiennent (la télémétrie n'a pas de champ « en quantum »). Vide = jamais.
+    /// Quantum travel inferred from a signature: true if every condition
+    /// holds (telemetry has no "in quantum" field). Empty = never.
     #[serde(default)]
     pub quantum_when: Vec<PathCondition>,
-    /// État du saut quantique (5.0+). S'il est lisible, il fait foi : seul
-    /// `*_TRAVELING` compte comme saut, la signature n'est plus consultée.
+    /// Quantum travel state (5.0+). When readable it is authoritative: only
+    /// `*_TRAVELING` counts as travel, and the signature is no longer checked.
     #[serde(default)]
     pub quantum_state: Option<String>,
-    /// Nom du siège occupé (repère les tourelles et le copilote).
+    /// Name of the occupied seat (spots turrets and the copilot).
     #[serde(default)]
     pub seat_name: Option<String>,
-    /// Densité de l'atmosphère autour du vaisseau : 0 dans l'espace.
+    /// Atmosphere density around the ship: 0 in space.
     #[serde(default)]
     pub atmospheric_density: Option<String>,
-    /// État du train d'atterrissage.
+    /// Landing gear state.
     #[serde(default)]
     pub landing_gear: Option<String>,
-    /// Liste des événements de jeu de la trame (mort, à terre, réapparition).
+    /// The frame's list of game events (death, downed, respawn).
     #[serde(default)]
     pub events: Option<String>,
     pub uec_balance: Option<String>,
 }
 
-/// Le champ `path` vaut `is` (nom d'enum, `true`/`false`, texte ou nombre).
+/// The `path` field equals `is` (enum name, `true`/`false`, text or number).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PathCondition {
     pub path: String,
@@ -153,34 +153,34 @@ pub struct DataBundle {
     pub ships: HashMap<String, ShipInfo>,
     pub systems: HashMap<String, String>,
     pub regions: HashMap<String, RegionName>,
-    /// Juridiction → système, pour le LIVE dont l'écran de chargement ne
-    /// nomme pas le système (`pu`). Absent des anciens bundles.
+    /// Jurisdiction → system, for LIVE, whose loading screen does not
+    /// name the system (`pu`). Missing from older bundles.
     #[serde(default)]
     pub jurisdiction_systems: HashMap<String, String>,
-    /// Règles de jeu (`gamerules`) hors univers → nom du mode affiché.
+    /// Game rules (`gamerules`) outside the universe → displayed mode name.
     #[serde(default)]
     pub game_modes: HashMap<String, String>,
-    /// Code de carte de simulation (`EA_<carte>_<mode>`) → nom affiché.
+    /// Simulation map code (`EA_<map>_<mode>`) → displayed name.
     #[serde(default)]
     pub game_maps: HashMap<String, String>,
-    /// Fragments (casse ignorée) des lieux d'inventaire situés en prison.
+    /// Fragments (case-insensitive) of inventory locations that are in prison.
     #[serde(default)]
     pub prison_locations: Vec<String>,
-    /// Code de lieu d'inventaire (`Stanton4_NewBabbage`) → nom affiché, quand
-    /// le nom lisible déduit du code ne convient pas.
+    /// Inventory location code (`Stanton4_NewBabbage`) → displayed name, when
+    /// the readable name derived from the code does not fit.
     #[serde(default)]
     pub location_names: HashMap<String, String>,
 }
 
 impl DataBundle {
-    /// Parse et valide un bundle JSON.
+    /// Parses and validates a JSON bundle.
     pub fn parse(json: &str) -> Result<DataBundle, DataError> {
         let bundle: DataBundle = serde_json::from_str(json)?;
         bundle.validate()?;
         Ok(bundle)
     }
 
-    /// Bundle embarqué dans le binaire (toujours valide, vérifié par test).
+    /// Bundle embedded in the binary (always valid, checked by a test).
     pub fn embedded() -> DataBundle {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json"))
             .expect("embedded data bundle is valid")
@@ -235,9 +235,9 @@ impl DataBundle {
         Ok(())
     }
 
-    /// Nom affichable d'un vaisseau à partir de sa classe en jeu
-    /// (suffixe d'entité `_\d{9,}$` ignoré). Repli : préfixe constructeur
-    /// retiré, `_` remplacé par des espaces.
+    /// Display name of a ship from its in-game class
+    /// (entity suffix `_\d{9,}$` ignored). Fallback: manufacturer prefix
+    /// removed, `_` replaced with spaces.
     pub fn ship_display(&self, class_name: &str) -> (String, Option<&ShipInfo>) {
         let base = strip_entity_id(class_name);
         if let Some(info) = self.ships.get(base) {
@@ -251,7 +251,7 @@ impl DataBundle {
     }
 }
 
-/// Retire un suffixe `_` + au moins 9 chiffres.
+/// Removes a suffix of `_` plus at least 9 digits.
 fn strip_entity_id(s: &str) -> &str {
     match s.rfind('_') {
         Some(i) => {

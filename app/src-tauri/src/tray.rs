@@ -1,4 +1,4 @@
-//! Icône de la barre des tâches et son menu.
+//! System tray icon and its menu.
 
 use sc_rpc_core::settings::Lang;
 use tauri::menu::{Menu, MenuItem};
@@ -59,7 +59,7 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// Reconstruit le menu (changement de langue ou d'état de pause).
+/// Rebuilds the menu (language or pause state change).
 pub fn refresh(app: &AppHandle, lang: Lang, paused: bool) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), build_menu(app, lang, paused)) {
         let _ = tray.set_menu(Some(menu));
@@ -84,7 +84,7 @@ pub fn setup(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
             }
             ID_QUIT => {
                 let app = app.clone();
-                // L'arrêt du moteur bloque : hors du thread principal et du runtime async.
+                // Stopping the engine blocks: off the main thread and the async runtime.
                 tauri::async_runtime::spawn_blocking(move || {
                     app.state::<AppState>().stop();
                     app.exit(0);

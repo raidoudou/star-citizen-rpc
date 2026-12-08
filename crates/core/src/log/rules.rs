@@ -1,4 +1,4 @@
-//! Règles de reconnaissance des lignes de Game.log.
+//! Rules that recognize Game.log lines.
 
 use regex::Regex;
 
@@ -55,7 +55,7 @@ impl LogRules {
         Ok(LogRules { rules })
     }
 
-    /// Événement de la première règle qui correspond à la ligne.
+    /// Event of the first rule that matches the line.
     pub fn match_line(&self, line: &str) -> Option<LogEvent> {
         let (kind, caps) = self
             .rules
@@ -109,7 +109,7 @@ impl LogRules {
     }
 }
 
-/// Code de région d'un shard (`ptu_use1b_13248297_020` -> `use1`).
+/// Region code of a shard (`ptu_use1b_13248297_020` -> `use1`).
 pub fn region_code(shard: &str) -> Option<String> {
     let re = Regex::new(r"^[a-z]{2,4}\d$").expect("static regex");
     shard.split('_').find_map(|seg| {
@@ -209,7 +209,7 @@ mod tests {
                 "<2026-12-08T02:30:00.000Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]".into(),
                 InventoryLocation { location: "Stanton4_NewBabbage".into() },
             ),
-            // Lignes relevées en jeu (LIVE 4.10, 2026-12-08).
+            // Lines captured in game (LIVE 4.10, 2026-12-08).
             (
                 "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
                 LocalDowned,
@@ -243,10 +243,10 @@ mod tests {
     #[test]
     fn contract_lines_without_mission_or_other_notifications_do_not_match() {
         let r = rules();
-        // « Contract Shared » arrive sans identifiant (zéros) : pas un contrat accepté.
+        // "Contract Shared" comes without an ID (zeros): not an accepted contract.
         let shared = "Added notification \"Contract Shared: X: \" [3] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: []";
         assert_eq!(r.match_line(shared), None);
-        // Les rappels d'une notification déjà ajoutée ne sont pas des événements.
+        // Reminders of an already added notification are not events.
         let next = format!("<UpdateNotificationItem> Notification \"Contract Accepted: X: \" [9], Action: Next MissionId: [{MISSION}]");
         assert_eq!(r.match_line(&next), None);
     }

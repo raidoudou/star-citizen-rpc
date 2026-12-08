@@ -1,5 +1,5 @@
-//! Moteur d'orchestration : sonde le processus, suit `Game.log`, reçoit la
-//! télémétrie, tient l'état du joueur et publie la présence Discord.
+//! Orchestration engine: probes the process, follows `Game.log`, receives
+//! telemetry, keeps the player state and publishes the Discord presence.
 
 use std::path::PathBuf;
 use std::thread::JoinHandle;
@@ -21,13 +21,13 @@ use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::schema::load_pool;
 use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot};
 
-/// Période de la boucle (courte en test).
+/// Loop period (short in tests).
 #[cfg(not(test))]
 const LOOP_INTERVAL: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const LOOP_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Toutes les clés i18n que le moteur peut émettre dans `SourceHealth`.
+/// Every i18n key the engine can emit in `SourceHealth`.
 pub const HEALTH_KEYS: &[&str] = &[
     "log.missing",
     "log.waiting_game",
@@ -40,15 +40,15 @@ pub const HEALTH_KEYS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum SourceHealth {
     Ok,
-    /// Clé i18n.
+    /// i18n key.
     Waiting(String),
-    /// Clé i18n.
+    /// i18n key.
     Off(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EngineStatus {
-    /// Canal du jeu en cours (`LIVE`, ...), `None` si le jeu est fermé.
+    /// Channel of the running game (`LIVE`, ...), `None` if the game is closed.
     pub game: Option<String>,
     pub log: SourceHealth,
     pub telemetry: SourceHealth,
@@ -86,7 +86,7 @@ impl EngineHandle {
         let _ = self.cmd_tx.send(Command::Data(Box::new(data)));
     }
 
-    /// Efface la présence, arrête la télémétrie et attend la fin du moteur.
+    /// Clears the presence, stops telemetry and waits for the engine to finish.
     pub fn shutdown(mut self) {
         let _ = self.cmd_tx.send(Command::Shutdown);
         if let Some(t) = self.thread.take() {
@@ -122,7 +122,7 @@ impl Engine {
                     .enable_all()
                     .build()
                     .expect("engine runtime");
-                // Données signées : au démarrage puis toutes les 6 h, sans bloquer le moteur.
+                // Signed data: at startup then every 6 h, without blocking the engine.
                 rt.spawn(datasync::sync_loop(
                     cache_dir,
                     DATA_PUBKEY,
@@ -160,7 +160,7 @@ impl DiscordTransport for BoxedTransport {
     }
 }
 
-/// Partie de l'état propre à une instance du jeu.
+/// Part of the state that belongs to one game instance.
 struct GameCtx {
     started: SystemTime,
     paths: Option<GamePaths>,
@@ -185,13 +185,13 @@ struct Core {
     telemetry_health: SourceHealth,
     telemetry: Option<Telemetry>,
     telem_rx: Option<mpsc::Receiver<TelemetryEvent>>,
-    /// Dernier port lu dans `Game.log` (conservé si la télémétrie redémarre).
+    /// Last port read from `Game.log` (kept if telemetry restarts).
     port: Option<u16>,
     read_uec_tx: watch::Sender<bool>,
     status_tx: watch::Sender<EngineStatus>,
 }
 
-/// Nom lisible d'un mode absent des données : `EA_PirateSwarm` → `Pirate Swarm`.
+/// Readable name of a mode missing from the data: `EA_PirateSwarm` → `Pirate Swarm`.
 fn mode_label(rules: &str) -> String {
     let code = rules.strip_prefix("EA_").unwrap_or(rules);
     let mut out = String::new();
@@ -217,8 +217,8 @@ fn mode_label(rules: &str) -> String {
     }
 }
 
-/// Nom lisible d'un lieu d'inventaire : `Stanton4_NewBabbage` → `New Babbage`
-/// (préfixe du système et de l'astre retiré, mots séparés).
+/// Readable name of an inventory location: `Stanton4_NewBabbage` → `New Babbage`
+/// (system and body prefix removed, words split).
 fn place_label(code: &str) -> String {
     let rest = match code.split_once('_') {
         Some((head, rest)) if !rest.is_empty() && head.chars().any(|c| c.is_ascii_digit()) => rest,
@@ -240,8 +240,8 @@ fn place_label(code: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Code de carte d'un écran de chargement de simulation :
-/// `EA_TheGoodDr_FreeFlight` → `TheGoodDr` (le dernier segment est le mode).
+/// Map code of a simulation loading screen:
+/// `EA_TheGoodDr_FreeFlight` → `TheGoodDr` (the last segment is the mode).
 fn sim_map_code(map: &str) -> Option<&str> {
     let rest = map.strip_prefix("EA_")?;
     let code = rest.rsplit_once('_').map_or(rest, |(m, _)| m);
@@ -312,7 +312,7 @@ impl Core {
         self.publish();
     }
 
-    /// Un cycle : processus, journal, expiration.
+    /// One cycle: process, log, expiry.
     fn step(&mut self) {
         match self.probe.find_game_exe() {
             None => {
@@ -358,7 +358,7 @@ impl Core {
         self.set_paths(paths);
     }
 
-    /// Réessaie la résolution des chemins (réglage `game_dir` modifié en cours de partie).
+    /// Retries path resolution (`game_dir` setting changed mid-game).
     fn retry_paths(&mut self, exe: &std::path::Path) {
         let Some(g) = &self.game else { return };
         if g.paths.is_some() {
@@ -395,7 +395,7 @@ impl Core {
         let Some(tailer) = game.tailer.as_mut() else {
             return;
         };
-        // Un Game.log plus ancien que le processus appartient à la session précédente.
+        // A Game.log older than the process belongs to the previous session.
         let mtime = game
             .paths
             .as_ref()
@@ -418,7 +418,7 @@ impl Core {
                     self.state.game_running = running;
                     self.state.session_start = start;
                     self.state.channel = channel;
-                    // L'ancien port est périmé avec l'ancien journal.
+                    // The old port is stale along with the old log.
                     self.port = None;
                     if let Some(t) = &self.telemetry {
                         t.port_tx.send_replace(None);
@@ -444,7 +444,7 @@ impl Core {
                 s.loading_since = None;
                 if map.starts_with("Frontend") {
                     crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
-                    // Retour au menu : l'univers quitté n'a plus de lieu.
+                    // Back to the menu: the universe we left has no location any more.
                     crate::state::set(&mut s.system, None, Source::Log, now);
                     crate::state::set(&mut s.zone, None, Source::Log, now);
                     crate::state::set(&mut s.quantum, None, Source::Log, now);
@@ -466,7 +466,7 @@ impl Core {
                     );
                 } else {
                     crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
-                    // Seules les cartes connues nomment un système (LIVE : « pu »).
+                    // Only known maps name a system (LIVE: "pu").
                     if let Some(system) = self.data.systems.get(&map).cloned() {
                         crate::state::set(&mut s.system, Some(system), Source::Log, now);
                     }
@@ -507,7 +507,7 @@ impl Core {
                 crate::state::set(&mut s.crew_role, None, Source::Log, now)
             }
             LogEvent::ActorDeath { victim, killer } => {
-                // Sans pseudo connu, impossible de savoir qui est qui.
+                // Without a known handle, there is no telling who is who.
                 let Some(me) = s.handle.as_ref().map(|h| h.value.clone()) else {
                     return;
                 };
@@ -565,7 +565,7 @@ impl Core {
             LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
             LogEvent::LocalRespawning => s.mark_respawning(SystemTime::now()),
             LogEvent::LocalSpawned => {
-                // Respawn : nouvelle vie, et le lieu sera redonné par le jeu.
+                // Respawn: new life, and the game will report the location again.
                 s.life = None;
                 s.place = None;
             }
@@ -697,7 +697,7 @@ impl Core {
         }
     }
 
-    /// Construit la présence, la publie et met à jour le statut s'il a changé.
+    /// Builds the presence, publishes it and updates the status if it changed.
     fn publish(&mut self) {
         let now = Instant::now();
         let presence = build_presence(&self.state, &self.settings, &self.data);
@@ -791,7 +791,7 @@ mod tests {
         start_at(log_content, settings, started, None)
     }
 
-    /// `log_mtime` : date de modification imposée au Game.log initial.
+    /// `log_mtime`: modification time forced on the initial Game.log.
     fn start_at(
         log_content: &str,
         settings: Settings,
@@ -904,7 +904,7 @@ mod tests {
         f.handle.take().unwrap().shutdown();
     }
 
-    /// Lignes relevées en jeu (LIVE 4.10) : incapacité, respawn à New Babbage.
+    /// Lines captured in game (LIVE 4.10): downed, respawn in New Babbage.
     #[tokio::test]
     async fn downed_then_respawn_in_a_city() {
         const MT: &str = "<2026-12-08T15:02:26.875Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [25] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
@@ -959,7 +959,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let mut f = start(&format!("{JOIN}{PU}"), settings);
-        // « pu » n'est pas un système : rien à afficher pour le lieu.
+        // "pu" is not a system: nothing to show for the location.
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().and_then(|p| p.details.as_deref())
                 == Some("In the Persistent Universe")
@@ -1008,7 +1008,7 @@ mod tests {
         assert_eq!(sim_map_code("EA_Kareah"), Some("Kareah"));
         assert_eq!(sim_map_code("pu"), None);
         assert_eq!(sim_map_code("Frontend_Main"), None);
-        // Le mode relevé en jeu est nommé par les données.
+        // The mode captured in game is named by the data.
         assert_eq!(
             DataBundle::embedded()
                 .game_modes
@@ -1072,7 +1072,7 @@ mod tests {
         .await;
         assert!(st.presence.is_some());
 
-        // Game.log recréé, plus petit : la session est réinitialisée (plus de pseudo).
+        // Game.log recreated, smaller: the session is reset (no more handle).
         fs::write(&f.log, PYRO).unwrap();
         wait_for(&mut f.status, |s| {
             state_is(s, "Pyro") && s.presence.as_ref().is_some_and(|p| p.state.is_none())
@@ -1086,8 +1086,8 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
         wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
 
-        // Nouveau processus (démarré après la dernière écriture du log) ; le log
-        // reste intact mais appartient à l'ancienne session : état remis à zéro.
+        // New process (started after the last log write); the log
+        // is intact but belongs to the old session: state reset.
         *f.probe.lock().unwrap() =
             Some((f.exe.clone(), SystemTime::now() + Duration::from_secs(5)));
         let st = wait_for(&mut f.status, |s| {
@@ -1107,13 +1107,13 @@ mod tests {
             SystemTime::now(),
             Some(old),
         );
-        // Le jeu est détecté, mais rien de l'ancien log ne doit apparaître.
+        // The game is detected, but nothing from the old log may show.
         let st = wait_for(&mut f.status, |s| s.game.is_some()).await;
         assert!(st.presence.unwrap().state.is_none());
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(f.status.borrow().presence.as_ref().unwrap().state.is_none());
 
-        // Le jeu réécrit son log (mtime actuel, postérieur au démarrage du processus).
+        // The game rewrites its log (current mtime, after the process started).
         fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
         wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
         f.handle.take().unwrap().shutdown();

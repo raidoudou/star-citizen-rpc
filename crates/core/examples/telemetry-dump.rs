@@ -1,7 +1,7 @@
-//! Affiche le flux de télémétrie du jeu, champ par champ, à chaque changement.
+//! Prints the game telemetry stream, field by field, on every change.
 //!
-//! Outil de recherche: sert à découvrir quels champs bougent pendant une action
-//! en jeu (saut quantique, atterrissage...). Lecture seule, loopback uniquement.
+//! Research tool: finds out which fields move during an in-game action
+//! (quantum travel, landing...). Read-only, loopback only.
 //!
 //! Usage: `cargo run -p sc-rpc-core --example telemetry-dump -- <StarCitizen.exe> [port]`
 
@@ -18,7 +18,7 @@ use tonic::transport::Endpoint;
 use tonic::{Request, Status};
 
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
-/// Champs trop bavards pour être utiles ici.
+/// Fields too noisy to be useful here.
 const SKIP: &[&str] = &["force_feedback", "actor.vitals", "actor.environment"];
 
 #[derive(Clone, Copy)]
@@ -57,9 +57,9 @@ impl Codec for RawCodec {
 
 fn scalar(v: &Value) -> String {
     match v {
-        // Arrondi: évite d'afficher chaque micro-variation d'une jauge.
-        // Les jauges (carburant...) vont de 0 à 1: on garde des décimales,
-        // et les valeurs minuscules (densité résiduelle) en notation scientifique.
+        // Rounding: avoids printing every tiny change of a gauge.
+        // Gauges (fuel...) go from 0 to 1: keep decimals,
+        // and tiny values (residual density) in scientific notation.
         Value::F32(f) if *f != 0.0 && f.abs() < 0.001 => format!("{f:.2e}"),
         Value::F64(f) if *f != 0.0 && f.abs() < 0.001 => format!("{f:.2e}"),
         Value::F32(f) if f.abs() < 100.0 => format!("{f:.3}"),
@@ -144,15 +144,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let mut cur = BTreeMap::new();
         flatten("", &msg, &mut cur);
-        // Une trame ne porte souvent qu'une partie du flux: on fusionne.
+        // A frame often carries only part of the stream: merge.
         for (k, v) in &cur {
             if last.get(k) != Some(v) {
                 println!("{} {k} = {v}", now());
                 last.insert(k.clone(), v.clone());
             }
         }
-        // Un champ revenu à sa valeur par défaut (0, false) n'est pas transmis:
-        // il disparaît d'une section pourtant présente dans la trame.
+        // A field back to its default value (0, false) is not sent:
+        // it vanishes from a section that is still in the frame.
         let sections: Vec<&str> = cur.keys().filter_map(|k| k.split('.').next()).collect();
         let gone: Vec<String> = last
             .keys()

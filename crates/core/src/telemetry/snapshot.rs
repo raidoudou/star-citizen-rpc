@@ -1,4 +1,4 @@
-//! Instantané de télémétrie, lu via des chemins configurables dans un message dynamique.
+//! Telemetry snapshot, read through configurable paths in a dynamic message.
 
 use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
@@ -8,14 +8,14 @@ use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 use crate::data::{PathCondition, TelemetryPaths};
 use crate::state::{Activity, CrewRole, FlightPhase, Quantum, VehicleKind};
 
-/// Densité au-dessus de laquelle on est dans une atmosphère. Relevé en jeu :
-/// ~2e-10 dans l'espace (pas 0), 0.028 en entrant dans celle de microTech.
+/// Density above which we are in an atmosphere. Measured in game:
+/// ~2e-10 in space (not 0), 0.028 when entering microTech's.
 const ATMOSPHERE_MIN_DENSITY: f64 = 0.001;
 
-/// Événement ponctuel du joueur, porté par une seule trame.
+/// One-off player event, carried by a single frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameSignal {
-    /// Apparition ou réapparition.
+    /// Spawn or respawn.
     Spawned,
     Downed,
     Dead,
@@ -33,7 +33,7 @@ pub struct TelemetrySnapshot {
     pub uec_balance: Option<i64>,
 }
 
-/// Descend jusqu'au message parent du dernier segment; `None` si un saut est absent.
+/// Walks down to the parent message of the last segment; `None` if a hop is missing.
 fn resolve<'a, 'p>(
     msg: &'a DynamicMessage,
     dotted: &'p str,
@@ -54,7 +54,7 @@ fn resolve<'a, 'p>(
     Some((cur, last))
 }
 
-/// Valeur au chemin pointé; `None` si le chemin est inconnu ou le champ non défini.
+/// Value at the given path; `None` if the path is unknown or the field is unset.
 pub fn get_path<'a>(msg: &'a DynamicMessage, dotted: &str) -> Option<Cow<'a, Value>> {
     let (parent, name) = resolve(msg, dotted)?;
     if !parent.has_field_by_name(name) {
@@ -63,7 +63,7 @@ pub fn get_path<'a>(msg: &'a DynamicMessage, dotted: &str) -> Option<Cow<'a, Val
     parent.get_field_by_name(name)
 }
 
-/// Nom de la valeur d'enum au chemin pointé.
+/// Name of the enum value at the given path.
 fn enum_name_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
     let (parent, name) = resolve(msg, dotted)?;
     let field = parent.descriptor().get_field_by_name(name)?;
@@ -109,7 +109,7 @@ fn number_at(msg: &DynamicMessage, path: &Option<String>) -> Option<f64> {
     }
 }
 
-/// Tronque à la seconde : l'heure d'arrivée ne bouge pas à chaque trame.
+/// Truncates to the second: the arrival time does not move on every frame.
 fn whole_seconds(t: SystemTime) -> SystemTime {
     t.duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| SystemTime::UNIX_EPOCH + Duration::from_secs(d.as_secs()))
@@ -120,8 +120,8 @@ fn enum_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
     enum_name_at(msg, path_of(path)?)
 }
 
-/// Valeur du champ en texte, valeur par défaut comprise (proto3 ne transmet
-/// pas `false` ni `0`). `None` si un message intermédiaire manque.
+/// Field value as text, default value included (proto3 does not send
+/// `false` or `0`). `None` if an intermediate message is missing.
 fn text_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
     let (parent, name) = resolve(msg, dotted)?;
     let field = parent.descriptor().get_field_by_name(name)?;
@@ -140,8 +140,8 @@ fn text_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
     })
 }
 
-/// Nombre au chemin pointé, 0 compris quand le champ n'est pas transmis ;
-/// `None` si un message intermédiaire manque.
+/// Number at the given path, 0 included when the field is not sent;
+/// `None` if an intermediate message is missing.
 fn number_or_default(msg: &DynamicMessage, path: &Option<String>) -> Option<f64> {
     text_at(msg, path_of(path)?)?.parse().ok()
 }
@@ -173,7 +173,7 @@ fn signals_at(msg: &DynamicMessage, path: &Option<String>) -> Vec<GameSignal> {
         .collect()
 }
 
-/// Le nom du siège précise le rôle annoncé par le jeu.
+/// The seat name refines the role reported by the game.
 fn refine_role(role: CrewRole, seat: Option<&str>) -> CrewRole {
     let seat = seat.unwrap_or_default().to_ascii_lowercase();
     if seat.contains("turret") {
@@ -243,8 +243,8 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         .filter(|s| s.is_finite() && *s >= 0.0)
         .and_then(|s| Duration::try_from_secs_f64(s.round()).ok())
         .map(|d| whole_seconds(SystemTime::now()) + d);
-    // Quand le jeu expose l'état du saut (5.0+), il fait foi : une destination
-    // choisie ou un spool ne sont pas un saut. Sinon, signature des annonciateurs.
+    // When the game exposes the jump state (5.0+), it is authoritative: a chosen
+    // destination or a spool is not a jump. Otherwise, the annunciator signature.
     let in_quantum = match enum_at(msg, &paths.quantum_state) {
         Some(state) => state.ends_with("_TRAVELING"),
         None => {
@@ -342,7 +342,7 @@ mod tests {
         }
     }
 
-    /// Pose `value` au chemin pointé, en créant les messages intermédiaires.
+    /// Sets `value` at the given path, creating intermediate messages.
     fn set_path(msg: &mut DynamicMessage, dotted: &str, value: Value) {
         let parts: Vec<&str> = dotted.split('.').collect();
         let mut cur = msg;
@@ -362,7 +362,7 @@ mod tests {
         cur.set_field_by_name(parts[parts.len() - 1], value);
     }
 
-    /// Valeur d'enum par son nom, pour le champ au chemin pointé.
+    /// Enum value by name, for the field at the given path.
     fn enum_value(msg: &DynamicMessage, dotted: &str, name: &str) -> Value {
         let (parent, field) = dotted.rsplit_once('.').unwrap();
         let mut d = msg.descriptor();
@@ -399,7 +399,7 @@ mod tests {
         // Instruments absents : phase inconnue.
         assert_eq!(snapshot(&flying(), &paths(), false).flight, None);
 
-        // Dans l'espace, la densité vaut 0 (non transmise par proto3).
+        // In space, density is 0 (not sent by proto3).
         let mut space = flying();
         set_path(&mut space, DENSITY, Value::F32(0.0));
         assert_eq!(
@@ -407,7 +407,7 @@ mod tests {
             Some(FlightPhase::Space)
         );
 
-        // Densité résiduelle relevée en jeu dans l'espace (pas exactement 0).
+        // Residual density measured in game in space (not exactly 0).
         let mut residual = flying();
         set_path(&mut residual, DENSITY, Value::F32(2.36e-10));
         assert_eq!(
@@ -526,7 +526,7 @@ mod tests {
             with_seat("ACTOR_CREW_ROLE_CREW", "RSI_Constellation_Seat_CoPilot_1"),
             Some(CrewRole::Copilot)
         );
-        // Siège observé en jeu sur le Cutter.
+        // Seat seen in game on the Cutter.
         assert_eq!(
             with_seat(PILOT, "DRAK_Cutter_SCItem_Seat_Pilot_975294510601"),
             Some(CrewRole::Pilot)
@@ -540,7 +540,7 @@ mod tests {
         }
     }
 
-    /// Pilote en vol, avec les signaux observés en jeu pendant un saut quantique.
+    /// Pilot in flight, with the signals seen in game during a quantum jump.
     fn flying_with(thr: &str, esp_active: bool, g_safe_active: bool) -> DynamicMessage {
         let mut msg = build(
             SEATED,
@@ -612,7 +612,7 @@ mod tests {
     const QT_DEST: &str = "vehicle.state.quantum_travel.destination.display_name";
     const QT_ETA: &str = "vehicle.state.quantum_travel.eta_seconds";
 
-    /// Bloc `quantum_travel` de la 5.0 : état, destination, temps restant.
+    /// The 5.0 `quantum_travel` block: state, destination, time left.
     fn with_quantum_travel(
         mut msg: DynamicMessage,
         state: &str,
@@ -642,7 +642,7 @@ mod tests {
         let q = snapshot(&msg, &paths(), false).quantum.unwrap();
         assert_eq!(q.destination.as_deref(), Some("Hurston"));
         let eta = q.eta.unwrap();
-        // Arrondi à la seconde : 42 s après maintenant, à la seconde près.
+        // Rounded to the second: 42 s from now, to the second.
         let ahead = eta.duration_since(before).unwrap_or_default().as_secs();
         assert!((40..=43).contains(&ahead), "{ahead}");
         assert_eq!(
@@ -655,8 +655,8 @@ mod tests {
 
     #[test]
     fn quantum_travel_state_overrides_the_signature() {
-        // Destination choisie, moteur en charge : pas encore un saut, même si
-        // les annonciateurs ressemblent à la signature.
+        // Destination chosen, drive spooling: not a jump yet, even if
+        // the annunciators look like the signature.
         for state in [
             "QUANTUM_TRAVEL_STATE_IDLE",
             "QUANTUM_TRAVEL_STATE_ALIGNING",
@@ -671,7 +671,7 @@ mod tests {
             );
             assert_eq!(snapshot(&msg, &paths(), false).quantum, None, "{state}");
         }
-        // En saut sans ETA ni destination : saut quand même.
+        // In quantum with no ETA or destination: still a jump.
         let msg = with_quantum_travel(flying(), "QUANTUM_TRAVEL_STATE_TRAVELING", None, None);
         assert_eq!(
             snapshot(&msg, &paths(), false).quantum,
@@ -681,7 +681,7 @@ mod tests {
 
     #[test]
     fn boost_is_not_quantum_travel() {
-        // Observé en jeu: le boost coupe le G-safe, rien d'autre.
+        // Seen in game: boost cuts G-safe, nothing else.
         let s = snapshot(&flying_with(NOMINAL, true, false), &paths(), false);
         assert_eq!(s.quantum, None);
     }
@@ -700,8 +700,8 @@ mod tests {
 
     #[test]
     fn no_vehicle_is_not_quantum_travel() {
-        // Les champs absents valent false par défaut: sans vaisseau, le
-        // chemin manquant doit faire échouer la condition.
+        // Absent fields default to false: with no ship, the
+        // missing path must make the condition fail.
         let msg = build(
             "ACTOR_LOCOMOTION_STATE_ON_FOOT",
             "ACTOR_CREW_ROLE_UNSPECIFIED",

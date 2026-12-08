@@ -1,8 +1,8 @@
-//! Extraction du schéma protobuf de télémétrie embarqué dans l'exécutable du jeu.
+//! Extracts the telemetry protobuf schema embedded in the game executable.
 //!
-//! L'exe contient des `FileDescriptorProto` sérialisés pour le package
-//! `sc.game.telemetry.v1`. On les retrouve en scannant le binaire, puis on les
-//! range dans un `DescriptorPool` (avec un cache disque).
+//! The exe contains serialized `FileDescriptorProto`s for the package
+//! `sc.game.telemetry.v1`. They are found by scanning the binary, then
+//! put into a `DescriptorPool` (with a disk cache).
 
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -11,10 +11,10 @@ use prost::Message;
 use prost_reflect::DescriptorPool;
 use prost_types::{FileDescriptorProto, FileDescriptorSet};
 
-/// Nom complet du message de réponse du flux de télémétrie.
+/// Full name of the telemetry stream response message.
 pub const STREAM_RESPONSE: &str = "sc.game.telemetry.v1.TelemetryStreamResponse";
 
-/// Préfixe des noms de fichiers `.proto` recherchés.
+/// Prefix of the `.proto` file names looked for.
 const NAME_PREFIX: &[u8] = b"sc/game/telemetry/v1/";
 
 #[derive(Debug, thiserror::Error)]
@@ -29,7 +29,7 @@ pub enum SchemaError {
     Decode(String),
 }
 
-/// Lit un varint à `pos`; renvoie `(valeur, position suivante)`.
+/// Reads a varint at `pos`; returns `(value, next position)`.
 fn read_varint(buf: &[u8], mut pos: usize) -> Option<(u64, usize)> {
     let mut value = 0u64;
     for shift in (0..70).step_by(7) {
@@ -45,8 +45,8 @@ fn read_varint(buf: &[u8], mut pos: usize) -> Option<(u64, usize)> {
     None
 }
 
-/// Parcourt les champs d'un `FileDescriptorProto` à partir de `start` et
-/// renvoie la position de fin du dernier champ valide.
+/// Walks the fields of a `FileDescriptorProto` from `start` and
+/// returns the end position of the last valid field.
 fn walk_file_descriptor(buf: &[u8], start: usize) -> usize {
     let mut pos = start;
     let mut seen_name = false;
@@ -61,8 +61,8 @@ fn walk_file_descriptor(buf: &[u8], start: usize) -> usize {
             14 => wire == 0,
             _ => false,
         };
-        // `name` n'apparaît qu'une fois: un second champ 1 marque le début du
-        // descripteur suivant, collé au premier.
+        // `name` appears only once: a second field 1 marks the start of the
+        // next descriptor, stuck to the first one.
         if !valid || (field == 1 && seen_name) {
             return pos;
         }
@@ -85,11 +85,11 @@ fn walk_file_descriptor(buf: &[u8], start: usize) -> usize {
     }
 }
 
-/// Extrait de l'exe tous les `FileDescriptorProto` du package de télémétrie.
+/// Extracts every `FileDescriptorProto` of the telemetry package from the exe.
 pub fn extract_descriptors(exe_bytes: &[u8]) -> Vec<FileDescriptorProto> {
     let mut found: Vec<FileDescriptorProto> = Vec::new();
     for hit in memchr::memmem::find_iter(exe_bytes, NAME_PREFIX) {
-        // `0x0A <varint len>` doit précéder le nom.
+        // `0x0A <varint len>` must precede the name.
         let Some(start) = (1..=5).find_map(|back| {
             let start = hit.checked_sub(back)?;
             let (len, after) = read_varint(exe_bytes, start + 1)?;
@@ -114,8 +114,8 @@ pub fn extract_descriptors(exe_bytes: &[u8]) -> Vec<FileDescriptorProto> {
     found
 }
 
-/// Construit un pool en réessayant tant que des fichiers restent (ordre des
-/// dépendances quelconque).
+/// Builds a pool, retrying while files remain (dependencies in
+/// any order).
 fn build_pool(files: Vec<FileDescriptorProto>) -> Result<DescriptorPool, SchemaError> {
     let mut pool = DescriptorPool::new();
     let mut remaining = files;
@@ -137,7 +137,7 @@ fn pool_from_cache(path: &Path) -> Option<DescriptorPool> {
     build_pool(set.file).ok()
 }
 
-/// Charge le schéma de télémétrie depuis l'exe, avec un cache disque
+/// Loads the telemetry schema from the exe, with a disk cache
 /// `<cache_dir>/schema-<taille>-<mtime>.bin`.
 pub fn load_pool(exe: &Path, cache_dir: &Path) -> Result<DescriptorPool, SchemaError> {
     let meta = std::fs::metadata(exe)?;
@@ -179,7 +179,7 @@ mod tests {
         set.file.into_iter().next().unwrap()
     }
 
-    /// Bruit déterministe sans l'octet 0x0A (évite les faux départs).
+    /// Deterministic noise without the 0x0A byte (avoids false starts).
     fn noise(n: usize) -> Vec<u8> {
         (0..n).map(|i| (i % 200) as u8 + 11).collect()
     }
@@ -224,7 +224,7 @@ mod tests {
         let entries: Vec<_> = std::fs::read_dir(&cache).unwrap().collect();
         assert_eq!(entries.len(), 1);
 
-        // Même taille, même mtime, mais contenu sans schéma: seul le cache peut répondre.
+        // Same size, same mtime, but content without a schema: only the cache can answer.
         std::fs::write(&exe, vec![0u8; original.len()]).unwrap();
         File::options()
             .write(true)
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn pool_handles_dependencies_in_reverse_order() {
         let (types, api) = two_files();
-        // api (dépend de types) d'abord, puis types, collés l'un à l'autre.
+        // api (depends on types) first, then types, stuck to each other.
         let mut bytes = noise(1024);
         bytes.extend(api.encode_to_vec());
         bytes.extend(types.encode_to_vec());
@@ -321,7 +321,7 @@ mod tests {
         }
     }
 
-    /// Dossier temporaire supprimé en fin de test.
+    /// Temporary folder deleted at the end of the test.
     fn tempdir(tag: &str) -> tempfile::TempDir {
         tempfile::Builder::new()
             .prefix(&format!("scrpc-schema-{tag}-"))

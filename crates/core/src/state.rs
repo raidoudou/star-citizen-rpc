@@ -1,15 +1,15 @@
-//! État unifié du joueur, alimenté par le process, `Game.log` et la télémétrie.
+//! Unified player state, fed by the process, `Game.log` and telemetry.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Une valeur télémétrie récente est prioritaire sur `Game.log` pendant cette durée.
+/// A recent telemetry value takes priority over `Game.log` for this long.
 pub const TELEMETRY_PRIORITY_WINDOW: Duration = Duration::from_secs(10);
 
-/// Délai de grâce après l'ETA avant d'effacer un trajet quantique.
+/// Grace period after the ETA before clearing a quantum trip.
 const QUANTUM_GRACE: Duration = Duration::from_secs(30);
 
-/// Filets de sécurité si aucune réapparition n'est signalée.
+/// Safety nets if no respawn is reported.
 const DOWNED_MAX: Duration = Duration::from_secs(5 * 60);
 const DEAD_MAX: Duration = Duration::from_secs(10 * 60);
 const RESPAWNING_MAX: Duration = Duration::from_secs(5 * 60);
@@ -49,17 +49,17 @@ pub enum CrewRole {
     Pilot,
     Copilot,
     Gunner,
-    /// Artilleur dans une tourelle (d'après le nom du siège).
+    /// Gunner in a turret (from the seat name).
     Turret,
     Crew,
 }
 
-/// Phase de vol d'un vaisseau piloté ou occupé (hors posé et quantum).
+/// Flight phase of a piloted or occupied ship (landed and quantum excluded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlightPhase {
     Space,
     Atmosphere,
-    /// Train d'atterrissage sorti, pas encore posé.
+    /// Landing gear down, not landed yet.
     Landing,
 }
 
@@ -67,7 +67,7 @@ pub enum FlightPhase {
 pub enum Life {
     Downed,
     Dead,
-    /// Mort, les secours (réapparition) sont en route.
+    /// Dead, emergency services (respawn) are en route.
     Respawning,
 }
 
@@ -95,17 +95,17 @@ pub enum Zone {
 pub struct Quantum {
     pub destination: Option<String>,
     pub eta: Option<SystemTime>,
-    /// Début du saut, posé par le moteur quand il commence.
+    /// Start of the jump, set by the engine when it begins.
     pub since: Option<SystemTime>,
 }
 
-/// Écart d'ETA en dessous duquel on garde l'heure d'arrivée déjà affichée.
+/// ETA change below which the arrival time already shown is kept.
 const ETA_JITTER: Duration = Duration::from_secs(3);
 
 impl Quantum {
-    /// Suite du saut `prev` (même saut si `prev` existe) : garde l'instant de
-    /// départ, et l'heure d'arrivée tant qu'elle ne bouge que de quelques
-    /// secondes, pour ne pas renvoyer la présence à chaque trame.
+    /// Continuation of the jump `prev` (same jump if `prev` exists): keeps the
+    /// departure time, and the arrival time as long as it only moves by a few
+    /// seconds, so the presence is not resent on every frame.
     pub fn continued(mut self, prev: Option<&Quantum>, now: SystemTime) -> Quantum {
         self.since = prev.and_then(|p| p.since).or(Some(now));
         if let (Some(new), Some(old)) = (self.eta, prev.and_then(|p| p.eta)) {
@@ -133,35 +133,35 @@ pub struct PlayerState {
     pub vehicle_kind: Option<Sourced<VehicleKind>>,
     pub system: Option<Sourced<String>>,
     pub zone: Option<Sourced<Zone>>,
-    /// Dernière juridiction annoncée : le jeu ne la répète pas en sortant
-    /// d'une zone d'armistice, on la restaure donc à partir d'ici.
+    /// Last announced jurisdiction: the game does not repeat it when leaving
+    /// an armistice zone, so it is restored from here.
     pub last_jurisdiction: Option<String>,
     pub quantum: Option<Sourced<Quantum>>,
     pub region: Option<Sourced<String>>,
     pub handle: Option<Sourced<String>>,
-    /// Solde aUEC : reste `None` tant que l'option `show_uec` est décochée.
+    /// aUEC balance: stays `None` while the `show_uec` option is unticked.
     pub uec: Option<Sourced<i64>>,
     pub flight: Option<Sourced<FlightPhase>>,
     pub life: Option<LifeState>,
-    /// Compteurs de la session de jeu (depuis le lancement du jeu).
+    /// Game session counters (since the game was launched).
     pub kills: u32,
     pub deaths: u32,
-    /// Identifiants des contrats en cours.
+    /// IDs of the active contracts.
     pub contracts: BTreeSet<String>,
     /// Mode hors univers persistant (Arena Commander, Star Marine...).
     pub sim_mode: Option<String>,
-    /// Carte de la simulation en cours.
+    /// Map of the current simulation.
     pub sim_map: Option<String>,
     pub in_prison: bool,
-    /// Ville ou station où le joueur se trouve (lieu de son inventaire local),
-    /// oubliée en quittant la zone d'armistice.
+    /// City or station the player is in (location of their local inventory),
+    /// forgotten when leaving the armistice zone.
     pub place: Option<String>,
-    /// Écran de chargement affiché depuis cet instant.
+    /// Loading screen shown since this instant.
     pub loading_since: Option<SystemTime>,
 }
 
-/// Met à jour `slot`. Une valeur `Log` n'écrase pas une valeur `Telemetry`
-/// de moins de [`TELEMETRY_PRIORITY_WINDOW`]. `value = None` efface le slot.
+/// Updates `slot`. A `Log` value does not overwrite a `Telemetry` value
+/// younger than [`TELEMETRY_PRIORITY_WINDOW`]. `value = None` clears the slot.
 pub fn set<T>(slot: &mut Option<Sourced<T>>, value: Option<T>, source: Source, now: Instant) {
     if source == Source::Log {
         if let Some(cur) = slot {
@@ -186,7 +186,7 @@ fn clear_if<T>(slot: &mut Option<Sourced<T>>, source: Source) {
 }
 
 impl PlayerState {
-    /// Efface tous les champs issus de `source`.
+    /// Clears every field that came from `source`.
     pub fn clear_source(&mut self, source: Source) {
         clear_if(&mut self.mode, source);
         clear_if(&mut self.activity, source);
@@ -202,7 +202,7 @@ impl PlayerState {
         clear_if(&mut self.flight, source);
     }
 
-    /// Le joueur meurt ; une mort déjà signalée par l'autre source ne compte pas deux fois.
+    /// The player dies; a death already reported by the other source does not count twice.
     pub fn mark_dead(&mut self, now: SystemTime) {
         if !self.is_dead() {
             self.deaths += 1;
@@ -213,8 +213,8 @@ impl PlayerState {
         }
     }
 
-    /// Les secours sont en route : réapparition imminente. Compte la mort si
-    /// elle n'avait pas été vue.
+    /// Emergency services are en route: respawn is imminent. Counts the death if
+    /// it was not seen.
     pub fn mark_respawning(&mut self, now: SystemTime) {
         if !self.is_dead() {
             self.deaths += 1;
@@ -232,7 +232,7 @@ impl PlayerState {
         )
     }
 
-    /// Le joueur est à terre (sans effet s'il est déjà mort).
+    /// The player is downed (no effect if already dead).
     pub fn mark_downed(&mut self, now: SystemTime) {
         if self.life.is_none() {
             self.life = Some(LifeState {
@@ -242,12 +242,12 @@ impl PlayerState {
         }
     }
 
-    /// Remet l'état à zéro (fin de session de jeu).
+    /// Resets the state (end of the game session).
     pub fn reset_session(&mut self) {
         *self = Self::default();
     }
 
-    /// Efface le trajet quantique dont l'ETA est dépassée de plus de 30 s.
+    /// Clears the quantum trip whose ETA is more than 30 s past.
     pub fn expire(&mut self, now: SystemTime) {
         let expired = self
             .quantum
@@ -257,7 +257,7 @@ impl PlayerState {
         if expired {
             self.quantum = None;
         }
-        // Fin de chargement jamais vue (crash, déconnexion) : on n'y reste pas.
+        // End of loading never seen (crash, disconnect): do not stay there.
         if self
             .loading_since
             .is_some_and(|t| now.duration_since(t).is_ok_and(|d| d > LOADING_MAX))
@@ -364,20 +364,20 @@ mod tests {
         assert_eq!(st.life.unwrap().kind, Life::Downed);
         assert_eq!(st.deaths, 0);
         st.mark_dead(t0);
-        st.mark_dead(t0 + Duration::from_secs(1)); // l'autre source, même mort
+        st.mark_dead(t0 + Duration::from_secs(1)); // the other source, same death
         assert_eq!(st.deaths, 1);
-        st.mark_downed(t0); // déjà mort : reste mort
+        st.mark_downed(t0); // already dead: stays dead
         assert_eq!(st.life.unwrap().kind, Life::Dead);
-        st.life = None; // réapparition
+        st.life = None; // respawn
         st.mark_dead(t0 + Duration::from_secs(60));
         assert_eq!(st.deaths, 2);
-        // Secours en route après une mort vue : même mort.
+        // Emergency services en route after a seen death: same death.
         st.mark_respawning(t0 + Duration::from_secs(70));
         assert_eq!(st.life.unwrap().kind, Life::Respawning);
-        st.mark_dead(t0 + Duration::from_secs(71)); // signal de mort répété
+        st.mark_dead(t0 + Duration::from_secs(71)); // repeated death signal
         assert_eq!(st.life.unwrap().kind, Life::Respawning);
         assert_eq!(st.deaths, 2);
-        // Mort jamais vue (télémétrie coupée) : les secours la comptent.
+        // Death never seen (telemetry off): emergency services count it.
         st.life = None;
         st.mark_respawning(t0 + Duration::from_secs(200));
         assert_eq!(st.deaths, 3);

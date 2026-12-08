@@ -1,4 +1,4 @@
-//! Synchronisation du bundle de données signé (minisign) depuis les releases GitHub.
+//! Syncs the signed (minisign) data bundle from GitHub releases.
 
 use std::fs;
 use std::path::Path;
@@ -10,13 +10,13 @@ use minisign_verify::{PublicKey, Signature};
 use crate::data::{DataBundle, DataError};
 use crate::REPO;
 
-/// Clé publique minisign de l'updater (remplacée à la tâche 14).
+/// Updater minisign public key (replaced in task 14).
 pub const DATA_PUBKEY: &str = include_str!("pubkey.txt");
 
 const DATA_FILE: &str = "sc-rpc-data.json";
 const SIG_FILE: &str = "sc-rpc-data.json.minisig";
 
-/// Candidats de lecture : texte brut, puis contenu décodé en base64
+/// Read candidates: raw text, then content decoded from base64
 /// (format `tauri signer`).
 fn text_candidates(input: &str) -> Vec<String> {
     let trimmed = input.trim();
@@ -46,7 +46,7 @@ fn parse_signature(input: &str) -> Option<Signature> {
         .find_map(|t| Signature::decode(t).ok())
 }
 
-/// Vérifie la signature minisign puis parse le bundle.
+/// Verifies the minisign signature, then parses the bundle.
 pub fn verify_bundle(json: &[u8], minisig: &str, pubkey: &str) -> Result<DataBundle, DataError> {
     let pk = parse_pubkey(pubkey).ok_or(DataError::BadSignature)?;
     let sig = parse_signature(minisig).ok_or(DataError::BadSignature)?;
@@ -56,8 +56,8 @@ pub fn verify_bundle(json: &[u8], minisig: &str, pubkey: &str) -> Result<DataBun
     DataBundle::parse(text)
 }
 
-/// Bundle du cache s'il est valide et au moins aussi récent que l'embarqué,
-/// sinon le bundle embarqué.
+/// The cached bundle if valid and at least as recent as the embedded one,
+/// otherwise the embedded bundle.
 pub fn load_best(cache_dir: &Path, pubkey: &str) -> DataBundle {
     let embedded = DataBundle::embedded();
     let cached = fs::read(cache_dir.join(DATA_FILE))
@@ -70,8 +70,8 @@ pub fn load_best(cache_dir: &Path, pubkey: &str) -> DataBundle {
     }
 }
 
-/// Choisit la release `data-vN` de plus grand N.
-/// Renvoie `(tag, url du json, url de la signature)`.
+/// Picks the `data-vN` release with the highest N.
+/// Returns `(tag, json url, signature url)`.
 pub fn pick_data_release(releases_json: &str) -> Option<(String, String, String)> {
     let releases: serde_json::Value = serde_json::from_str(releases_json).ok()?;
     releases
@@ -110,16 +110,16 @@ async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, DataE
     Ok(resp.bytes().await.map_err(net)?.to_vec())
 }
 
-/// Numéro N d'un tag `data-vN`.
+/// Number N of a `data-vN` tag.
 pub fn data_tag_version(tag: &str) -> Option<u32> {
     tag.strip_prefix("data-v")?.parse().ok()
 }
 
-/// Télécharge la dernière release de données, la vérifie, puis l'écrit dans le cache.
+/// Downloads the latest data release, verifies it, then writes it to the cache.
 ///
-/// Renvoie `Ok(None)` si aucune release n'est strictement plus récente que
-/// `current_version`. Sans clé publique exploitable (`UNSET`), échoue tout de suite
-/// avec `BadSignature`, sans aucun accès réseau.
+/// Returns `Ok(None)` if no release is strictly newer than
+/// `current_version`. Without a usable public key (`UNSET`), fails right away
+/// with `BadSignature`, without any network access.
 pub async fn refresh(
     client: &reqwest::Client,
     cache_dir: &Path,
@@ -152,12 +152,12 @@ pub async fn refresh(
     Ok(Some(bundle))
 }
 
-/// Intervalle entre deux vérifications de données (démarrage, puis toutes les 6 h).
+/// Interval between two data checks (at startup, then every 6 h).
 pub const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 
-/// Boucle de synchronisation : appelle `refresh` à l'instant 0 puis à chaque `every`,
-/// et passe chaque bundle plus récent à `on_bundle`. Les échecs sont silencieux
-/// (le bundle embarqué ou en cache reste utilisé).
+/// Sync loop: calls `refresh` at time 0 then every `every`,
+/// and passes each newer bundle to `on_bundle`. Failures are silent
+/// (the embedded or cached bundle stays in use).
 pub async fn sync_loop(
     cache_dir: std::path::PathBuf,
     pubkey: &str,
@@ -226,7 +226,7 @@ mod tests {
         let sig = sign(&k, &json);
         assert_eq!(verify_bundle(&json, &sig, &k.pubkey).unwrap().version, 2);
 
-        // Format Tauri : clé et signature encodées en base64.
+        // Tauri format: key and signature encoded in base64.
         let (pk64, sig64) = (STANDARD.encode(&k.pubkey), STANDARD.encode(&sig));
         assert_eq!(verify_bundle(&json, &sig64, &pk64).unwrap().version, 2);
 
@@ -236,7 +236,7 @@ mod tests {
             verify_bundle(&bad, &sig, &k.pubkey),
             Err(DataError::BadSignature)
         ));
-        // Mauvaise clé et clé non définie.
+        // Wrong key and unset key.
         assert!(matches!(
             verify_bundle(&json, &sig, &keys().pubkey),
             Err(DataError::BadSignature)
@@ -253,25 +253,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let embedded = DataBundle::embedded().version;
 
-        // Cache absent : embarqué.
+        // No cache: embedded.
         assert_eq!(load_best(dir.path(), &k.pubkey).version, embedded);
 
-        // Cache valide et plus récent.
+        // Valid and newer cache.
         let json = bundle_json(embedded + 1);
         fs::write(dir.path().join(DATA_FILE), &json).unwrap();
         fs::write(dir.path().join(SIG_FILE), sign(&k, &json)).unwrap();
         assert_eq!(load_best(dir.path(), &k.pubkey).version, embedded + 1);
 
-        // Clé inconnue (UNSET) : embarqué.
+        // Unknown key (UNSET): embedded.
         assert_eq!(load_best(dir.path(), "UNSET").version, embedded);
 
-        // Cache corrompu : embarqué.
+        // Corrupt cache: embedded.
         let mut bad = json.clone();
         bad[10] ^= 1;
         fs::write(dir.path().join(DATA_FILE), &bad).unwrap();
         assert_eq!(load_best(dir.path(), &k.pubkey).version, embedded);
 
-        // Cache valide mais plus ancien que l'embarqué : embarqué.
+        // Valid cache but older than the embedded one: embedded.
         if embedded > 1 {
             let old = bundle_json(embedded - 1);
             fs::write(dir.path().join(DATA_FILE), &old).unwrap();

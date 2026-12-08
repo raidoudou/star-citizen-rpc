@@ -6,7 +6,7 @@ export const app = $state({
   status: null as EngineStatus | null,
   info: null as PlatformInfo | null,
   error: null as CmdError | null,
-  /** Version d'une mise à jour proposée ; `null` si aucune ou « Plus tard ». */
+  /** Version of an offered update; `null` if none or "Later". */
   update: null as string | null,
   updating: false,
 });
@@ -15,7 +15,7 @@ export function lang(): Lang {
   return app.settings?.lang ?? "fr";
 }
 
-/** Traduction réactive : relit la langue courante des réglages. */
+/** Reactive translation: reads the current settings language. */
 export function t(key: string): string {
   return translate(lang(), key);
 }
@@ -36,18 +36,18 @@ export async function init(): Promise<void> {
   if (app.status?.game) void rememberGameRoot();
 }
 
-/** Retient le dossier du jeu lancé quand aucun n'est réglé (une seule fois). */
+/** Remembers the running game's folder when none is set (only once). */
 async function rememberGameRoot(): Promise<void> {
   if (!app.settings || app.settings.game_dir) return;
   try {
     const s = await api.rememberGameRoot();
     if (s) app.settings = s;
   } catch {
-    // Sans effet : le dossier pourra toujours être choisi à la main.
+    // No effect: the folder can still be chosen by hand.
   }
 }
 
-/** Applique un changement et l'enregistre aussitôt (auto-save). */
+/** Applies a change and saves it right away (auto-save). */
 export async function update(patch: Partial<Settings>): Promise<void> {
   if (!app.settings) return;
   app.settings = { ...app.settings, ...patch };
@@ -60,7 +60,7 @@ export async function update(patch: Partial<Settings>): Promise<void> {
   }
 }
 
-/** Télécharge et installe la mise à jour ; l'application redémarre en cas de succès. */
+/** Downloads and installs the update; the app restarts on success. */
 export async function installUpdate(): Promise<void> {
   app.updating = true;
   try {

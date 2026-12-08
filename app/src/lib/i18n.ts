@@ -205,7 +205,7 @@ export const EN: Dict = {
 
 export const DICTS: Record<Lang, Dict> = { fr: FR, en: EN };
 
-/** Traduit une clé ; renvoie la clé elle-même si elle est inconnue. */
+/** Translates a key; returns the key itself if it is unknown. */
 export function translate(lang: Lang, key: string): string {
   return DICTS[lang][key] ?? key;
 }

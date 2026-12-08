@@ -1,15 +1,15 @@
-//! Activation réversible de la télémétrie Star Citizen dans `user.cfg`.
+//! Reversible activation of Star Citizen telemetry in `user.cfg`.
 //!
-//! Le jeu lit ses clés gRPC dans `user.cfg` (visible dans Game.log : `[User CFG ]`).
-//! Les clés diffèrent selon la version ; on écrit celles des deux, le jeu ignore
-//! celles qu'il ne connaît pas :
+//! The game reads its gRPC keys from `user.cfg` (visible in Game.log: `[User CFG ]`).
+//! The keys differ by version; we write those of both, and the game ignores
+//! the ones it does not know:
 //! - 4.10 : `grpc.client.server.enabled` + `grpc.client.server.address` ;
 //! - 5.0 : `grpc.client.server.enabled` + `grpc.client.server.port` +
 //!   `server.game.telemetry.enabled`.
 //!
-//! Les anciennes versions de l'app posaient aussi des variables d'environnement
-//! utilisateur : elles ne sont plus posées, mais celles déjà enregistrées sont
-//! rétablies à la désactivation.
+//! Older app versions also set user environment variables: they are no
+//! longer set, but those already recorded are restored
+//! on disable.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -26,8 +26,8 @@ const KEY_PORT: &str = "grpc.client.server.port";
 const KEY_GAME_TELEMETRY: &str = "server.game.telemetry.enabled";
 const DEFAULT_PORT: u16 = 50051;
 
-/// Clés gérées, dans l'ordre d'ajout. `forced` : la valeur est imposée ; sinon
-/// une valeur déjà présente (adresse, port choisis par le joueur) est gardée.
+/// Managed keys, in the order they are added. `forced`: the value is imposed; otherwise
+/// a value already present (address, port chosen by the player) is kept.
 struct Managed {
     key: &'static str,
     forced: bool,
@@ -54,21 +54,21 @@ const MANAGED: &[Managed] = &[
 
 fn default_value(key: &str) -> String {
     match key {
-        // Boucle locale seulement : jamais exposé au réseau.
+        // Loopback only: never exposed to the network.
         KEY_ADDRESS => format!("127.0.0.1:{DEFAULT_PORT}"),
         KEY_PORT => DEFAULT_PORT.to_string(),
         _ => "1".to_string(),
     }
 }
 
-/// Accès aux variables d'environnement utilisateur.
+/// Access to user environment variables.
 pub trait EnvStore {
     fn get(&self, k: &str) -> Option<String>;
     fn set(&mut self, k: &str, v: &str) -> io::Result<()>;
     fn remove(&mut self, k: &str) -> io::Result<()>;
 }
 
-/// Implémentation en mémoire (tests, hors Windows).
+/// In-memory implementation (tests, non-Windows).
 #[derive(Debug, Default, Clone)]
 pub struct MemEnv(pub HashMap<String, String>);
 
@@ -86,7 +86,7 @@ impl EnvStore for MemEnv {
     }
 }
 
-/// `HKCU\Environment` + diffusion de `WM_SETTINGCHANGE`.
+/// `HKCU\Environment` + `WM_SETTINGCHANGE` broadcast.
 #[cfg(windows)]
 pub struct WindowsUserEnv;
 
@@ -104,7 +104,7 @@ impl WindowsUserEnv {
         };
         let param: Vec<u16> = "Environment\0".encode_utf16().collect();
         let mut result = 0usize;
-        // SAFETY: `param` est une chaîne UTF-16 terminée par NUL qui vit pendant l'appel.
+        // SAFETY: `param` is a NUL-terminated UTF-16 string that lives during the call.
         unsafe {
             SendMessageTimeoutW(
                 HWND_BROADCAST,
@@ -142,16 +142,16 @@ impl EnvStore for WindowsUserEnv {
     }
 }
 
-/// Ce que l'app a changé dans un `user.cfg` donné (une installation / un canal).
+/// What the app changed in a given `user.cfg` (one install / one channel).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CfgRecord {
-    /// `user.cfg` n'existait pas : l'app l'a créé.
+    /// `user.cfg` did not exist: the app created it.
     #[serde(default)]
     pub created: bool,
-    /// Lignes des clés gérées présentes avant l'activation (vide : l'app les a ajoutées).
+    /// Managed key lines present before activation (empty: the app added them).
     #[serde(default)]
     pub previous_lines: Vec<String>,
-    /// Le fichier commençait par un BOM UTF-8 (retiré par l'activation).
+    /// The file started with a UTF-8 BOM (removed by activation).
     #[serde(default)]
     pub had_bom: bool,
 }
@@ -177,20 +177,20 @@ impl CfgRecord {
     }
 }
 
-/// Ce que l'app a changé, pour pouvoir tout défaire.
+/// What the app changed, so that all of it can be undone.
 ///
-/// Un enregistrement par `user.cfg`. Les variables d'environnement (anciennes
-/// versions) sont communes et ne sont rétablies que lorsqu'aucune installation
-/// ne reste activée.
+/// One record per `user.cfg`. Environment variables (older
+/// versions) are shared and only restored once no install
+/// is still enabled.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetupRecord {
-    /// Clé : chemin de `user.cfg`.
+    /// Key: path of `user.cfg`.
     #[serde(default)]
     pub cfgs: BTreeMap<String, CfgRecord>,
-    /// Valeur de chaque variable avant sa première modification (`None` : absente).
+    /// Value of each variable before its first change (`None`: absent).
     #[serde(default)]
     pub env_previous: BTreeMap<String, Option<String>>,
-    /// Ancien format (un seul enregistrement global) : lu, jamais réécrit.
+    /// Old format (a single global record): read, never written back.
     #[serde(default, skip_serializing)]
     created_env: Vec<String>,
     /// Ancien format.
@@ -199,8 +199,8 @@ pub struct SetupRecord {
 }
 
 impl SetupRecord {
-    /// Rattache un enregistrement de l'ancien format au `user.cfg` en cours de traitement,
-    /// et garantit qu'une entrée existe pour lui si une sauvegarde `.bak` le prouve.
+    /// Attaches an old-format record to the `user.cfg` being processed,
+    /// and makes sure an entry exists for it if a `.bak` backup proves it.
     fn migrate_legacy(&mut self, paths: &GamePaths) -> io::Result<()> {
         for k in std::mem::take(&mut self.created_env) {
             self.env_previous.entry(k).or_insert(None);
@@ -226,15 +226,15 @@ fn cfg_key(paths: &GamePaths) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetupReport {
     pub changed_files: Vec<PathBuf>,
-    /// `user.cfg` a changé : le jeu ne le relit qu'au démarrage.
+    /// `user.cfg` changed: the game only reads it again at startup.
     pub needs_game_restart: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetupStatus {
-    /// Serveur activé avec une adresse ou un port : la télémétrie démarrera.
+    /// Server enabled with an address or a port: telemetry will start.
     pub cfg_enabled: bool,
-    /// Une partie seulement des clés (ancienne version de l'app, édition à la main).
+    /// Only some of the keys (older app version, hand edit).
     pub cfg_partial: bool,
     pub port: Option<u16>,
 }
@@ -243,7 +243,7 @@ fn backup_path(paths: &GamePaths) -> PathBuf {
     paths.user_cfg.with_file_name("user.cfg.scrpc.bak")
 }
 
-/// `Ok(None)` seulement si le fichier n'existe pas ; toute autre erreur est remontée.
+/// `Ok(None)` only if the file does not exist; any other error is returned.
 fn load_record(path: &Path) -> io::Result<Option<SetupRecord>> {
     let Some(bytes) = read_opt(path)? else {
         return Ok(None);
@@ -261,7 +261,7 @@ fn save_record(path: &Path, rec: &SetupRecord) -> io::Result<()> {
     fs::write(path, json)
 }
 
-/// Si `line` est une ligne non commentée d'une clé gérée : la clé et sa valeur.
+/// If `line` is an uncommented managed key line: the key and its value.
 fn managed_line(line: &str) -> Option<(&'static str, &str)> {
     let t = line.trim();
     if t.starts_with(';') || t.starts_with('#') || t.starts_with("--") {
@@ -296,9 +296,9 @@ fn remove_opt(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Défait uniquement les clés gérées : à la place de la première ligne gérée
-/// actuelle, les lignes d'avant l'activation (rien si l'app les avait ajoutées) ;
-/// les autres lignes gérées sont retirées, tout le reste est conservé.
+/// Undoes only the managed keys: in place of the first current managed
+/// line, the lines from before activation (nothing if the app added them);
+/// the other managed lines are removed, everything else is kept.
 fn revert_cfg_text(bytes: &[u8], rec: &CfgRecord) -> String {
     let text = String::from_utf8_lossy(strip_bom(bytes));
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -327,8 +327,8 @@ fn revert_cfg_text(bytes: &[u8], rec: &CfgRecord) -> String {
     out
 }
 
-/// Rétablit `user.cfg` d'une installation. Restauration exacte depuis la sauvegarde si le
-/// fichier n'a pas bougé depuis l'activation, sinon retour arrière ligne à ligne.
+/// Restores one install's `user.cfg`. Exact restore from the backup if the
+/// file has not changed since activation, otherwise line-by-line rollback.
 fn revert_cfg(paths: &GamePaths, rec: &CfgRecord) -> io::Result<()> {
     let cfg = &paths.user_cfg;
     let bak = backup_path(paths);
@@ -348,8 +348,8 @@ fn revert_cfg(paths: &GamePaths, rec: &CfgRecord) -> io::Result<()> {
     remove_opt(&bak)
 }
 
-/// Applique les clés gérées au contenu de `user.cfg` : chaque clé une seule fois,
-/// à sa place si elle existait (doublons retirés), sinon ajoutée à la fin.
+/// Applies the managed keys to the `user.cfg` content: each key once,
+/// in its place if it existed (duplicates removed), otherwise appended.
 fn edit_cfg(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(strip_bom(bytes)).into_owned();
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -396,7 +396,7 @@ pub fn enable(paths: &GamePaths, record_path: &Path) -> io::Result<SetupReport> 
         }
         slot.insert(CfgRecord::capture(original.as_deref()));
     }
-    // Enregistré avant toute écriture de user.cfg : un échec ultérieur reste réversible.
+    // Saved before any user.cfg write: a later failure stays reversible.
     save_record(record_path, &rec)?;
     if let Some(parent) = cfg.parent() {
         fs::create_dir_all(parent)?;
@@ -422,7 +422,7 @@ pub fn disable(paths: &GamePaths, env: &mut impl EnvStore, record_path: &Path) -
         rec.cfgs.remove(&cfg_key(paths));
     }
     if !rec.cfgs.is_empty() {
-        // Une autre installation reste activée : les variables d'environnement restent.
+        // Another install is still enabled: the environment variables stay.
         return save_record(record_path, &rec);
     }
     for (k, previous) in &rec.env_previous {
@@ -467,7 +467,7 @@ pub fn status(paths: &GamePaths) -> SetupStatus {
 mod tests {
     use super::*;
 
-    /// Bloc écrit dans un `user.cfg` vide.
+    /// Block written into an empty `user.cfg`.
     const BLOCK: &str = "grpc.client.server.enabled = 1\ngrpc.client.server.address = 127.0.0.1:50051\ngrpc.client.server.port = 50051\nserver.game.telemetry.enabled = 1\n";
 
     fn tempdir() -> tempfile::TempDir {
@@ -504,7 +504,7 @@ mod tests {
         enable(&p, &d.path().join("rec.json")).unwrap();
         assert_eq!(fs::read_to_string(&p.user_cfg).unwrap(), BLOCK);
 
-        // BOM + CRLF, sans clé
+        // BOM + CRLF, no key
         let d = tempdir();
         let p = paths_in(d.path());
         fs::write(&p.user_cfg, b"\xEF\xBB\xBFr_DisplayInfo = 0\r\n").unwrap();
@@ -514,7 +514,7 @@ mod tests {
             format!("r_DisplayInfo = 0\r\n{}", BLOCK.replace('\n', "\r\n"))
         );
 
-        // dernière ligne sans retour à la ligne
+        // last line without a newline
         let d = tempdir();
         let p = paths_in(d.path());
         fs::write(&p.user_cfg, "a = 1").unwrap();
@@ -527,8 +527,8 @@ mod tests {
 
     #[test]
     fn existing_keys_are_fixed_in_place_and_custom_endpoint_kept() {
-        // Clés existantes : casse différente, doublon, commentaire ; adresse
-        // personnalisée gardée, drapeaux forcés à 1.
+        // Existing keys: different case, duplicate, comment; custom
+        // address kept, flags forced to 1.
         let d = tempdir();
         let p = paths_in(d.path());
         fs::write(
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn hand_written_live_cfg_is_left_as_is() {
-        // user.cfg tel que relevé sur le LIVE 4.10, déjà complet pour lui.
+        // user.cfg as captured on LIVE 4.10, already complete for it.
         let d = tempdir();
         let p = paths_in(d.path());
         fs::write(
@@ -617,7 +617,7 @@ mod tests {
         let p = paths_in(d.path());
         let blocker = d.path().join("blocker");
         fs::write(&blocker, "x").unwrap();
-        // le parent du record est un fichier : la sauvegarde échoue
+        // the record's parent is a file: saving fails
         assert!(enable(&p, &blocker.join("setup.json")).is_err());
         assert!(!p.user_cfg.exists());
     }
@@ -682,7 +682,7 @@ mod tests {
         fs::write(&ptu.user_cfg, ptu_original).unwrap();
         let mut env = MemEnv::default();
 
-        enable(&live, &rec).unwrap(); // LIVE : pas de user.cfg
+        enable(&live, &rec).unwrap(); // LIVE: no user.cfg
         enable(&ptu, &rec).unwrap(); // PTU : user.cfg existant
         let mut edited = fs::read_to_string(&ptu.user_cfg).unwrap();
         edited.push_str("g_language = english\n");
@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn variables_from_older_versions_are_restored_on_disable() {
-        // Enregistrement d'une ancienne version : elle avait posé les deux variables.
+        // Record from an older version: it had set both variables.
         let d = tempdir();
         let p = paths_in(d.path());
         let rec = d.path().join("setup.json");
@@ -790,7 +790,7 @@ mod tests {
         env.0
             .insert("GRPC_CLIENT_SERVER_PORT".into(), "50051".into());
 
-        // Ré-activer avec la nouvelle version garde l'historique des variables.
+        // Enabling again with the new version keeps the variables' history.
         enable(&p, &rec).unwrap();
         disable(&p, &mut env, &rec).unwrap();
         assert_eq!(env.get("GRPC_CLIENT_SERVER_ENABLED").as_deref(), Some("1"));
@@ -800,7 +800,7 @@ mod tests {
 
     #[test]
     fn legacy_single_record_is_still_revertible() {
-        // Ancien format : un seul enregistrement global, sauvegarde `.bak` à côté de user.cfg.
+        // Old format: a single global record, `.bak` backup next to user.cfg.
         let d = tempdir();
         let p = paths_in(d.path());
         let rec = d.path().join("setup.json");
@@ -824,7 +824,7 @@ mod tests {
         assert!(env.0.is_empty());
         assert!(!rec.exists());
 
-        // Ancien format, user.cfg créé par l'app.
+        // Old format, user.cfg created by the app.
         let d = tempdir();
         let p = paths_in(d.path());
         let rec = d.path().join("setup.json");
@@ -850,10 +850,10 @@ mod tests {
                 port: None
             }
         );
-        // Ancienne version de l'app : seule cette clé, sans effet sur le LIVE.
+        // Older app version: only this key, no effect on LIVE.
         let old = st("server.game.telemetry.enabled = 1\n");
         assert!(!old.cfg_enabled && old.cfg_partial);
-        // Adresse entre apostrophes, comme le jeu l'affiche dans son log.
+        // Address in single quotes, as the game prints it in its log.
         let quoted =
             st("grpc.client.server.enabled=true\ngrpc.client.server.address='127.0.0.1:2942'\n");
         assert!(quoted.cfg_enabled);

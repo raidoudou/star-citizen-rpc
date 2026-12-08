@@ -1,7 +1,7 @@
-//! Client gRPC du flux de télémétrie du jeu (loopback uniquement).
+//! gRPC client for the game telemetry stream (loopback only).
 //!
-//! Les trames sont lues en octets bruts (codec maison) puis décodées en
-//! `DynamicMessage` avec le schéma extrait de l'exécutable.
+//! Frames are read as raw bytes (custom codec), then decoded into
+//! `DynamicMessage` with the schema extracted from the executable.
 
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use crate::data::TelemetryPaths;
 use crate::telemetry::schema::STREAM_RESPONSE;
 use crate::telemetry::snapshot::{snapshot, TelemetrySnapshot};
 
-/// Méthode gRPC appelée (seule méthode utilisée: aucune action n'est déclenchée).
+/// gRPC method called (the only one used: no action is ever triggered).
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +28,7 @@ pub enum TelemetryEvent {
     Disconnected(String),
 }
 
-/// Délai avant la prochaine tentative: 1, 2, 4, 8, 16 puis 30 s (plafond).
+/// Delay before the next attempt: 1, 2, 4, 8, 16 then 30 s (cap).
 pub fn backoff(attempt: u32) -> Duration {
     Duration::from_secs(match attempt {
         0 => 1,
@@ -40,7 +40,7 @@ pub fn backoff(attempt: u32) -> Duration {
     })
 }
 
-/// Codec qui transporte les messages sans les interpréter.
+/// Codec that carries messages without interpreting them.
 #[derive(Debug, Default, Clone, Copy)]
 struct RawCodec;
 struct RawEncoder;
@@ -76,10 +76,10 @@ impl Codec for RawCodec {
     }
 }
 
-/// Démarre la tâche de télémétrie.
+/// Starts the telemetry task.
 ///
-/// Elle se (re)connecte à `127.0.0.1:{port}` tant qu'un port est connu, et se
-/// termine quand `tx` est fermé ou que l'émetteur du port est abandonné.
+/// It (re)connects to `127.0.0.1:{port}` while a port is known, and
+/// ends when `tx` is closed or the port sender is dropped.
 pub fn spawn_telemetry(
     port_rx: watch::Receiver<Option<u16>>,
     pool: DescriptorPool,
@@ -116,7 +116,7 @@ struct Ctx {
     backoff_fn: fn(u32) -> Duration,
 }
 
-/// Boucle principale: suit le port et lance/abandonne les connexions.
+/// Main loop: follows the port and starts/drops connections.
 async fn run(mut port_rx: watch::Receiver<Option<u16>>, ctx: Ctx) {
     loop {
         let port = *port_rx.borrow_and_update();
@@ -145,7 +145,7 @@ async fn run(mut port_rx: watch::Receiver<Option<u16>>, ctx: Ctx) {
         if tx_closed {
             return;
         }
-        // Changement de port pendant une connexion établie.
+        // Port change during an established connection.
         if connected
             && ctx
                 .tx
@@ -160,7 +160,7 @@ async fn run(mut port_rx: watch::Receiver<Option<u16>>, ctx: Ctx) {
     }
 }
 
-/// Se connecte, lit le flux, réessaie avec backoff. Ne retourne que si `tx` est fermé.
+/// Connects, reads the stream, retries with backoff. Only returns once `tx` is closed.
 async fn connect_forever(port: u16, ctx: &Ctx, connected: &mut bool) {
     let mut attempt = 0u32;
     loop {
@@ -184,17 +184,17 @@ async fn connect_forever(port: u16, ctx: &Ctx, connected: &mut bool) {
     }
 }
 
-/// `tx` est fermé: la tâche doit se terminer.
+/// `tx` is closed: the task must end.
 struct Closed;
 
-/// Une tentative de connexion complète; renvoie la raison de fin du flux.
+/// One full connection attempt; returns why the stream ended.
 async fn stream_once(
     port: u16,
     ctx: &Ctx,
     connected: &mut bool,
     attempt: &mut u32,
 ) -> Result<String, Closed> {
-    // Loopback uniquement: l'adresse n'est jamais configurable.
+    // Loopback only: the address is never configurable.
     let endpoint = match Endpoint::from_shared(format!("http://127.0.0.1:{port}")) {
         Ok(e) => e.connect_timeout(Duration::from_secs(3)),
         Err(e) => return Ok(e.to_string()),
@@ -233,7 +233,7 @@ async fn stream_once(
             Ok(None) => return Ok("stream ended".into()),
             Err(status) => return Ok(status.to_string()),
         };
-        // Une trame illisible est ignorée, ce n'est pas une déconnexion.
+        // An unreadable frame is skipped; it is not a disconnect.
         let Some(desc) = ctx.desc.clone() else {
             continue;
         };
@@ -269,7 +269,7 @@ mod tests {
     use crate::state::Activity;
     use crate::telemetry::schema::STREAM_RESPONSE;
 
-    // --- Serveur de test ---
+    // --- Test server ---
 
     #[derive(Clone)]
     struct TestSvc {
@@ -292,7 +292,7 @@ mod tests {
             if !request.get_ref().is_empty() {
                 return std::future::ready(Err(Status::invalid_argument("request must be empty")));
             }
-            // Les trames, puis le flux reste ouvert.
+            // The frames, then the stream stays open.
             let stream = tokio_stream::iter(self.0.clone().into_iter().map(Ok))
                 .chain(tokio_stream::pending());
             std::future::ready(Ok(Response::new(Box::pin(stream) as Self::ResponseStream)))
@@ -319,7 +319,7 @@ mod tests {
         }
     }
 
-    /// Serveur sur son propre runtime: le détruire coupe tout (sockets compris).
+    /// Server on its own runtime: dropping it cuts everything (sockets included).
     struct TestServer(tokio::runtime::Runtime);
 
     impl TestServer {
@@ -357,7 +357,7 @@ mod tests {
         }
     }
 
-    // --- Données ---
+    // --- Data ---
 
     fn pool() -> DescriptorPool {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/proto");
@@ -373,7 +373,7 @@ mod tests {
         }
     }
 
-    /// Trame de la fixture avec la locomotion donnée (1 = à pied, 2 = EVA).
+    /// Fixture frame with the given locomotion (1 = on foot, 2 = EVA).
     fn frame(locomotion: i32) -> Bytes {
         let pool = pool();
         let get = |n: &str| pool.get_message_by_name(n).unwrap();
@@ -470,7 +470,7 @@ mod tests {
         let (server, same) = TestServer::start(port, vec![frame(2)]);
         assert_eq!(same, port);
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
-        // Nouvelle connexion: le dédoublonnage repart de zéro.
+        // New connection: deduplication starts over.
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(eva()));
         server.stop();
     }
@@ -491,7 +491,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn exits_when_receiver_dropped_and_server_absent() {
-        // Port libre puis fermé: les connexions échouent et le backoff tourne.
+        // Port free then closed: connections fail and the backoff runs.
         let (server, port) = TestServer::start(0, vec![]);
         server.stop();
         let h = harness(Some(port));
@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port_b));
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(eva()));
 
-        // Fermer l'émetteur de port termine la tâche.
+        // Closing the port sender ends the task.
         let Harness {
             port_tx, handle, ..
         } = h;

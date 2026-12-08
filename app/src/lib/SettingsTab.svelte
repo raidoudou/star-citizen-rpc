@@ -8,7 +8,7 @@
     [K in keyof Settings]: Settings[K] extends boolean ? K : never;
   }[keyof Settings];
 
-  // Ordre de la spec §6.
+  // Order from spec §6.
   const toggles: BoolKey[] = [
     "show_activity",
     "show_ship",
@@ -28,7 +28,7 @@
     "show_uec",
   ];
 
-  // Infos que seule la télémétrie du jeu fournit (Game.log ne les contient pas).
+  // Info that only the game telemetry provides (Game.log does not have it).
   const needsTelemetry = new Set<BoolKey>([
     "show_ship",
     "show_role",

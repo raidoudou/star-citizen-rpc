@@ -20,7 +20,7 @@ export interface Settings {
   show_contract: boolean;
   show_prison: boolean;
   show_kills: boolean;
-  /** Canaux dont le nom est affiché (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
+  /** Channels whose name is shown (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
   show_channel: string[];
   org_url: string | null;
   autostart: boolean;
@@ -47,7 +47,7 @@ export interface Presence {
 }
 
 export interface EngineStatus {
-  /** Canal (`LIVE`...), `UNKNOWN` si le dossier n'est pas résolu, `null` si le jeu est fermé. */
+  /** Channel (`LIVE`...), `UNKNOWN` if the folder is not resolved, `null` if the game is closed. */
   game: string | null;
   log: Health;
   telemetry: Health;
@@ -59,13 +59,13 @@ export interface EngineStatus {
 export interface TelemetryStatus {
   channel: string;
   cfg_enabled: boolean;
-  /** Quelques clés seulement (ancienne version de l'app, édition à la main). */
+  /** Only some of the keys (older app version, hand edit). */
   cfg_partial: boolean;
   port: number | null;
 }
 
 export interface TelemetryOverview {
-  /** Dossier racine Star Citizen ; `null` si introuvable. */
+  /** Star Citizen root folder; `null` if not found. */
   root: string | null;
   channels: TelemetryStatus[];
 }
@@ -80,7 +80,7 @@ export interface PlatformInfo {
   version: string;
 }
 
-/** Erreur renvoyée par les commandes : une clé i18n et un détail technique optionnel. */
+/** Error returned by commands: an i18n key and optional technical details. */
 export interface CmdError {
   key: string;
   details: string | null;
