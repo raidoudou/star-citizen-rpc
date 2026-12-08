@@ -8,14 +8,9 @@
   let error = $state<CmdError | null>(null);
   let message = $state<string | null>(null);
 
-  const isWindows = $derived(app.info?.os === "windows");
-
-  // Hors Windows, seules les variables du script de lancement comptent : on ignore `env_enabled`.
   function level(tele: TelemetryStatus): "on" | "partial" | "off" {
-    const env = isWindows ? tele.env_enabled : true;
-    if (tele.cfg_enabled && env) return "on";
-    if (tele.cfg_enabled || (isWindows && tele.env_enabled)) return "partial";
-    return "off";
+    if (tele.cfg_enabled) return "on";
+    return tele.cfg_partial ? "partial" : "off";
   }
 
   const label = (channel: string) => (channel === "TECH-PREVIEW" ? "Tech Preview" : channel);
@@ -52,8 +47,8 @@
 
   const enable = (channel: string) =>
     run(channel, async () => {
-      const report = await api.enableTelemetry(channel);
-      message = report.needs_launcher_restart ? t("tele.restart") : t("tele.enabled_done");
+      await api.enableTelemetry(channel);
+      message = t("tele.enabled_done");
     });
 
   const disable = (channel: string) =>
@@ -78,7 +73,6 @@
   <p>{t("tele.explain")}</p>
   <ul class="bullets">
     <li>{t("tele.change_cfg")}</li>
-    <li>{t("tele.change_env")}</li>
   </ul>
   <p class="muted">{t("tele.reversible")}</p>
   <p class="notice">{t("app.unofficial")}</p>
@@ -126,12 +120,3 @@
 
 {#if message}<p class="ok-msg" role="status">{message}</p>{/if}
 {#if error}<ErrorBox {error} />{/if}
-
-{#if !isWindows && app.info}
-  <section>
-    <h2>{t("tele.linux_title")}</h2>
-    <p>{t("tele.linux_hint")}</p>
-    <pre class="code">export GRPC_CLIENT_SERVER_ENABLED=true
-export GRPC_CLIENT_SERVER_PORT=50051</pre>
-  </section>
-{/if}

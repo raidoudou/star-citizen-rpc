@@ -59,7 +59,8 @@ export interface EngineStatus {
 export interface TelemetryStatus {
   channel: string;
   cfg_enabled: boolean;
-  env_enabled: boolean;
+  /** Quelques clés seulement (ancienne version de l'app, édition à la main). */
+  cfg_partial: boolean;
   port: number | null;
 }
 
@@ -70,7 +71,7 @@ export interface TelemetryOverview {
 }
 
 export interface TelemetryReport {
-  needs_launcher_restart: boolean;
+  needs_game_restart: boolean;
 }
 
 export interface PlatformInfo {

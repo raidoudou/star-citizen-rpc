@@ -43,7 +43,8 @@ pub struct TelemetryStatus {
     /// Canal (`LIVE`, `PTU`, ...), tel que le dossier est nommé.
     pub channel: String,
     pub cfg_enabled: bool,
-    pub env_enabled: bool,
+    /// Quelques clés seulement (ancienne version de l'app, édition à la main).
+    pub cfg_partial: bool,
     pub port: Option<u16>,
 }
 
@@ -52,7 +53,7 @@ impl TelemetryStatus {
         TelemetryStatus {
             channel,
             cfg_enabled: s.cfg_enabled,
-            env_enabled: s.env_enabled,
+            cfg_partial: s.cfg_partial,
             port: s.port,
         }
     }
@@ -67,13 +68,13 @@ pub struct TelemetryOverview {
 
 #[derive(Debug, Serialize)]
 pub struct TelemetryReport {
-    pub needs_launcher_restart: bool,
+    pub needs_game_restart: bool,
 }
 
 impl From<SetupReport> for TelemetryReport {
     fn from(r: SetupReport) -> Self {
         TelemetryReport {
-            needs_launcher_restart: r.needs_launcher_restart,
+            needs_game_restart: r.needs_game_restart,
         }
     }
 }
@@ -91,7 +92,7 @@ fn user_env() -> sc_rpc_core::setup::WindowsUserEnv {
     sc_rpc_core::setup::WindowsUserEnv
 }
 
-/// Hors Windows, seul `user.cfg` est modifié ; l'UI affiche les variables à exporter.
+/// Variables d'environnement posées par les anciennes versions : rétablies à la désactivation.
 #[cfg(not(windows))]
 fn user_env() -> sc_rpc_core::setup::MemEnv {
     sc_rpc_core::setup::MemEnv::default()
@@ -156,13 +157,12 @@ pub fn platform_info(state: State<'_, AppState>) -> PlatformInfo {
 #[tauri::command(async)]
 pub fn telemetry_overview(state: State<'_, AppState>) -> TelemetryOverview {
     let (root, channels) = game_paths::resolve(&state.settings());
-    let env = user_env();
     TelemetryOverview {
         root: root.map(|r| r.to_string_lossy().into_owned()),
         channels: channels
             .into_iter()
             .map(|p| {
-                let status = setup::status(&p, &env);
+                let status = setup::status(&p);
                 TelemetryStatus::new(p.channel, status)
             })
             .collect(),
@@ -176,7 +176,7 @@ pub fn enable_telemetry(
 ) -> Result<TelemetryReport, CmdError> {
     let paths = game_paths::find_channel(&state.settings(), &channel)
         .ok_or(CmdError::key("setup.game_not_found"))?;
-    setup::enable(&paths, &mut user_env(), &state.record_path())
+    setup::enable(&paths, &state.record_path())
         .map(Into::into)
         .map_err(|e| CmdError::with("setup.failed", e))
 }
