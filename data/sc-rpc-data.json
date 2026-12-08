@@ -37,7 +37,9 @@
     "events": "events.events",
     "uec_balance": "actor.state.uec_balance"
   },
-  "game_modes": {},
+  "game_modes": {
+    "EA_FreeFlight": "Arena Commander · Free Flight"
+  },
   "prison_locations": ["Klescher"],
   "ships": {
     "RSI_Perseus": { "name": "Perseus", "manufacturer": "Roberts Space Industries", "mfr_code": "rsi" },

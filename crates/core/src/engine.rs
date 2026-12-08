@@ -191,6 +191,32 @@ struct Core {
     status_tx: watch::Sender<EngineStatus>,
 }
 
+/// Nom lisible d'un mode absent des données : `EA_PirateSwarm` → `Pirate Swarm`.
+fn mode_label(rules: &str) -> String {
+    let code = rules.strip_prefix("EA_").unwrap_or(rules);
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in code.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else {
+            let boundary = c.is_ascii_uppercase()
+                && prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit());
+            if boundary {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.is_empty() {
+        "Electronic Access".to_string()
+    } else {
+        out
+    }
+}
+
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
 }
@@ -465,7 +491,7 @@ impl Core {
                             .game_modes
                             .get(&rules)
                             .cloned()
-                            .unwrap_or_else(|| "Electronic Access".to_string()),
+                            .unwrap_or_else(|| mode_label(&rules)),
                     )
                 };
             }
@@ -839,6 +865,23 @@ mod tests {
         f.handle.take().unwrap().shutdown();
     }
 
+    #[test]
+    fn unknown_modes_get_a_readable_name() {
+        assert_eq!(mode_label("EA_PirateSwarm"), "Pirate Swarm");
+        assert_eq!(mode_label("EA_FreeFlight"), "Free Flight");
+        assert_eq!(mode_label("EA_Race_Classic"), "Race Classic");
+        assert_eq!(mode_label("EA_Duel2v2"), "Duel2v2");
+        assert_eq!(mode_label("EA_"), "Electronic Access");
+        // Le mode relevé en jeu est nommé par les données.
+        assert_eq!(
+            DataBundle::embedded()
+                .game_modes
+                .get("EA_FreeFlight")
+                .map(String::as_str),
+            Some("Arena Commander · Free Flight")
+        );
+    }
+
     #[tokio::test]
     async fn kills_contract_prison_and_simulation_from_the_log() {
         const KILL: &str = "<2026-12-01T20:02:00.000Z> [Notice] <Actor Death> CActor::Kill: 'Outlaw' [201] in zone 'OOC_Stanton' killed by 'TestPilot' [111] using 'Rifle' [Class Rifle] with damage type 'Bullet'\n";
@@ -866,7 +909,7 @@ mod tests {
         std::io::Write::write_all(&mut log, ARENA.as_bytes()).unwrap();
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
-                p.details.as_deref() == Some("Electronic Access")
+                p.details.as_deref() == Some("Arena Commander · Free Flight")
                     && p.state.as_deref() == Some("K/D 1/1")
             })
         })
