@@ -8,6 +8,10 @@ use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 use crate::data::{PathCondition, TelemetryPaths};
 use crate::state::{Activity, CrewRole, FlightPhase, Quantum, VehicleKind};
 
+/// Densité au-dessus de laquelle on est dans une atmosphère. Relevé en jeu :
+/// ~2e-10 dans l'espace (pas 0), 0.028 en entrant dans celle de microTech.
+const ATMOSPHERE_MIN_DENSITY: f64 = 0.001;
+
 /// Événement ponctuel du joueur, porté par une seule trame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameSignal {
@@ -242,7 +246,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
             Some(FlightPhase::Landing)
         } else {
             number_or_default(msg, &paths.atmospheric_density).map(|d| {
-                if d > 0.0 {
+                if d > ATMOSPHERE_MIN_DENSITY {
                     FlightPhase::Atmosphere
                 } else {
                     FlightPhase::Space
@@ -382,6 +386,14 @@ mod tests {
         set_path(&mut space, DENSITY, Value::F32(0.0));
         assert_eq!(
             snapshot(&space, &paths(), false).flight,
+            Some(FlightPhase::Space)
+        );
+
+        // Densité résiduelle relevée en jeu dans l'espace (pas exactement 0).
+        let mut residual = flying();
+        set_path(&mut residual, DENSITY, Value::F32(2.36e-10));
+        assert_eq!(
+            snapshot(&residual, &paths(), false).flight,
             Some(FlightPhase::Space)
         );
 

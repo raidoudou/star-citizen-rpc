@@ -58,7 +58,10 @@ impl Codec for RawCodec {
 fn scalar(v: &Value) -> String {
     match v {
         // Arrondi: évite d'afficher chaque micro-variation d'une jauge.
-        // Les jauges (carburant...) vont de 0 à 1: on garde des décimales.
+        // Les jauges (carburant...) vont de 0 à 1: on garde des décimales,
+        // et les valeurs minuscules (densité résiduelle) en notation scientifique.
+        Value::F32(f) if *f != 0.0 && f.abs() < 0.001 => format!("{f:.2e}"),
+        Value::F64(f) if *f != 0.0 && f.abs() < 0.001 => format!("{f:.2e}"),
         Value::F32(f) if f.abs() < 100.0 => format!("{f:.3}"),
         Value::F64(f) if f.abs() < 100.0 => format!("{f:.3}"),
         Value::F32(f) => format!("{f:.0}"),
