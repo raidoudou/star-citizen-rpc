@@ -9,7 +9,14 @@
     { "id": "quantum_arrived", "event": "quantum_arrived", "pattern": "<Quantum Drive Arrived" },
     { "id": "telemetry_port", "event": "telemetry_port", "pattern": "GameTelemetryService\\]: 127\\.0\\.0\\.1:(?P<port>\\d+)" },
     { "id": "handle", "event": "handle", "pattern": "<Expect Incoming Connection> .*nickname=\"(?P<handle>[^\"]+)\"" },
-    { "id": "vehicle_control_released", "event": "vehicle_control_released", "pattern": "releasing control token for '(?P<class>[A-Za-z0-9_]+)'" }
+    { "id": "vehicle_control_released", "event": "vehicle_control_released", "pattern": "releasing control token for '(?P<class>[A-Za-z0-9_]+)'" },
+    { "id": "actor_death", "event": "actor_death", "pattern": "<Actor Death> CActor::Kill: '(?P<victim>[^']+)' \\[\\d+\\] in zone '[^']*' killed by '(?P<killer>[^']+)'" },
+    { "id": "local_death", "event": "local_death", "pattern": "Player '[^']+' <local client>: Entering control state dead" },
+    { "id": "contract_accepted", "event": "contract_accepted", "pattern": "Added notification \"Contract Accepted: .*MissionId: \\[(?P<mission>[0-9a-f-]{36})\\]" },
+    { "id": "contract_notified_end", "event": "contract_ended", "pattern": "Added notification \"Contract (?:Complete|Completed|Failed|Abandoned|Withdrawn|Expired)\\b.*MissionId: \\[(?P<mission>[0-9a-f-]{36})\\]" },
+    { "id": "end_mission", "event": "contract_ended", "pattern": "<EndMission> .*MissionId\\[(?P<mission>[0-9a-f-]{36})\\]" },
+    { "id": "game_rules", "event": "game_rules", "pattern": "<Context Establisher Done> .*gamerules=\"(?P<rules>[^\"]+)\"" },
+    { "id": "inventory_location", "event": "inventory_location", "pattern": "<RequestLocationInventory> .*requested inventory for Location\\[(?P<location>[^\\]]+)\\]" }
   ],
   "telemetry_paths": {
     "locomotion": "actor.state.locomotion",
@@ -24,8 +31,14 @@
       { "path": "vehicle.state.flight.settings.ifcs_esp.active", "is": "false" },
       { "path": "vehicle.state.flight.settings.ifcs_g_safe.active", "is": "false" }
     ],
+    "seat_name": "actor.state.seat_name",
+    "atmospheric_density": "vehicle.state.flight.instruments.atmospheric_density",
+    "landing_gear": "vehicle.state.flight.state.gear",
+    "events": "events.events",
     "uec_balance": "actor.state.uec_balance"
   },
+  "game_modes": {},
+  "prison_locations": ["Klescher"],
   "ships": {
     "RSI_Perseus": { "name": "Perseus", "manufacturer": "Roberts Space Industries", "mfr_code": "rsi" },
     "AEGS_Gladius": { "name": "Gladius", "manufacturer": "Aegis Dynamics", "mfr_code": "aegs" },

@@ -36,6 +36,17 @@ pub enum LogEventKind {
     TelemetryPort,
     Handle,
     VehicleControlReleased,
+    /// Mort d'un personnage : la victime et le tueur (comparés au pseudo).
+    ActorDeath,
+    /// Le personnage du joueur local meurt.
+    LocalDeath,
+    ContractAccepted,
+    /// Contrat terminé, échoué ou abandonné.
+    ContractEnded,
+    /// Règles de jeu du niveau chargé (`SC_Default`, `SC_Frontend`, modes EA).
+    GameRules,
+    /// Lieu dont le joueur ouvre l'inventaire local.
+    InventoryLocation,
 }
 
 /// Groupes nommés que le motif d'un événement doit contenir.
@@ -47,9 +58,14 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::TelemetryPort => &["port"],
         LogEventKind::Handle => &["handle"],
         LogEventKind::VehicleControlReleased => &["class"],
+        LogEventKind::ActorDeath => &["victim", "killer"],
+        LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
+        LogEventKind::GameRules => &["rules"],
+        LogEventKind::InventoryLocation => &["location"],
         LogEventKind::ArmisticeEnter
         | LogEventKind::ArmisticeLeave
-        | LogEventKind::QuantumArrived => &[],
+        | LogEventKind::QuantumArrived
+        | LogEventKind::LocalDeath => &[],
     }
 }
 
@@ -73,6 +89,18 @@ pub struct TelemetryPaths {
     /// tiennent (la télémétrie n'a pas de champ « en quantum »). Vide = jamais.
     #[serde(default)]
     pub quantum_when: Vec<PathCondition>,
+    /// Nom du siège occupé (repère les tourelles et le copilote).
+    #[serde(default)]
+    pub seat_name: Option<String>,
+    /// Densité de l'atmosphère autour du vaisseau : 0 dans l'espace.
+    #[serde(default)]
+    pub atmospheric_density: Option<String>,
+    /// État du train d'atterrissage.
+    #[serde(default)]
+    pub landing_gear: Option<String>,
+    /// Liste des événements de jeu de la trame (mort, à terre, réapparition).
+    #[serde(default)]
+    pub events: Option<String>,
     pub uec_balance: Option<String>,
 }
 
@@ -108,6 +136,12 @@ pub struct DataBundle {
     /// nomme pas le système (`pu`). Absent des anciens bundles.
     #[serde(default)]
     pub jurisdiction_systems: HashMap<String, String>,
+    /// Règles de jeu (`gamerules`) hors univers → nom du mode affiché.
+    #[serde(default)]
+    pub game_modes: HashMap<String, String>,
+    /// Fragments (casse ignorée) des lieux d'inventaire situés en prison.
+    #[serde(default)]
+    pub prison_locations: Vec<String>,
 }
 
 impl DataBundle {
@@ -151,6 +185,10 @@ impl DataBundle {
             ("is_landed", &p.is_landed),
             ("quantum_destination", &p.quantum_destination),
             ("quantum_eta_seconds", &p.quantum_eta_seconds),
+            ("seat_name", &p.seat_name),
+            ("atmospheric_density", &p.atmospheric_density),
+            ("landing_gear", &p.landing_gear),
+            ("events", &p.events),
         ];
         for (field, path) in others {
             if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {

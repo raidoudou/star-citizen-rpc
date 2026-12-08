@@ -15,6 +15,11 @@ export interface Settings {
   show_handle: boolean;
   show_profile_button: boolean;
   show_uec: boolean;
+  show_flight: boolean;
+  show_life: boolean;
+  show_contract: boolean;
+  show_prison: boolean;
+  show_kills: boolean;
   /** Canaux dont le nom est affiché (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
   show_channel: string[];
   org_url: string | null;

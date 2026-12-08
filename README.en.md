@@ -2,7 +2,7 @@
 
 [Version française](README.md)
 
-A community, open-source (MIT) app that shows your Star Citizen activity in your Discord status: activity (flying, on foot, EVA, main menu), ship and crew role, star system, quantum travel, session time.
+A community, open-source (MIT) app that shows your Star Citizen activity in your Discord status: activity (flying, on foot, EVA, main menu), ship and crew role, flight (in space, in atmosphere, landing, landed, quantum travel), downed or dead, active contract, prison, Arena Commander and Star Marine, star system, session time, and optionally session kills/deaths.
 
 ![Presence preview](docs/screenshot.png)
 

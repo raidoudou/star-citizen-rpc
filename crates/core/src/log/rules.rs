@@ -15,6 +15,12 @@ pub enum LogEvent {
     TelemetryPort(u16),
     Handle(String),
     VehicleControlReleased { class: String },
+    ActorDeath { victim: String, killer: String },
+    LocalDeath,
+    ContractAccepted { mission: String },
+    ContractEnded { mission: String },
+    GameRules { rules: String },
+    InventoryLocation { location: String },
 }
 
 #[derive(Debug)]
@@ -67,6 +73,23 @@ impl LogRules {
             LogEventKind::Handle => LogEvent::Handle(group("handle")?),
             LogEventKind::VehicleControlReleased => LogEvent::VehicleControlReleased {
                 class: group("class")?,
+            },
+            LogEventKind::ActorDeath => LogEvent::ActorDeath {
+                victim: group("victim")?,
+                killer: group("killer")?,
+            },
+            LogEventKind::LocalDeath => LogEvent::LocalDeath,
+            LogEventKind::ContractAccepted => LogEvent::ContractAccepted {
+                mission: group("mission")?,
+            },
+            LogEventKind::ContractEnded => LogEvent::ContractEnded {
+                mission: group("mission")?,
+            },
+            LogEventKind::GameRules => LogEvent::GameRules {
+                rules: group("rules")?,
+            },
+            LogEventKind::InventoryLocation => LogEvent::InventoryLocation {
+                location: group("location")?,
             },
         })
     }
@@ -131,6 +154,58 @@ mod tests {
                 },
             ]
         );
+    }
+
+    const MISSION: &str = "0f3c2a1b-1111-4222-8333-944445555666";
+
+    #[test]
+    fn matches_combat_contract_mode_and_location_lines() {
+        use LogEvent::*;
+        let r = rules();
+        let cases: Vec<(String, LogEvent)> = vec![
+            (
+                "<2026-12-08T03:00:00.000Z> [Notice] <Actor Death> CActor::Kill: 'Victim01' [201] in zone 'OOC_Stanton_2b' killed by 'raidstone' [205] using 'KLWE_Rifle' [Class KLWE_Rifle] with damage type 'Bullet' from direction x: 0 [Team_ActorTech][Actor]".into(),
+                ActorDeath { victim: "Victim01".into(), killer: "raidstone".into() },
+            ),
+            (
+                "<2026-12-08T03:00:00.000Z> [Notice] <[ActorState] Corpse> [ACTOR STATE][SSCActorStateCVars::LogCorpse] Player 'raidstone' <local client>: Entering control state dead. [Team_ActorTech][Actor]".into(),
+                LocalDeath,
+            ),
+            (
+                format!("<2026-12-08T03:00:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Contract Accepted: Eliminate All Hostiles: \" [9] to queue. New queue size: 1, MissionId: [{MISSION}], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]"),
+                ContractAccepted { mission: MISSION.into() },
+            ),
+            (
+                format!("<2026-12-08T03:00:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Contract Complete: Eliminate All Hostiles: \" [12] to queue. New queue size: 1, MissionId: [{MISSION}], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]"),
+                ContractEnded { mission: MISSION.into() },
+            ),
+            (
+                format!("<2026-12-08T03:00:00.000Z> [Notice] <EndMission> Ending mission for player. MissionId[{MISSION}] Player[raidstone] PlayerId[205] CompletionType[Abandon] Reason[Player abandoned] [Team_MissionFeatures][Missions]"),
+                ContractEnded { mission: MISSION.into() },
+            ),
+            (
+                "<2026-12-08T02:01:52.100Z> [Notice] <Context Establisher Done> establisher=\"Network\" runningTime=64.329926 map=\"megamap\" gamerules=\"SC_Default\" sessionId=\"0528aa68e5ca34793464765c6afcc0cf\" [Team_Network][Network][Replication][Loading][Persistence]".into(),
+                GameRules { rules: "SC_Default".into() },
+            ),
+            (
+                "<2026-12-08T02:30:00.000Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]".into(),
+                InventoryLocation { location: "Stanton4_NewBabbage".into() },
+            ),
+        ];
+        for (line, want) in cases {
+            assert_eq!(r.match_line(&line), Some(want), "{line}");
+        }
+    }
+
+    #[test]
+    fn contract_lines_without_mission_or_other_notifications_do_not_match() {
+        let r = rules();
+        // « Contract Shared » arrive sans identifiant (zéros) : pas un contrat accepté.
+        let shared = "Added notification \"Contract Shared: X: \" [3] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: []";
+        assert_eq!(r.match_line(shared), None);
+        // Les rappels d'une notification déjà ajoutée ne sont pas des événements.
+        let next = format!("<UpdateNotificationItem> Notification \"Contract Accepted: X: \" [9], Action: Next MissionId: [{MISSION}]");
+        assert_eq!(r.match_line(&next), None);
     }
 
     #[test]

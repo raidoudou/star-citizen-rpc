@@ -6,7 +6,16 @@ use std::time::{Duration, SystemTime};
 use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 
 use crate::data::{PathCondition, TelemetryPaths};
-use crate::state::{Activity, CrewRole, Quantum, VehicleKind};
+use crate::state::{Activity, CrewRole, FlightPhase, Quantum, VehicleKind};
+
+/// Événement ponctuel du joueur, porté par une seule trame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameSignal {
+    /// Apparition ou réapparition.
+    Spawned,
+    Downed,
+    Dead,
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TelemetrySnapshot {
@@ -15,6 +24,8 @@ pub struct TelemetrySnapshot {
     pub vehicle_class: Option<String>,
     pub vehicle_kind: Option<VehicleKind>,
     pub quantum: Option<Quantum>,
+    pub flight: Option<FlightPhase>,
+    pub signals: Vec<GameSignal>,
     pub uec_balance: Option<i64>,
 }
 
@@ -118,6 +129,51 @@ fn text_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
     })
 }
 
+/// Nombre au chemin pointé, 0 compris quand le champ n'est pas transmis ;
+/// `None` si un message intermédiaire manque.
+fn number_or_default(msg: &DynamicMessage, path: &Option<String>) -> Option<f64> {
+    text_at(msg, path_of(path)?)?.parse().ok()
+}
+
+fn signals_at(msg: &DynamicMessage, path: &Option<String>) -> Vec<GameSignal> {
+    let Some(list) = path_of(path).and_then(|p| get_path(msg, p)) else {
+        return Vec::new();
+    };
+    let Value::List(items) = list.as_ref() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let Value::Message(ev) = item else {
+                return None;
+            };
+            let name = text_at(ev, "type")?;
+            if name.ends_with("_ACTOR_DEAD") {
+                Some(GameSignal::Dead)
+            } else if name.ends_with("_ACTOR_DOWNED") {
+                Some(GameSignal::Downed)
+            } else if name.ends_with("_ACTOR_SPAWN") || name.ends_with("_ACTOR_RESPAWN") {
+                Some(GameSignal::Spawned)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Le nom du siège précise le rôle annoncé par le jeu.
+fn refine_role(role: CrewRole, seat: Option<&str>) -> CrewRole {
+    let seat = seat.unwrap_or_default().to_ascii_lowercase();
+    if seat.contains("turret") {
+        CrewRole::Turret
+    } else if seat.contains("copilot") || seat.contains("co_pilot") {
+        CrewRole::Copilot
+    } else {
+        role
+    }
+}
+
 fn signature_matches(msg: &DynamicMessage, when: &[PathCondition]) -> bool {
     !when.is_empty()
         && when
@@ -138,6 +194,8 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
             None
         }
     });
+    let seat = string_at(msg, &paths.seat_name);
+    let crew_role = crew_role.map(|r| refine_role(r, seat.as_deref()));
     let vehicle_kind = enum_at(msg, &paths.vehicle_type).and_then(|n| {
         if n.ends_with("_SPACESHIP") {
             Some(VehicleKind::Spaceship)
@@ -178,6 +236,23 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when);
     let quantum = in_quantum.then_some(Quantum { destination, eta });
 
+    let flight = if activity == Some(Activity::Flying) {
+        let gear = enum_at(msg, &paths.landing_gear).unwrap_or_default();
+        if gear.ends_with("_DEPLOYING") || gear.ends_with("_DEPLOYED") {
+            Some(FlightPhase::Landing)
+        } else {
+            number_or_default(msg, &paths.atmospheric_density).map(|d| {
+                if d > 0.0 {
+                    FlightPhase::Atmosphere
+                } else {
+                    FlightPhase::Space
+                }
+            })
+        }
+    } else {
+        None
+    };
+
     let uec_balance = if read_uec {
         path_of(&paths.uec_balance)
             .and_then(|p| get_path(msg, p))
@@ -198,6 +273,8 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         vehicle_class: string_at(msg, &paths.vehicle_class),
         vehicle_kind,
         quantum,
+        flight,
+        signals: signals_at(msg, &paths.events),
         uec_balance,
     }
 }
@@ -233,8 +310,197 @@ mod tests {
                 cond("vehicle.state.flight.settings.ifcs_esp.active", "false"),
                 cond("vehicle.state.flight.settings.ifcs_g_safe.active", "false"),
             ],
+            seat_name: Some("actor.state.seat_name".into()),
+            atmospheric_density: Some(
+                "vehicle.state.flight.instruments.atmospheric_density".into(),
+            ),
+            landing_gear: Some("vehicle.state.flight.state.gear".into()),
+            events: Some("events.events".into()),
             uec_balance: Some("actor.state.uec_balance".into()),
         }
+    }
+
+    /// Pose `value` au chemin pointé, en créant les messages intermédiaires.
+    fn set_path(msg: &mut DynamicMessage, dotted: &str, value: Value) {
+        let parts: Vec<&str> = dotted.split('.').collect();
+        let mut cur = msg;
+        for p in &parts[..parts.len() - 1] {
+            let field = cur.descriptor().get_field_by_name(p).unwrap();
+            let Kind::Message(md) = field.kind() else {
+                panic!("{p} is not a message")
+            };
+            if !cur.has_field_by_name(p) {
+                cur.set_field_by_name(p, Value::Message(DynamicMessage::new(md)));
+            }
+            let Some(Value::Message(next)) = cur.get_field_by_name_mut(p) else {
+                panic!()
+            };
+            cur = next;
+        }
+        cur.set_field_by_name(parts[parts.len() - 1], value);
+    }
+
+    /// Valeur d'enum par son nom, pour le champ au chemin pointé.
+    fn enum_value(msg: &DynamicMessage, dotted: &str, name: &str) -> Value {
+        let (parent, field) = dotted.rsplit_once('.').unwrap();
+        let mut d = msg.descriptor();
+        for p in parent.split('.') {
+            let Kind::Message(md) = d.get_field_by_name(p).unwrap().kind() else {
+                panic!()
+            };
+            d = md;
+        }
+        let Kind::Enum(ed) = d.get_field_by_name(field).unwrap().kind() else {
+            panic!()
+        };
+        Value::EnumNumber(ed.get_value_by_name(name).unwrap().number())
+    }
+
+    fn flying() -> DynamicMessage {
+        build(
+            SEATED,
+            PILOT,
+            Some((
+                "DRAK_Cutter_Rambler_975294510560",
+                "VEHICLE_TYPE_SPACESHIP",
+                false,
+            )),
+            0,
+        )
+    }
+
+    const DENSITY: &str = "vehicle.state.flight.instruments.atmospheric_density";
+    const GEAR: &str = "vehicle.state.flight.state.gear";
+
+    #[test]
+    fn flight_phase_from_atmosphere_and_gear() {
+        // Instruments absents : phase inconnue.
+        assert_eq!(snapshot(&flying(), &paths(), false).flight, None);
+
+        // Dans l'espace, la densité vaut 0 (non transmise par proto3).
+        let mut space = flying();
+        set_path(&mut space, DENSITY, Value::F32(0.0));
+        assert_eq!(
+            snapshot(&space, &paths(), false).flight,
+            Some(FlightPhase::Space)
+        );
+
+        let mut atmo = flying();
+        set_path(&mut atmo, DENSITY, Value::F32(0.05));
+        assert_eq!(
+            snapshot(&atmo, &paths(), false).flight,
+            Some(FlightPhase::Atmosphere)
+        );
+
+        for gear in [
+            "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING",
+            "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED",
+        ] {
+            let mut landing = atmo.clone();
+            let v = enum_value(&landing, GEAR, gear);
+            set_path(&mut landing, GEAR, v);
+            assert_eq!(
+                snapshot(&landing, &paths(), false).flight,
+                Some(FlightPhase::Landing),
+                "{gear}"
+            );
+        }
+        let mut up = atmo.clone();
+        let v = enum_value(&up, GEAR, "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED");
+        set_path(&mut up, GEAR, v);
+        assert_eq!(
+            snapshot(&up, &paths(), false).flight,
+            Some(FlightPhase::Atmosphere)
+        );
+    }
+
+    #[test]
+    fn no_flight_phase_once_landed_or_on_foot() {
+        let mut landed = build(
+            SEATED,
+            PILOT,
+            Some(("ANVL_Carrack", "VEHICLE_TYPE_SPACESHIP", true)),
+            0,
+        );
+        set_path(&mut landed, DENSITY, Value::F32(0.9));
+        let s = snapshot(&landed, &paths(), false);
+        assert_eq!(s.activity, Some(Activity::Landed));
+        assert_eq!(s.flight, None);
+    }
+
+    #[test]
+    fn game_events_become_signals() {
+        let mut msg = flying();
+        let pool = pool();
+        let ev = |name: &str| {
+            let desc = pool
+                .get_message_by_name("sc.game.telemetry.v1.GameEvent")
+                .unwrap();
+            let mut e = DynamicMessage::new(desc.clone());
+            let Kind::Enum(ed) = desc.get_field_by_name("type").unwrap().kind() else {
+                panic!()
+            };
+            e.set_field_by_name(
+                "type",
+                Value::EnumNumber(ed.get_value_by_name(name).unwrap().number()),
+            );
+            Value::Message(e)
+        };
+        set_path(
+            &mut msg,
+            "events.events",
+            Value::List(vec![
+                ev("GAME_EVENT_TYPE_ACTOR_DOWNED"),
+                ev("GAME_EVENT_TYPE_ACTOR_ENTER_SEAT"),
+                ev("GAME_EVENT_TYPE_ACTOR_DEAD"),
+                ev("GAME_EVENT_TYPE_ACTOR_RESPAWN"),
+                ev("GAME_EVENT_TYPE_ACTOR_SPAWN"),
+            ]),
+        );
+        assert_eq!(
+            snapshot(&msg, &paths(), false).signals,
+            vec![
+                GameSignal::Downed,
+                GameSignal::Dead,
+                GameSignal::Spawned,
+                GameSignal::Spawned
+            ]
+        );
+        assert!(snapshot(&flying(), &paths(), false).signals.is_empty());
+    }
+
+    #[test]
+    fn seat_name_refines_the_role() {
+        let with_seat = |role: &str, seat: &str| {
+            let mut m = build(
+                SEATED,
+                role,
+                Some((
+                    "RSI_Constellation_Andromeda",
+                    "VEHICLE_TYPE_SPACESHIP",
+                    false,
+                )),
+                0,
+            );
+            set_path(&mut m, "actor.state.seat_name", Value::String(seat.into()));
+            snapshot(&m, &paths(), false).crew_role
+        };
+        assert_eq!(
+            with_seat(
+                "ACTOR_CREW_ROLE_GUNNER",
+                "RSI_Constellation_Turret_Top_Seat_1"
+            ),
+            Some(CrewRole::Turret)
+        );
+        assert_eq!(
+            with_seat("ACTOR_CREW_ROLE_CREW", "RSI_Constellation_Seat_CoPilot_1"),
+            Some(CrewRole::Copilot)
+        );
+        // Siège observé en jeu sur le Cutter.
+        assert_eq!(
+            with_seat(PILOT, "DRAK_Cutter_SCItem_Seat_Pilot_975294510601"),
+            Some(CrewRole::Pilot)
+        );
     }
 
     fn cond(path: &str, is: &str) -> PathCondition {

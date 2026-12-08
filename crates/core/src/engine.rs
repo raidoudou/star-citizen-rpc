@@ -19,7 +19,7 @@ use crate::settings::Settings;
 use crate::state::{GameMode, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::schema::load_pool;
-use crate::telemetry::snapshot::TelemetrySnapshot;
+use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot};
 
 /// Période de la boucle (courte en test).
 #[cfg(not(test))]
@@ -390,7 +390,11 @@ impl Core {
                     crate::state::set(&mut s.zone, None, Source::Log, now);
                     crate::state::set(&mut s.quantum, None, Source::Log, now);
                     crate::state::set(&mut s.region, None, Source::Log, now);
+                    crate::state::set(&mut s.flight, None, Source::Log, now);
                     s.last_jurisdiction = None;
+                    s.life = None;
+                    s.in_prison = false;
+                    s.sim_mode = None;
                 } else {
                     crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
                     // Seules les cartes connues nomment un système (LIVE : « pu »).
@@ -431,6 +435,47 @@ impl Core {
             LogEvent::Handle(h) => crate::state::set(&mut s.handle, Some(h), Source::Log, now),
             LogEvent::VehicleControlReleased { .. } => {
                 crate::state::set(&mut s.crew_role, None, Source::Log, now)
+            }
+            LogEvent::ActorDeath { victim, killer } => {
+                // Sans pseudo connu, impossible de savoir qui est qui.
+                let Some(me) = s.handle.as_ref().map(|h| h.value.clone()) else {
+                    return;
+                };
+                if victim == me {
+                    s.mark_dead(SystemTime::now());
+                } else if killer == me {
+                    s.kills += 1;
+                }
+            }
+            LogEvent::LocalDeath => s.mark_dead(SystemTime::now()),
+            LogEvent::ContractAccepted { mission } => {
+                if mission.chars().any(|c| c != '0' && c != '-') {
+                    s.contracts.insert(mission);
+                }
+            }
+            LogEvent::ContractEnded { mission } => {
+                s.contracts.remove(&mission);
+            }
+            LogEvent::GameRules { rules } => {
+                s.sim_mode = if rules.starts_with("SC_") {
+                    None
+                } else {
+                    Some(
+                        self.data
+                            .game_modes
+                            .get(&rules)
+                            .cloned()
+                            .unwrap_or_else(|| "Electronic Access".to_string()),
+                    )
+                };
+            }
+            LogEvent::InventoryLocation { location } => {
+                let location = location.to_lowercase();
+                s.in_prison = self
+                    .data
+                    .prison_locations
+                    .iter()
+                    .any(|p| location.contains(&p.to_lowercase()));
             }
         }
     }
@@ -475,6 +520,14 @@ impl Core {
             now,
         );
         set(&mut s.quantum, snap.quantum, Source::Telemetry, now);
+        set(&mut s.flight, snap.flight, Source::Telemetry, now);
+        for signal in snap.signals {
+            match signal {
+                GameSignal::Dead => s.mark_dead(SystemTime::now()),
+                GameSignal::Downed => s.mark_downed(SystemTime::now()),
+                GameSignal::Spawned => s.life = None,
+            }
+        }
         if self.settings.show_uec {
             set(&mut s.uec, snap.uec_balance, Source::Telemetry, now);
         }
@@ -781,6 +834,41 @@ mod tests {
             s.presence
                 .as_ref()
                 .is_some_and(|p| p.details.as_deref() == Some("Main menu") && p.state.is_none())
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn kills_contract_prison_and_simulation_from_the_log() {
+        const KILL: &str = "<2026-12-01T20:02:00.000Z> [Notice] <Actor Death> CActor::Kill: 'Outlaw' [201] in zone 'OOC_Stanton' killed by 'TestPilot' [111] using 'Rifle' [Class Rifle] with damage type 'Bullet'\n";
+        const KILLED: &str = "<2026-12-01T20:03:00.000Z> [Notice] <Actor Death> CActor::Kill: 'TestPilot' [111] in zone 'OOC_Stanton' killed by 'Outlaw' [201] using 'Rifle' [Class Rifle] with damage type 'Bullet'\n";
+        const CORPSE: &str = "<2026-12-01T20:03:00.100Z> [Notice] <[ActorState] Corpse> Player 'TestPilot' <local client>: Entering control state dead.\n";
+        const OTHERS: &str = "<2026-12-01T20:03:30.000Z> [Notice] <Actor Death> CActor::Kill: 'A' [1] in zone 'z' killed by 'B' [2] using 'w' [Class w] with damage type 'Bullet'\n";
+        const CONTRACT: &str = "<2026-12-01T20:04:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Contract Accepted: Eliminate All Hostiles: \" [9] to queue. New queue size: 1, MissionId: [0f3c2a1b-1111-4222-8333-944445555666], ObjectiveId: []\n";
+        const JAIL: &str = "<2026-12-01T20:05:00.000Z> [Notice] <RequestLocationInventory> Player[TestPilot] requested inventory for Location[Stanton1b_Klescher_Prison] [Team_CoreGameplayFeatures][Inventory]\n";
+        const ARENA: &str = "<2026-12-01T20:30:00.000Z> [Notice] <Context Establisher Done> establisher=\"Network\" runningTime=10.0 map=\"dyingstar\" gamerules=\"EA_FreeFlight\" sessionId=\"x\"\n";
+        let settings = Settings {
+            show_kills: true,
+            ..Settings::default_fr()
+        };
+        let log = format!("{JOIN}{STANTON}{HANDLE}{KILL}{KILLED}{CORPSE}{OTHERS}{CONTRACT}{JAIL}");
+        let mut f = start(&log, settings);
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("In prison")
+                    && p.state.as_deref() == Some("Stanton · On a contract · K/D 1/1")
+            })
+        })
+        .await;
+
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, ARENA.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("Electronic Access")
+                    && p.state.as_deref() == Some("K/D 1/1")
+            })
         })
         .await;
         f.handle.take().unwrap().shutdown();

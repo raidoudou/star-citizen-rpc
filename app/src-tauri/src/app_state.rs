@@ -14,7 +14,7 @@ use sc_rpc_core::presence::build_presence;
 use sc_rpc_core::process::{ProcessProbe, SysinfoProbe};
 use sc_rpc_core::settings::Settings;
 use sc_rpc_core::state::{Activity, CrewRole, GameMode, PlayerState, Quantum, Source, Sourced};
-use sc_rpc_core::state::{VehicleKind, Zone};
+use sc_rpc_core::state::{FlightPhase, VehicleKind, Zone};
 use sc_rpc_core::DISCORD_APP_ID;
 use tokio::sync::watch;
 
@@ -115,6 +115,11 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
         region: sourced("euw1".to_string()),
         handle: sourced("Citizen".to_string()),
         uec: sourced(1_250_000),
+        flight: sourced(FlightPhase::Space),
+        kills: 4,
+        deaths: 1,
+        contracts: ["demo-contract".to_string()].into(),
+        ..PlayerState::default()
     }
 }
 

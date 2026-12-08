@@ -40,17 +40,39 @@ pub fn build_presence(
     let ship = shown_class.map(|c| data.ship_display(c));
     let role = state.crew_role.as_ref().map(|r| r.value);
 
+    let quantum = state.quantum.as_ref().map(|q| &q.value);
+    // Arena Commander, Star Marine...: no place of the universe applies.
+    let sim_mode = state.sim_mode.as_deref().filter(|_| settings.show_activity);
+    // A state that replaces the whole first line.
+    let headline = sim_mode.map(str::to_string).or_else(|| {
+        if settings.show_prison && state.in_prison {
+            Some(i18n::in_prison(lang).to_string())
+        } else if settings.show_life {
+            state.life.map(|l| i18n::life(lang, l.kind).to_string())
+        } else {
+            None
+        }
+    });
+
     let mut details = match (&ship, role) {
+        _ if headline.is_some() => headline,
         (Some((name, _)), Some(role)) if settings.show_role => {
             Some(i18n::details_role(lang, role, name))
         }
         (Some((name, _)), _) => Some(i18n::details_aboard(lang, name)),
         _ => None,
     };
+    let from_ship = details.is_some() && ship.is_some();
     // Only "in the PU" is known: the location says more on the first line.
     let vague = details.is_none() && state.activity.is_none();
     if details.is_none() && settings.show_activity {
         details = activity_label(state, lang).map(str::to_string);
+    }
+    let mut status = flight_status(state, settings, from_ship, lang);
+    if let (Some(d), Some(s)) = (&mut details, status) {
+        d.push_str(" · ");
+        d.push_str(s);
+        status = None;
     }
 
     let mut chunks: Vec<String> = Vec::new();
@@ -62,26 +84,28 @@ pub fn build_presence(
     if let Some(c) = &channel {
         chunks.push(c.clone());
     }
-    if settings.show_system {
-        if let Some(s) = &state.system {
-            chunks.push(s.value.clone());
+    if sim_mode.is_none() {
+        if settings.show_system {
+            if let Some(s) = &state.system {
+                chunks.push(s.value.clone());
+            }
+        }
+        if settings.show_zone {
+            match state.zone.as_ref().map(|z| &z.value) {
+                Some(Zone::Armistice) => chunks.push(i18n::armistice(lang).to_string()),
+                Some(Zone::Jurisdiction(j)) => chunks.push(j.clone()),
+                None => {}
+            }
+        }
+        if settings.show_region {
+            if let Some(r) = &state.region {
+                chunks.push(region_name(data, &r.value, lang));
+            }
         }
     }
-    if settings.show_zone {
-        match state.zone.as_ref().map(|z| &z.value) {
-            Some(Zone::Armistice) => chunks.push(i18n::armistice(lang).to_string()),
-            Some(Zone::Jurisdiction(j)) => chunks.push(j.clone()),
-            None => {}
-        }
-    }
-    let quantum = state.quantum.as_ref().map(|q| &q.value);
-    if settings.show_quantum && quantum.is_some() {
-        chunks.push(i18n::quantum(lang).to_string());
-    }
-    if settings.show_region {
-        if let Some(r) = &state.region {
-            chunks.push(region_name(data, &r.value, lang));
-        }
+    // No first line to follow: the flight status stays on the second.
+    if let Some(s) = status {
+        chunks.push(s.to_string());
     }
     let in_menu = matches!(
         state.mode.as_ref().map(|m| m.value),
@@ -90,10 +114,16 @@ pub fn build_presence(
     if vague && !in_menu && !chunks.is_empty() {
         details = Some(std::mem::take(&mut chunks).join(" · "));
     }
+    if settings.show_contract && !state.contracts.is_empty() && sim_mode.is_none() {
+        chunks.push(i18n::on_contract(lang).to_string());
+    }
     if settings.show_handle {
         if let Some(h) = &state.handle {
             chunks.push(i18n::citizen_handle(lang, &h.value));
         }
+    }
+    if settings.show_kills {
+        chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
     if settings.show_uec {
         if let Some(u) = &state.uec {
@@ -158,6 +188,40 @@ pub fn build_presence(
     })
 }
 
+/// Suffixe du vol après le vaisseau (ou l'activité « Flying ») : quantum,
+/// posé, atterrissage, atmosphère ou espace. Rien hors d'un vol en cours.
+fn flight_status(
+    state: &PlayerState,
+    settings: &Settings,
+    from_ship: bool,
+    lang: Lang,
+) -> Option<&'static str> {
+    if state.life.is_some() && settings.show_life
+        || state.in_prison && settings.show_prison
+        || state.sim_mode.is_some() && settings.show_activity
+    {
+        return None;
+    }
+    if settings.show_quantum && state.quantum.is_some() {
+        return Some(i18n::quantum(lang));
+    }
+    if !settings.show_flight {
+        return None;
+    }
+    let activity = state.activity.as_ref().map(|a| a.value);
+    // Sans vaisseau affiché, l'activité « Landed » le dit déjà.
+    if activity == Some(Activity::Landed) && from_ship {
+        return Some(i18n::activity(lang, Activity::Landed));
+    }
+    if activity != Some(Activity::Flying) || !(from_ship || settings.show_activity) {
+        return None;
+    }
+    state
+        .flight
+        .as_ref()
+        .map(|f| i18n::flight_phase(lang, f.value))
+}
+
 fn activity_label(state: &PlayerState, lang: Lang) -> Option<&'static str> {
     if let Some(a) = &state.activity {
         return Some(i18n::activity(lang, a.value));
@@ -207,7 +271,7 @@ fn large_image(state: &PlayerState) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{set, CrewRole, Quantum, Source};
+    use crate::state::{set, CrewRole, FlightPhase, Quantum, Source};
     use std::time::{Duration, Instant};
 
     fn t() -> SystemTime {
@@ -251,8 +315,11 @@ mod tests {
     #[test]
     fn default_settings_match_spec_example() {
         let a = build_presence(&flying_perseus(), &Settings::default_fr(), &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Pilots a Perseus"));
-        assert_eq!(a.state.as_deref(), Some("Stanton · Quantum travel"));
+        assert_eq!(
+            a.details.as_deref(),
+            Some("Pilots a Perseus · Quantum travel")
+        );
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
         assert_eq!(a.end, Some(t()));
         assert_eq!(a.start, None);
         assert_eq!(a.large_image, "ship");
@@ -391,7 +458,7 @@ mod tests {
             ..flying_perseus()
         };
         let a = build_presence(&flying, &s, &data()).unwrap();
-        assert_eq!(a.state.as_deref(), Some("PTU · Stanton · Quantum travel"));
+        assert_eq!(a.state.as_deref(), Some("PTU · Stanton"));
     }
 
     #[test]
@@ -464,10 +531,177 @@ mod tests {
             ..Settings::default()
         };
         let a = build_presence(&flying_perseus(), &en, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Pilots a Perseus"));
-        assert_eq!(a.state.as_deref(), Some("Stanton · Quantum travel"));
+        assert_eq!(
+            a.details.as_deref(),
+            Some("Pilots a Perseus · Quantum travel")
+        );
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
         let a = build_presence(&running(), &en, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("In game"));
+    }
+
+    fn cruising(phase: Option<FlightPhase>) -> PlayerState {
+        PlayerState {
+            quantum: None,
+            flight: phase.and_then(sourced),
+            ..flying_perseus()
+        }
+    }
+
+    fn details(st: &PlayerState, s: &Settings) -> String {
+        build_presence(st, s, &data()).unwrap().details.unwrap()
+    }
+
+    #[test]
+    fn flight_status_follows_the_ship() {
+        let s = Settings::default_fr();
+        assert_eq!(
+            details(&cruising(Some(FlightPhase::Space)), &s),
+            "Pilots a Perseus · In space"
+        );
+        assert_eq!(
+            details(&cruising(Some(FlightPhase::Atmosphere)), &s),
+            "Pilots a Perseus · In atmosphere"
+        );
+        assert_eq!(
+            details(&cruising(Some(FlightPhase::Landing)), &s),
+            "Pilots a Perseus · Landing"
+        );
+        assert_eq!(details(&cruising(None), &s), "Pilots a Perseus");
+        let landed = PlayerState {
+            activity: sourced(Activity::Landed),
+            ..cruising(None)
+        };
+        assert_eq!(details(&landed, &s), "Pilots a Perseus · Landed");
+
+        let off = Settings {
+            show_flight: false,
+            ..Settings::default_fr()
+        };
+        assert_eq!(
+            details(&cruising(Some(FlightPhase::Space)), &off),
+            "Pilots a Perseus"
+        );
+        assert_eq!(details(&landed, &off), "Pilots a Perseus");
+        // Quantum travel wins over the flight phase.
+        let quantum = PlayerState {
+            flight: sourced(FlightPhase::Space),
+            ..flying_perseus()
+        };
+        assert_eq!(details(&quantum, &s), "Pilots a Perseus · Quantum travel");
+    }
+
+    #[test]
+    fn flight_status_without_ship_name() {
+        let no_ship = Settings {
+            show_ship: false,
+            ..Settings::default_fr()
+        };
+        assert_eq!(
+            details(&cruising(Some(FlightPhase::Space)), &no_ship),
+            "Flying · In space"
+        );
+        // « Landed » alone already says it.
+        let landed = PlayerState {
+            activity: sourced(Activity::Landed),
+            ..cruising(None)
+        };
+        assert_eq!(details(&landed, &no_ship), "Landed");
+
+        // No first line at all: quantum travel stays visible below.
+        let bare = Settings {
+            show_ship: false,
+            show_activity: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&flying_perseus(), &bare, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("Stanton · Quantum travel"));
+    }
+
+    #[test]
+    fn life_prison_and_mode_take_the_first_line() {
+        let s = Settings::default_fr();
+        let at = |kind| Some(crate::state::LifeState { kind, since: t() });
+        let downed = PlayerState {
+            life: at(crate::state::Life::Downed),
+            ..flying_perseus()
+        };
+        let a = build_presence(&downed, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Downed"));
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
+        let dead = PlayerState {
+            life: at(crate::state::Life::Dead),
+            ..flying_perseus()
+        };
+        assert_eq!(details(&dead, &s), "Dead");
+        let hide_life = Settings {
+            show_life: false,
+            ..Settings::default_fr()
+        };
+        assert_eq!(
+            details(&dead, &hide_life),
+            "Pilots a Perseus · Quantum travel"
+        );
+
+        let jailed = PlayerState {
+            in_prison: true,
+            activity: sourced(Activity::OnFoot),
+            ..running()
+        };
+        assert_eq!(details(&jailed, &s), "In prison");
+        let hide_prison = Settings {
+            show_prison: false,
+            ..Settings::default_fr()
+        };
+        assert_eq!(details(&jailed, &hide_prison), "On foot");
+
+        let arena = PlayerState {
+            sim_mode: Some("Arena Commander".into()),
+            channel: Some("PTU".into()),
+            contracts: ["m".to_string()].into(),
+            ..flying_perseus()
+        };
+        let a = build_presence(&arena, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander"));
+        // No universe place nor contract in a simulation.
+        assert_eq!(a.state.as_deref(), Some("PTU"));
+    }
+
+    #[test]
+    fn contract_and_kills_on_the_second_line() {
+        let st = PlayerState {
+            contracts: ["m".to_string()].into(),
+            kills: 3,
+            deaths: 1,
+            ..cruising(None)
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        // K/D is opt-in.
+        assert_eq!(a.state.as_deref(), Some("Stanton · On a contract"));
+        let s = Settings {
+            show_kills: true,
+            show_contract: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("Stanton · K/D 3/1"));
+    }
+
+    #[test]
+    fn crew_roles_from_seat() {
+        let s = Settings::default_fr();
+        let with_role = |role| PlayerState {
+            crew_role: sourced(role),
+            ..cruising(None)
+        };
+        assert_eq!(
+            details(&with_role(CrewRole::Turret), &s),
+            "Manning a turret on a Perseus"
+        );
+        assert_eq!(
+            details(&with_role(CrewRole::Copilot), &s),
+            "Co-pilot of a Perseus"
+        );
     }
 
     #[test]

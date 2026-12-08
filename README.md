@@ -2,7 +2,7 @@
 
 [English version](README.en.md)
 
-Application communautaire et open source (licence MIT) qui affiche votre activité Star Citizen dans votre statut Discord : activité (en vol, à pied, en EVA, menu), vaisseau et rôle à bord, système, saut quantique, durée de session.
+Application communautaire et open source (licence MIT) qui affiche votre activité Star Citizen dans votre statut Discord : activité (en vol, à pied, en EVA, menu), vaisseau et rôle à bord, vol (espace, atmosphère, atterrissage, posé, saut quantique), à terre ou mort, contrat en cours, prison, Arena Commander et Star Marine, système, durée de session, et en option les kills/morts de la session.
 
 ![Aperçu de la présence](docs/screenshot.png)
 

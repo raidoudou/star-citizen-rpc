@@ -1,5 +1,6 @@
 //! État unifié du joueur, alimenté par le process, `Game.log` et la télémétrie.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Une valeur télémétrie récente est prioritaire sur `Game.log` pendant cette durée.
@@ -7,6 +8,10 @@ pub const TELEMETRY_PRIORITY_WINDOW: Duration = Duration::from_secs(10);
 
 /// Délai de grâce après l'ETA avant d'effacer un trajet quantique.
 const QUANTUM_GRACE: Duration = Duration::from_secs(30);
+
+/// Filets de sécurité si aucune réapparition n'est signalée.
+const DOWNED_MAX: Duration = Duration::from_secs(5 * 60);
+const DEAD_MAX: Duration = Duration::from_secs(2 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -40,8 +45,32 @@ pub enum Activity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrewRole {
     Pilot,
+    Copilot,
     Gunner,
+    /// Artilleur dans une tourelle (d'après le nom du siège).
+    Turret,
     Crew,
+}
+
+/// Phase de vol d'un vaisseau piloté ou occupé (hors posé et quantum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlightPhase {
+    Space,
+    Atmosphere,
+    /// Train d'atterrissage sorti, pas encore posé.
+    Landing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Life {
+    Downed,
+    Dead,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifeState {
+    pub kind: Life,
+    pub since: SystemTime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +113,16 @@ pub struct PlayerState {
     pub handle: Option<Sourced<String>>,
     /// Solde aUEC : reste `None` tant que l'option `show_uec` est décochée.
     pub uec: Option<Sourced<i64>>,
+    pub flight: Option<Sourced<FlightPhase>>,
+    pub life: Option<LifeState>,
+    /// Compteurs de la session de jeu (depuis le lancement du jeu).
+    pub kills: u32,
+    pub deaths: u32,
+    /// Identifiants des contrats en cours.
+    pub contracts: BTreeSet<String>,
+    /// Mode hors univers persistant (Arena Commander, Star Marine...).
+    pub sim_mode: Option<String>,
+    pub in_prison: bool,
 }
 
 /// Met à jour `slot`. Une valeur `Log` n'écrase pas une valeur `Telemetry`
@@ -125,6 +164,28 @@ impl PlayerState {
         clear_if(&mut self.region, source);
         clear_if(&mut self.handle, source);
         clear_if(&mut self.uec, source);
+        clear_if(&mut self.flight, source);
+    }
+
+    /// Le joueur meurt ; une mort déjà signalée par l'autre source ne compte pas deux fois.
+    pub fn mark_dead(&mut self, now: SystemTime) {
+        if self.life.map(|l| l.kind) != Some(Life::Dead) {
+            self.deaths += 1;
+            self.life = Some(LifeState {
+                kind: Life::Dead,
+                since: now,
+            });
+        }
+    }
+
+    /// Le joueur est à terre (sans effet s'il est déjà mort).
+    pub fn mark_downed(&mut self, now: SystemTime) {
+        if self.life.is_none() {
+            self.life = Some(LifeState {
+                kind: Life::Downed,
+                since: now,
+            });
+        }
     }
 
     /// Remet l'état à zéro (fin de session de jeu).
@@ -141,6 +202,15 @@ impl PlayerState {
             .is_some_and(|eta| now.duration_since(eta).is_ok_and(|d| d > QUANTUM_GRACE));
         if expired {
             self.quantum = None;
+        }
+        if let Some(l) = self.life {
+            let max = match l.kind {
+                Life::Downed => DOWNED_MAX,
+                Life::Dead => DEAD_MAX,
+            };
+            if now.duration_since(l.since).is_ok_and(|d| d > max) {
+                self.life = None;
+            }
         }
     }
 }
@@ -215,8 +285,48 @@ mod tests {
             ..Default::default()
         };
         set(&mut st.handle, Some("Pilot".to_string()), Source::Log, t0);
+        st.mark_dead(SystemTime::now());
+        st.kills = 3;
+        st.contracts.insert("m".into());
+        st.sim_mode = Some("Arena Commander".into());
+        st.in_prison = true;
         st.reset_session();
         assert_eq!(st, PlayerState::default());
+    }
+
+    #[test]
+    fn a_death_counts_once_whatever_reports_it() {
+        let t0 = SystemTime::now();
+        let mut st = PlayerState::default();
+        st.mark_downed(t0);
+        assert_eq!(st.life.unwrap().kind, Life::Downed);
+        assert_eq!(st.deaths, 0);
+        st.mark_dead(t0);
+        st.mark_dead(t0 + Duration::from_secs(1)); // l'autre source, même mort
+        assert_eq!(st.deaths, 1);
+        st.mark_downed(t0); // déjà mort : reste mort
+        assert_eq!(st.life.unwrap().kind, Life::Dead);
+        st.life = None; // réapparition
+        st.mark_dead(t0 + Duration::from_secs(60));
+        assert_eq!(st.deaths, 2);
+    }
+
+    #[test]
+    fn downed_and_dead_expire_without_respawn() {
+        let t0 = SystemTime::now();
+        let mut st = PlayerState::default();
+        st.mark_dead(t0);
+        st.expire(t0 + Duration::from_secs(119));
+        assert!(st.life.is_some());
+        st.expire(t0 + Duration::from_secs(121));
+        assert!(st.life.is_none());
+        assert_eq!(st.deaths, 1);
+
+        st.mark_downed(t0);
+        st.expire(t0 + Duration::from_secs(299));
+        assert!(st.life.is_some());
+        st.expire(t0 + Duration::from_secs(301));
+        assert!(st.life.is_none());
     }
 
     #[test]

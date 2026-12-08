@@ -1,17 +1,59 @@
 //! Libellés FR/EN de la présence.
 
 use crate::settings::Lang;
-use crate::state::{Activity, CrewRole};
+use crate::state::{Activity, CrewRole, FlightPhase, Life};
 
 pub fn details_role(lang: Lang, role: CrewRole, ship: &str) -> String {
     match (lang, role) {
         (Lang::Fr, CrewRole::Pilot) => format!("Pilote un {ship}"),
+        (Lang::Fr, CrewRole::Copilot) => format!("Copilote d'un {ship}"),
         (Lang::Fr, CrewRole::Gunner) => format!("Tireur à bord d'un {ship}"),
+        (Lang::Fr, CrewRole::Turret) => format!("En tourelle sur un {ship}"),
         (Lang::Fr, CrewRole::Crew) => format!("Équipage d'un {ship}"),
         (Lang::En, CrewRole::Pilot) => format!("Pilots a {ship}"),
+        (Lang::En, CrewRole::Copilot) => format!("Co-pilot of a {ship}"),
         (Lang::En, CrewRole::Gunner) => format!("Gunner aboard a {ship}"),
+        (Lang::En, CrewRole::Turret) => format!("Manning a turret on a {ship}"),
         (Lang::En, CrewRole::Crew) => format!("Crew of a {ship}"),
     }
+}
+
+pub fn flight_phase(lang: Lang, phase: FlightPhase) -> &'static str {
+    match (lang, phase) {
+        (Lang::Fr, FlightPhase::Space) => "Dans l'espace",
+        (Lang::Fr, FlightPhase::Atmosphere) => "En atmosphère",
+        (Lang::Fr, FlightPhase::Landing) => "Atterrissage",
+        (Lang::En, FlightPhase::Space) => "In space",
+        (Lang::En, FlightPhase::Atmosphere) => "In atmosphere",
+        (Lang::En, FlightPhase::Landing) => "Landing",
+    }
+}
+
+pub fn life(lang: Lang, life: Life) -> &'static str {
+    match (lang, life) {
+        (Lang::Fr, Life::Downed) => "À terre",
+        (Lang::Fr, Life::Dead) => "Mort",
+        (Lang::En, Life::Downed) => "Downed",
+        (Lang::En, Life::Dead) => "Dead",
+    }
+}
+
+pub fn in_prison(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "En prison",
+        Lang::En => "In prison",
+    }
+}
+
+pub fn on_contract(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "Sous contrat",
+        Lang::En => "On a contract",
+    }
+}
+
+pub fn kills_deaths(kills: u32, deaths: u32) -> String {
+    format!("K/D {kills}/{deaths}")
 }
 
 pub fn details_aboard(lang: Lang, ship: &str) -> String {

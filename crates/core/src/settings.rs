@@ -37,6 +37,14 @@ pub struct Settings {
     pub show_handle: bool,
     pub show_profile_button: bool,
     pub show_uec: bool,
+    /// Espace, atmosphère, atterrissage, posé (à la suite du vaisseau).
+    pub show_flight: bool,
+    /// À terre ou mort.
+    pub show_life: bool,
+    pub show_contract: bool,
+    pub show_prison: bool,
+    /// Kills et morts de la session.
+    pub show_kills: bool,
     /// Canaux (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`) dont le nom est affiché.
     pub show_channel: Vec<String>,
     pub org_url: Option<String>,
@@ -59,6 +67,11 @@ impl Default for Settings {
             show_handle: false,
             show_profile_button: false,
             show_uec: false,
+            show_flight: true,
+            show_life: true,
+            show_contract: true,
+            show_prison: true,
+            show_kills: false,
             show_channel: ["PTU", "EPTU", "TECH-PREVIEW"].map(String::from).to_vec(),
             org_url: None,
             autostart: false,

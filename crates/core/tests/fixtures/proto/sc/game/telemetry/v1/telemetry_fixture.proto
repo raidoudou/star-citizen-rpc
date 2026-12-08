@@ -12,7 +12,38 @@ message TelemetryStreamRequest {}
 
 message TelemetryStreamResponse {
   VehicleFrame vehicle = 3;
+  EventsFrame events = 5;
   ActorFrame actor = 6;
+}
+
+message EventsFrame {
+  repeated GameEvent events = 1;
+}
+
+message GameEvent {
+  GameEventType type = 1;
+
+  enum GameEventType {
+    GAME_EVENT_TYPE_UNSPECIFIED = 0;
+    GAME_EVENT_TYPE_ACTOR_SPAWN = 1;
+    GAME_EVENT_TYPE_ACTOR_DEAD = 2;
+    GAME_EVENT_TYPE_ACTOR_ENTER_SEAT = 3;
+    GAME_EVENT_TYPE_ACTOR_LEAVE_SEAT = 4;
+    GAME_EVENT_TYPE_ACTOR_RESPAWN = 5;
+    GAME_EVENT_TYPE_ACTOR_DOWNED = 6;
+  }
+}
+
+enum VehicleComponentDeploymentState {
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_UNSPECIFIED = 0;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED = 1;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING = 2;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED = 3;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING = 4;
+}
+
+message VehicleFlightInstruments {
+  float atmospheric_density = 1;
 }
 
 message ActorFrame {
@@ -87,8 +118,10 @@ enum VehicleType {
 message VehicleFlight {
   VehicleFlightState state = 1;
   VehicleFlightSettings settings = 2;
+  VehicleFlightInstruments instruments = 3;
 }
 
 message VehicleFlightState {
   bool is_landed = 1;
+  VehicleComponentDeploymentState gear = 2;
 }

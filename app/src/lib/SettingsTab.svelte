@@ -16,15 +16,26 @@
     "show_system",
     "show_zone",
     "show_quantum",
+    "show_flight",
+    "show_life",
+    "show_contract",
+    "show_prison",
     "show_session_time",
     "show_region",
     "show_handle",
     "show_profile_button",
+    "show_kills",
     "show_uec",
   ];
 
   // Infos que seule la télémétrie du jeu fournit (Game.log ne les contient pas).
-  const needsTelemetry = new Set<BoolKey>(["show_ship", "show_role", "show_quantum", "show_uec"]);
+  const needsTelemetry = new Set<BoolKey>([
+    "show_ship",
+    "show_role",
+    "show_quantum",
+    "show_flight",
+    "show_uec",
+  ]);
 
   const channels: [string, string][] = [
     ["LIVE", "LIVE"],

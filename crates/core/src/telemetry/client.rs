@@ -369,14 +369,7 @@ mod tests {
     fn paths() -> TelemetryPaths {
         TelemetryPaths {
             locomotion: Some("actor.state.locomotion".into()),
-            crew_role: None,
-            vehicle_class: None,
-            vehicle_type: None,
-            is_landed: None,
-            quantum_destination: None,
-            quantum_eta_seconds: None,
-            quantum_when: Vec::new(),
-            uec_balance: None,
+            ..TelemetryPaths::default()
         }
     }
 
