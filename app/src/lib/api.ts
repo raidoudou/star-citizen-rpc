@@ -52,9 +52,16 @@ export interface EngineStatus {
 }
 
 export interface TelemetryStatus {
+  channel: string;
   cfg_enabled: boolean;
   env_enabled: boolean;
   port: number | null;
+}
+
+export interface TelemetryOverview {
+  /** Dossier racine Star Citizen ; `null` si introuvable. */
+  root: string | null;
+  channels: TelemetryStatus[];
 }
 
 export interface TelemetryReport {
@@ -78,9 +85,10 @@ export const api = {
   saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
   getStatus: () => invoke<EngineStatus>("get_status"),
   platformInfo: () => invoke<PlatformInfo>("platform_info"),
-  telemetryStatus: () => invoke<TelemetryStatus | null>("telemetry_status"),
-  enableTelemetry: () => invoke<TelemetryReport>("enable_telemetry"),
-  disableTelemetry: () => invoke<void>("disable_telemetry"),
+  telemetryOverview: () => invoke<TelemetryOverview>("telemetry_overview"),
+  enableTelemetry: (channel: string) => invoke<TelemetryReport>("enable_telemetry", { channel }),
+  disableTelemetry: (channel: string) => invoke<void>("disable_telemetry", { channel }),
+  rememberGameRoot: () => invoke<Settings | null>("remember_game_root"),
   pickGameDir: () => invoke<string | null>("pick_game_dir"),
   pendingUpdate: () => invoke<string | null>("pending_update"),
   installUpdate: () => invoke<void>("install_update"),

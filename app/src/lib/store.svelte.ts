@@ -21,7 +21,11 @@ export function t(key: string): string {
 }
 
 export async function init(): Promise<void> {
-  await api.onStatus((s) => (app.status = s));
+  await api.onStatus((s) => {
+    const appeared = s.game !== null && app.status?.game == null;
+    app.status = s;
+    if (appeared) void rememberGameRoot();
+  });
   await api.onUpdate((v) => (app.update = v));
   app.update = await api.pendingUpdate();
   [app.settings, app.status, app.info] = await Promise.all([
@@ -29,6 +33,18 @@ export async function init(): Promise<void> {
     api.getStatus(),
     api.platformInfo(),
   ]);
+  if (app.status?.game) void rememberGameRoot();
+}
+
+/** Retient le dossier du jeu lancé quand aucun n'est réglé (une seule fois). */
+async function rememberGameRoot(): Promise<void> {
+  if (!app.settings || app.settings.game_dir) return;
+  try {
+    const s = await api.rememberGameRoot();
+    if (s) app.settings = s;
+  } catch {
+    // Sans effet : le dossier pourra toujours être choisi à la main.
+  }
 }
 
 /** Applique un changement et l'enregistre aussitôt (auto-save). */

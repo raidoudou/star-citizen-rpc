@@ -61,24 +61,52 @@ pub fn paths_from_dir(channel_dir: &Path) -> Option<GamePaths> {
     paths_from_exe(&exe)
 }
 
-/// Dossier d'installation par défaut du canal LIVE (Windows uniquement).
+/// Dossier racine d'installation par défaut (Windows uniquement).
 pub fn default_install_dir() -> Option<PathBuf> {
-    cfg!(windows)
-        .then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"))
+    cfg!(windows).then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen"))
 }
 
-/// Installation ciblée, commune au moteur et à l'écran Télémétrie :
-/// le jeu en cours d'exécution, sinon le dossier configuré (`game_dir`),
-/// sinon le dossier par défaut détecté.
+/// Racine d'installation : `dir` lui-même, ou son parent si `dir` est un
+/// dossier de canal (ancien réglage `.../LIVE`, qui contient `Bin64`).
+pub fn root_of(dir: &Path) -> PathBuf {
+    match paths_from_dir(dir) {
+        Some(p) => p.root,
+        None => dir.to_path_buf(),
+    }
+}
+
+/// Canaux installés sous `root` (dossiers contenant `Bin64/StarCitizen.exe`) :
+/// LIVE, PTU, EPTU, TECH-PREVIEW d'abord, puis les autres par ordre alphabétique.
+pub fn channels_in(root: &Path) -> Vec<GamePaths> {
+    const ORDER: [&str; 4] = ["LIVE", "PTU", "EPTU", "TECH-PREVIEW"];
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut found: Vec<GamePaths> = entries
+        .filter_map(|e| paths_from_dir(&e.ok()?.path()))
+        .collect();
+    found.sort_by_key(|p| {
+        let rank = ORDER
+            .iter()
+            .position(|c| *c == p.channel)
+            .unwrap_or(ORDER.len());
+        (rank, p.channel.clone())
+    });
+    found
+}
+
+/// Installation ciblée par le moteur : le jeu en cours d'exécution, sinon le
+/// premier canal du dossier configuré (`game_dir`), sinon du dossier par défaut.
 pub fn resolve_install(
     running_exe: Option<&Path>,
     game_dir: Option<&Path>,
     default_dir: Option<&Path>,
 ) -> Option<GamePaths> {
+    let first_in = |dir: &Path| channels_in(&root_of(dir)).into_iter().next();
     running_exe
         .and_then(paths_from_exe)
-        .or_else(|| game_dir.and_then(paths_from_dir))
-        .or_else(|| default_dir.and_then(paths_from_dir))
+        .or_else(|| game_dir.and_then(first_in))
+        .or_else(|| default_dir.and_then(first_in))
 }
 
 /// Source de découverte du processus de jeu.
@@ -218,6 +246,38 @@ mod tests {
         assert_eq!(p.channel, "EPTU");
         assert_eq!(resolve_install(None, None, None), None);
 
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn channels_in_lists_installed_channels_live_first() {
+        let dir = unique_temp_dir("channels");
+        for c in ["TECH-PREVIEW", "PTU", "LIVE", "EPTU", "HOTFIX"] {
+            fake_install(&dir, c);
+        }
+        fs::create_dir_all(dir.join("Launcher")).unwrap(); // pas de Bin64 : ignoré
+        let names: Vec<String> = channels_in(&dir).into_iter().map(|p| p.channel).collect();
+        assert_eq!(names, ["LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX"]);
+        assert!(channels_in(&dir.join("missing")).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn root_of_accepts_root_or_legacy_channel_dir() {
+        let dir = unique_temp_dir("rootof");
+        let live = fake_install(&dir, "LIVE");
+        assert_eq!(root_of(&dir), dir);
+        assert_eq!(root_of(&live), dir);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn resolve_install_from_root_prefers_live() {
+        let dir = unique_temp_dir("resolveroot");
+        fake_install(&dir, "PTU");
+        fake_install(&dir, "LIVE");
+        let p = resolve_install(None, Some(&dir), None).unwrap();
+        assert_eq!(p.channel, "LIVE");
         fs::remove_dir_all(&dir).unwrap();
     }
 

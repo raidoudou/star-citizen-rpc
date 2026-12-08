@@ -3,26 +3,40 @@
 use std::path::{Path, PathBuf};
 
 use sc_rpc_core::process::{
-    default_install_dir, resolve_install, GamePaths, ProcessProbe, SysinfoProbe,
+    channels_in, default_install_dir, paths_from_exe, root_of, GamePaths, ProcessProbe,
+    SysinfoProbe,
 };
 use sc_rpc_core::settings::Settings;
 
-/// Même ordre que le moteur ([`resolve_install`]) : jeu en cours d'exécution,
-/// réglage `game_dir`, dossier par défaut.
-pub fn resolve_with(
+/// Dossier racine Star Citizen : celui du jeu en cours d'exécution, sinon le
+/// réglage `game_dir`, sinon le dossier par défaut s'il contient un canal.
+pub fn root_with(
     settings: &Settings,
     probe: &mut dyn ProcessProbe,
     default_dir: Option<&Path>,
-) -> Option<GamePaths> {
-    let running = probe.find_game_exe().map(|(exe, _)| exe);
-    resolve_install(
-        running.as_deref(),
-        settings.game_dir.as_deref(),
-        default_dir,
-    )
+) -> Option<PathBuf> {
+    let running = probe
+        .find_game_exe()
+        .and_then(|(exe, _)| paths_from_exe(&exe))
+        .map(|p| p.root);
+    running
+        .or_else(|| settings.game_dir.as_deref().map(root_of))
+        .or_else(|| {
+            default_dir
+                .filter(|d| !channels_in(d).is_empty())
+                .map(Path::to_path_buf)
+        })
 }
 
-pub fn resolve(settings: &Settings) -> Option<GamePaths> {
+/// Racine du jeu en cours d'exécution, s'il y en a un.
+pub fn running_root() -> Option<PathBuf> {
+    let mut probe = SysinfoProbe::new().ok()?;
+    let (exe, _) = probe.find_game_exe()?;
+    paths_from_exe(&exe).map(|p| p.root)
+}
+
+/// Racine et canaux installés, pour l'onglet Télémétrie.
+pub fn resolve(settings: &Settings) -> (Option<PathBuf>, Vec<GamePaths>) {
     struct Never;
     impl ProcessProbe for Never {
         fn find_game_exe(&mut self) -> Option<(PathBuf, std::time::SystemTime)> {
@@ -30,10 +44,20 @@ pub fn resolve(settings: &Settings) -> Option<GamePaths> {
         }
     }
     let default_dir = default_install_dir();
-    match SysinfoProbe::new() {
-        Ok(mut p) => resolve_with(settings, &mut p, default_dir.as_deref()),
-        Err(_) => resolve_with(settings, &mut Never, default_dir.as_deref()),
-    }
+    let root = match SysinfoProbe::new() {
+        Ok(mut p) => root_with(settings, &mut p, default_dir.as_deref()),
+        Err(_) => root_with(settings, &mut Never, default_dir.as_deref()),
+    };
+    let channels = root.as_deref().map(channels_in).unwrap_or_default();
+    (root, channels)
+}
+
+/// Le canal `channel` installé, introuvable → `None`.
+pub fn find_channel(settings: &Settings, channel: &str) -> Option<GamePaths> {
+    resolve(settings)
+        .1
+        .into_iter()
+        .find(|p| p.channel == channel)
 }
 
 #[cfg(test)]
@@ -57,48 +81,48 @@ mod tests {
     }
 
     #[test]
-    fn running_game_wins_over_settings_dir_and_default() {
+    fn running_game_root_wins_over_settings_and_default() {
         let t = tempfile::tempdir().unwrap();
-        let chosen = install(&t.path().join("a"), "PTU");
+        install(&t.path().join("a"), "PTU");
         let running = install(&t.path().join("b"), "LIVE");
-        let default = install(&t.path().join("c"), "LIVE");
+        install(&t.path().join("c"), "LIVE");
         let settings = Settings {
-            game_dir: Some(chosen),
+            game_dir: Some(t.path().join("a")),
             ..Settings::default_fr()
         };
         let mut probe = FakeProbe(Some(running.join("Bin64").join("StarCitizen.exe")));
-        let p = resolve_with(&settings, &mut probe, Some(&default)).unwrap();
-        assert_eq!(p.channel, "LIVE");
-        assert_eq!(p.root, t.path().join("b"));
+        let default = t.path().join("c");
+        let root = root_with(&settings, &mut probe, Some(&default)).unwrap();
+        assert_eq!(root, t.path().join("b"));
         // sans jeu lancé : le dossier configuré
-        let p = resolve_with(&settings, &mut FakeProbe(None), Some(&default)).unwrap();
-        assert_eq!(p.channel, "PTU");
+        let root = root_with(&settings, &mut FakeProbe(None), Some(&default)).unwrap();
+        assert_eq!(root, t.path().join("a"));
+        // sans réglage : le dossier par défaut
+        let none = Settings::default_fr();
+        let root = root_with(&none, &mut FakeProbe(None), Some(&default)).unwrap();
+        assert_eq!(root, default);
     }
 
     #[test]
-    fn running_game_wins_over_default() {
+    fn legacy_channel_dir_setting_maps_to_its_root() {
         let t = tempfile::tempdir().unwrap();
-        let running = install(&t.path().join("b"), "EPTU");
-        let default = install(&t.path().join("c"), "LIVE");
-        let mut probe = FakeProbe(Some(running.join("Bin64").join("StarCitizen.exe")));
-        let p = resolve_with(&Settings::default_fr(), &mut probe, Some(&default)).unwrap();
-        assert_eq!(p.channel, "EPTU");
-    }
-
-    #[test]
-    fn invalid_settings_dir_falls_through_to_default() {
-        let t = tempfile::tempdir().unwrap();
-        let default = install(&t.path().join("c"), "LIVE");
+        let live = install(t.path(), "LIVE");
+        install(t.path(), "PTU");
         let settings = Settings {
-            game_dir: Some(t.path().join("missing")),
+            game_dir: Some(live),
             ..Settings::default_fr()
         };
-        let p = resolve_with(&settings, &mut FakeProbe(None), Some(&default)).unwrap();
-        assert_eq!(p.channel, "LIVE");
+        let root = root_with(&settings, &mut FakeProbe(None), None).unwrap();
+        assert_eq!(root, t.path());
+        let names: Vec<_> = channels_in(&root).into_iter().map(|p| p.channel).collect();
+        assert_eq!(names, ["LIVE", "PTU"]);
     }
 
     #[test]
-    fn nothing_found_is_none() {
-        assert!(resolve_with(&Settings::default_fr(), &mut FakeProbe(None), None).is_none());
+    fn empty_default_dir_is_none() {
+        let t = tempfile::tempdir().unwrap();
+        let none = Settings::default_fr();
+        assert!(root_with(&none, &mut FakeProbe(None), Some(t.path())).is_none());
+        assert!(root_with(&none, &mut FakeProbe(None), None).is_none());
     }
 }

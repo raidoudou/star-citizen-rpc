@@ -1,28 +1,30 @@
 <script lang="ts">
-  import { api, asCmdError, type CmdError, type TelemetryStatus } from "./api";
+  import { api, asCmdError, type CmdError, type TelemetryOverview, type TelemetryStatus } from "./api";
   import ErrorBox from "./ErrorBox.svelte";
   import { app, t, update } from "./store.svelte";
 
-  let tele = $state<TelemetryStatus | null>(null);
-  let busy = $state(false);
+  let overview = $state<TelemetryOverview | null>(null);
+  let busy = $state<string | null>(null);
   let error = $state<CmdError | null>(null);
   let message = $state<string | null>(null);
 
   const isWindows = $derived(app.info?.os === "windows");
+
   // Hors Windows, seules les variables du script de lancement comptent : on ignore `env_enabled`.
-  const level = $derived.by(() => {
-    if (!tele) return "unknown";
+  function level(tele: TelemetryStatus): "on" | "partial" | "off" {
     const env = isWindows ? tele.env_enabled : true;
     if (tele.cfg_enabled && env) return "on";
     if (tele.cfg_enabled || (isWindows && tele.env_enabled)) return "partial";
     return "off";
-  });
+  }
+
+  const label = (channel: string) => (channel === "TECH-PREVIEW" ? "Tech Preview" : channel);
 
   async function refresh() {
     try {
-      tele = await api.telemetryStatus();
+      overview = await api.telemetryOverview();
     } catch (e) {
-      tele = null;
+      overview = null;
       error = asCmdError(e);
     }
   }
@@ -34,8 +36,8 @@
     refresh();
   });
 
-  async function run(action: () => Promise<void>) {
-    busy = true;
+  async function run(channel: string, action: () => Promise<void>) {
+    busy = channel;
     error = null;
     message = null;
     try {
@@ -43,20 +45,20 @@
     } catch (e) {
       error = asCmdError(e);
     } finally {
-      busy = false;
+      busy = null;
       await refresh();
     }
   }
 
-  const enable = () =>
-    run(async () => {
-      await api.enableTelemetry();
-      message = t("tele.restart");
+  const enable = (channel: string) =>
+    run(channel, async () => {
+      const report = await api.enableTelemetry(channel);
+      message = report.needs_launcher_restart ? t("tele.restart") : t("tele.enabled_done");
     });
 
-  const disable = () =>
-    run(async () => {
-      await api.disableTelemetry();
+  const disable = (channel: string) =>
+    run(channel, async () => {
+      await api.disableTelemetry(channel);
       message = t("tele.disabled_done");
     });
 
@@ -82,26 +84,10 @@
   <p class="notice">{t("app.unofficial")}</p>
 </section>
 
-<section class="status-line">
-  <span class="label">{t("tele.state")}</span>
-  <span class="pill {level}">{t(`tele.state_${level}`)}</span>
-  {#if tele?.port}<span class="muted">:{tele.port}</span>{/if}
-</section>
-
-<div class="actions">
-  <button class="primary" disabled={busy || level === "on"} onclick={enable}>{t("tele.enable")}</button>
-  <button disabled={busy || level === "off" || level === "unknown"} onclick={disable}>
-    {t("tele.disable")}
-  </button>
-</div>
-
-{#if message}<p class="ok-msg" role="status">{message}</p>{/if}
-{#if error}<ErrorBox {error} />{/if}
-
 <section>
   <h2>{t("tele.game_dir")}</h2>
   <div class="dir">
-    <code>{app.settings?.game_dir ?? t("tele.game_dir_auto")}</code>
+    <code>{overview?.root ?? t("tele.game_dir_none")}</code>
   </div>
   <div class="actions">
     <button onclick={pick}>{t("tele.pick")}</button>
@@ -111,6 +97,35 @@
   </div>
   <p class="muted small">{t("tele.pick_hint")}</p>
 </section>
+
+<section>
+  <h2>{t("tele.channels")}</h2>
+  {#if overview && overview.channels.length > 0}
+    <ul class="channel-rows">
+      {#each overview.channels as tele (tele.channel)}
+        {@const lv = level(tele)}
+        <li>
+          <span class="channel-name">{label(tele.channel)}</span>
+          <span class="pill {lv}">{t(`tele.state_${lv}`)}</span>
+          {#if tele.port}<span class="muted">:{tele.port}</span>{/if}
+          <span class="actions">
+            <button class="primary" disabled={busy !== null || lv === "on"} onclick={() => enable(tele.channel)}>
+              {t("tele.enable")}
+            </button>
+            <button disabled={busy !== null || lv === "off"} onclick={() => disable(tele.channel)}>
+              {t("tele.disable")}
+            </button>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="muted">{t("tele.no_channels")}</p>
+  {/if}
+</section>
+
+{#if message}<p class="ok-msg" role="status">{message}</p>{/if}
+{#if error}<ErrorBox {error} />{/if}
 
 {#if !isWindows && app.info}
   <section>

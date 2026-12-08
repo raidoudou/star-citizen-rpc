@@ -4,7 +4,7 @@
 //! n'est joint que dans `details` (affiché dans une section repliable).
 
 use sc_rpc_core::engine::EngineStatus;
-use sc_rpc_core::process::paths_from_dir;
+use sc_rpc_core::process::{channels_in, root_of};
 use sc_rpc_core::settings::Settings;
 use sc_rpc_core::setup::{self, SetupReport, SetupStatus};
 use serde::Serialize;
@@ -40,19 +40,29 @@ impl CmdError {
 
 #[derive(Debug, Serialize)]
 pub struct TelemetryStatus {
+    /// Canal (`LIVE`, `PTU`, ...), tel que le dossier est nommé.
+    pub channel: String,
     pub cfg_enabled: bool,
     pub env_enabled: bool,
     pub port: Option<u16>,
 }
 
-impl From<SetupStatus> for TelemetryStatus {
-    fn from(s: SetupStatus) -> Self {
+impl TelemetryStatus {
+    fn new(channel: String, s: SetupStatus) -> Self {
         TelemetryStatus {
+            channel,
             cfg_enabled: s.cfg_enabled,
             env_enabled: s.env_enabled,
             port: s.port,
         }
     }
+}
+
+/// Dossier racine Star Citizen et état de la télémétrie de chaque canal installé.
+#[derive(Debug, Serialize)]
+pub struct TelemetryOverview {
+    pub root: Option<String>,
+    pub channels: Vec<TelemetryStatus>,
 }
 
 #[derive(Debug, Serialize)]
@@ -144,29 +154,57 @@ pub fn platform_info(state: State<'_, AppState>) -> PlatformInfo {
 }
 
 #[tauri::command(async)]
-pub fn telemetry_status(state: State<'_, AppState>) -> Option<TelemetryStatus> {
-    let paths = game_paths::resolve(&state.settings())?;
-    Some(setup::status(&paths, &user_env()).into())
+pub fn telemetry_overview(state: State<'_, AppState>) -> TelemetryOverview {
+    let (root, channels) = game_paths::resolve(&state.settings());
+    let env = user_env();
+    TelemetryOverview {
+        root: root.map(|r| r.to_string_lossy().into_owned()),
+        channels: channels
+            .into_iter()
+            .map(|p| {
+                let status = setup::status(&p, &env);
+                TelemetryStatus::new(p.channel, status)
+            })
+            .collect(),
+    }
 }
 
 #[tauri::command(async)]
-pub fn enable_telemetry(state: State<'_, AppState>) -> Result<TelemetryReport, CmdError> {
-    let paths =
-        game_paths::resolve(&state.settings()).ok_or(CmdError::key("setup.game_not_found"))?;
+pub fn enable_telemetry(
+    state: State<'_, AppState>,
+    channel: String,
+) -> Result<TelemetryReport, CmdError> {
+    let paths = game_paths::find_channel(&state.settings(), &channel)
+        .ok_or(CmdError::key("setup.game_not_found"))?;
     setup::enable(&paths, &mut user_env(), &state.record_path())
         .map(Into::into)
         .map_err(|e| CmdError::with("setup.failed", e))
 }
 
 #[tauri::command(async)]
-pub fn disable_telemetry(state: State<'_, AppState>) -> Result<(), CmdError> {
-    let paths =
-        game_paths::resolve(&state.settings()).ok_or(CmdError::key("setup.game_not_found"))?;
+pub fn disable_telemetry(state: State<'_, AppState>, channel: String) -> Result<(), CmdError> {
+    let paths = game_paths::find_channel(&state.settings(), &channel)
+        .ok_or(CmdError::key("setup.game_not_found"))?;
     setup::disable(&paths, &mut user_env(), &state.record_path())
         .map_err(|e| CmdError::with("setup.failed", e))
 }
 
-/// Ouvre le sélecteur de dossier ; `None` si annulé, erreur si le dossier n'est pas un canal valide.
+/// Mémorise le dossier racine du jeu en cours d'exécution si aucun n'est réglé.
+/// Renvoie les réglages à jour quand ils ont changé.
+#[tauri::command(async)]
+pub fn remember_game_root(state: State<'_, AppState>) -> Option<Settings> {
+    let mut s = state.settings();
+    if s.game_dir.is_some() {
+        return None;
+    }
+    s.game_dir = Some(game_paths::running_root()?);
+    s.save(&state.settings_path()).ok()?;
+    state.apply_settings(s.clone());
+    Some(s)
+}
+
+/// Ouvre le sélecteur de dossier ; `None` si annulé. Accepte le dossier racine
+/// Star Citizen ou un dossier de canal, et renvoie la racine.
 #[tauri::command(async)]
 pub fn pick_game_dir(app: AppHandle) -> Result<Option<String>, CmdError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
@@ -175,8 +213,9 @@ pub fn pick_game_dir(app: AppHandle) -> Result<Option<String>, CmdError> {
     let dir = picked
         .into_path()
         .map_err(|e| CmdError::with("setup.invalid_game_dir", e))?;
-    if paths_from_dir(&dir).is_none() {
+    let root = root_of(&dir);
+    if channels_in(&root).is_empty() {
         return Err(CmdError::key("setup.invalid_game_dir"));
     }
-    Ok(Some(dir.to_string_lossy().into_owned()))
+    Ok(Some(root.to_string_lossy().into_owned()))
 }

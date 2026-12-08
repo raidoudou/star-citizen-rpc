@@ -86,10 +86,13 @@ export const FR: Dict = {
   "tele.linux_title": "Linux",
   "tele.linux_hint":
     "Ajoute ces lignes à ton script de lancement du jeu (les variables d'environnement ne sont pas modifiées par l'application) :",
-  "tele.game_dir": "Dossier du jeu",
-  "tele.game_dir_auto": "Détection automatique",
+  "tele.game_dir": "Dossier Star Citizen",
+  "tele.game_dir_none": "Introuvable : choisis le dossier.",
+  "tele.channels": "Versions installées",
+  "tele.no_channels": "Aucune version trouvée. Choisis le dossier Star Citizen ci-dessus.",
+  "tele.enabled_done": "Télémétrie activée. Elle sera active au prochain lancement du jeu.",
   "tele.pick": "Choisir le dossier…",
-  "tele.pick_hint": "Dossier du canal (ex. …/StarCitizen/LIVE), celui qui contient Bin64.",
+  "tele.pick_hint": "Le dossier StarCitizen qui contient LIVE, PTU… Il est retenu automatiquement au premier lancement du jeu.",
   "tele.clear_dir": "Réinitialiser",
 
   "setup.game_not_found":
@@ -185,10 +188,13 @@ export const EN: Dict = {
   "tele.linux_title": "Linux",
   "tele.linux_hint":
     "Add these lines to your game launch script (the app does not change environment variables):",
-  "tele.game_dir": "Game folder",
-  "tele.game_dir_auto": "Automatic detection",
+  "tele.game_dir": "Star Citizen folder",
+  "tele.game_dir_none": "Not found: choose the folder.",
+  "tele.channels": "Installed versions",
+  "tele.no_channels": "No version found. Choose the Star Citizen folder above.",
+  "tele.enabled_done": "Telemetry enabled. It takes effect the next time the game starts.",
   "tele.pick": "Choose folder…",
-  "tele.pick_hint": "Channel folder (e.g. …/StarCitizen/LIVE), the one containing Bin64.",
+  "tele.pick_hint": "The StarCitizen folder that contains LIVE, PTU… It is remembered automatically the first time the game runs.",
   "tele.clear_dir": "Reset",
 
   "setup.game_not_found":
