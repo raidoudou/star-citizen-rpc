@@ -176,7 +176,7 @@ pub fn build_presence(
     let images = data.images.as_ref();
     let ship_image = shown_class
         .map(DataBundle::ship_key)
-        .and_then(|k| images?.url("ships", &k));
+        .and_then(|k| images?.ship_url(&k));
     // The planet only where the player is in the universe and shows where.
     let planet_image = (sim_mode.is_none() && settings.show_zone && !in_menu)
         .then(|| jurisdiction(state))

@@ -177,6 +177,19 @@ impl Images {
         list.contains(key)
             .then(|| format!("{}{folder}/{key}.{ext}", self.base_url))
     }
+
+    /// Photo of a ship from its key, else of its base ship: the last
+    /// `_part` is dropped until a listed key is found
+    /// (`drak_cutlass_black_exec_military` → `drak_cutlass_black`).
+    pub fn ship_url(&self, key: &str) -> Option<String> {
+        let mut k = key;
+        loop {
+            if let Some(url) = self.url("ships", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
 }
 
 /// Image key of a name: lowercase, spaces and dashes as `_`.
@@ -337,7 +350,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 5);
+        assert_eq!(DataBundle::embedded().version, 6);
     }
 
     #[test]
@@ -412,6 +425,23 @@ mod tests {
             DataBundle::parse("{").unwrap_err(),
             DataError::Json(_)
         ));
+    }
+
+    #[test]
+    fn ship_without_photo_falls_back_to_its_base_ship() {
+        let images = DataBundle::embedded().images.unwrap();
+        let base = &images.base_url;
+        assert_eq!(
+            images.ship_url("argo_atls_geo_collector_grad01"),
+            Some(format!("{base}ships/argo_atls_geo.jpg"))
+        );
+        // Its own photo first.
+        assert_eq!(
+            images.ship_url("drak_cutlass_black_exec_stealth"),
+            Some(format!("{base}ships/drak_cutlass_black_exec_stealth.jpg"))
+        );
+        assert_eq!(images.ship_url("drak_unknown_ship"), None);
+        assert_eq!(images.ship_url(""), None);
     }
 
     #[test]
