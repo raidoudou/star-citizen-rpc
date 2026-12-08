@@ -109,6 +109,13 @@ fn number_at(msg: &DynamicMessage, path: &Option<String>) -> Option<f64> {
     }
 }
 
+/// Tronque à la seconde : l'heure d'arrivée ne bouge pas à chaque trame.
+fn whole_seconds(t: SystemTime) -> SystemTime {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| SystemTime::UNIX_EPOCH + Duration::from_secs(d.as_secs()))
+        .unwrap_or(t)
+}
+
 fn enum_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
     enum_name_at(msg, path_of(path)?)
 }
@@ -231,14 +238,24 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         }
     });
 
-    let destination = string_at(msg, &paths.quantum_destination);
+    let destination = string_at(msg, &paths.quantum_destination).filter(|d| !d.trim().is_empty());
     let eta = number_at(msg, &paths.quantum_eta_seconds)
         .filter(|s| s.is_finite() && *s >= 0.0)
-        .and_then(|s| Duration::try_from_secs_f64(s).ok())
-        .map(|d| SystemTime::now() + d);
-    let in_quantum =
-        destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when);
-    let quantum = in_quantum.then_some(Quantum { destination, eta });
+        .and_then(|s| Duration::try_from_secs_f64(s.round()).ok())
+        .map(|d| whole_seconds(SystemTime::now()) + d);
+    // Quand le jeu expose l'état du saut (5.0+), il fait foi : une destination
+    // choisie ou un spool ne sont pas un saut. Sinon, signature des annonciateurs.
+    let in_quantum = match enum_at(msg, &paths.quantum_state) {
+        Some(state) => state.ends_with("_TRAVELING"),
+        None => {
+            destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when)
+        }
+    };
+    let quantum = in_quantum.then_some(Quantum {
+        destination,
+        eta,
+        since: None,
+    });
 
     let flight = if activity == Some(Activity::Flying) {
         let gear = enum_at(msg, &paths.landing_gear).unwrap_or_default();
@@ -304,8 +321,9 @@ mod tests {
             vehicle_class: Some("vehicle.state.class_name".into()),
             vehicle_type: Some("vehicle.state.type".into()),
             is_landed: Some("vehicle.state.flight.state.is_landed".into()),
-            quantum_destination: None,
-            quantum_eta_seconds: None,
+            quantum_destination: Some(QT_DEST.into()),
+            quantum_eta_seconds: Some(QT_ETA.into()),
+            quantum_state: Some(QT_STATE.into()),
             quantum_when: vec![
                 cond(
                     "vehicle.state.annunciators.thr",
@@ -583,10 +601,82 @@ mod tests {
             s.quantum,
             Some(Quantum {
                 destination: None,
-                eta: None
+                eta: None,
+                since: None,
             })
         );
         assert_eq!(s.activity, Some(Activity::Flying));
+    }
+
+    const QT_STATE: &str = "vehicle.state.quantum_travel.state";
+    const QT_DEST: &str = "vehicle.state.quantum_travel.destination.display_name";
+    const QT_ETA: &str = "vehicle.state.quantum_travel.eta_seconds";
+
+    /// Bloc `quantum_travel` de la 5.0 : état, destination, temps restant.
+    fn with_quantum_travel(
+        mut msg: DynamicMessage,
+        state: &str,
+        dest: Option<&str>,
+        eta: Option<f32>,
+    ) -> DynamicMessage {
+        let v = enum_value(&msg, QT_STATE, state);
+        set_path(&mut msg, QT_STATE, v);
+        if let Some(d) = dest {
+            set_path(&mut msg, QT_DEST, Value::String(d.into()));
+        }
+        if let Some(e) = eta {
+            set_path(&mut msg, QT_ETA, Value::F32(e));
+        }
+        msg
+    }
+
+    #[test]
+    fn quantum_travel_state_gives_destination_and_eta() {
+        let before = SystemTime::now();
+        let msg = with_quantum_travel(
+            flying(),
+            "QUANTUM_TRAVEL_STATE_TRAVELING",
+            Some("Hurston"),
+            Some(42.4),
+        );
+        let q = snapshot(&msg, &paths(), false).quantum.unwrap();
+        assert_eq!(q.destination.as_deref(), Some("Hurston"));
+        let eta = q.eta.unwrap();
+        // Arrondi à la seconde : 42 s après maintenant, à la seconde près.
+        let ahead = eta.duration_since(before).unwrap_or_default().as_secs();
+        assert!((40..=43).contains(&ahead), "{ahead}");
+        assert_eq!(
+            eta.duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos(),
+            0
+        );
+    }
+
+    #[test]
+    fn quantum_travel_state_overrides_the_signature() {
+        // Destination choisie, moteur en charge : pas encore un saut, même si
+        // les annonciateurs ressemblent à la signature.
+        for state in [
+            "QUANTUM_TRAVEL_STATE_IDLE",
+            "QUANTUM_TRAVEL_STATE_ALIGNING",
+            "QUANTUM_TRAVEL_STATE_COOLDOWN",
+            "QUANTUM_TRAVEL_STATE_OFF",
+        ] {
+            let msg = with_quantum_travel(
+                flying_with(MAJOR_ON, false, false),
+                state,
+                Some("Hurston"),
+                Some(30.0),
+            );
+            assert_eq!(snapshot(&msg, &paths(), false).quantum, None, "{state}");
+        }
+        // En saut sans ETA ni destination : saut quand même.
+        let msg = with_quantum_travel(flying(), "QUANTUM_TRAVEL_STATE_TRAVELING", None, None);
+        assert_eq!(
+            snapshot(&msg, &paths(), false).quantum,
+            Some(Quantum::default())
+        );
     }
 
     #[test]

@@ -113,6 +113,13 @@ pub fn quantum(lang: Lang) -> &'static str {
     }
 }
 
+pub fn quantum_to(lang: Lang, destination: &str) -> String {
+    match lang {
+        Lang::Fr => format!("Saut quantique vers {destination}"),
+        Lang::En => format!("Quantum travel to {destination}"),
+    }
+}
+
 pub fn citizen_handle(lang: Lang, handle: &str) -> String {
     match lang {
         Lang::Fr => format!("Citoyen : {handle}"),

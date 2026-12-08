@@ -111,6 +111,7 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
         quantum: sourced(Quantum {
             destination: None,
             eta: Some(now + Duration::from_secs(42)),
+            since: Some(now),
         }),
         region: sourced("euw1".to_string()),
         handle: sourced("Citizen".to_string()),

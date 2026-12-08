@@ -565,7 +565,9 @@ impl Core {
             Source::Telemetry,
             now,
         );
-        set(&mut s.quantum, snap.quantum, Source::Telemetry, now);
+        let prev = s.quantum.as_ref().map(|q| &q.value);
+        let quantum = snap.quantum.map(|q| q.continued(prev, SystemTime::now()));
+        set(&mut s.quantum, quantum, Source::Telemetry, now);
         set(&mut s.flight, snap.flight, Source::Telemetry, now);
         for signal in snap.signals {
             match signal {

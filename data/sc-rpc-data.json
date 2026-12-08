@@ -24,8 +24,9 @@
     "vehicle_class": "vehicle.state.class_name",
     "vehicle_type": "vehicle.state.type",
     "is_landed": "vehicle.state.flight.state.is_landed",
-    "quantum_destination": null,
-    "quantum_eta_seconds": null,
+    "quantum_destination": "vehicle.state.quantum_travel.destination.display_name",
+    "quantum_eta_seconds": "vehicle.state.quantum_travel.eta_seconds",
+    "quantum_state": "vehicle.state.quantum_travel.state",
     "quantum_when": [
       { "path": "vehicle.state.annunciators.thr", "is": "ANNUNCIATOR_STATE_MAJOR_ON" },
       { "path": "vehicle.state.flight.settings.ifcs_esp.active", "is": "false" },

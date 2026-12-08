@@ -91,6 +91,30 @@ pub enum Zone {
 pub struct Quantum {
     pub destination: Option<String>,
     pub eta: Option<SystemTime>,
+    /// Début du saut, posé par le moteur quand il commence.
+    pub since: Option<SystemTime>,
+}
+
+/// Écart d'ETA en dessous duquel on garde l'heure d'arrivée déjà affichée.
+const ETA_JITTER: Duration = Duration::from_secs(3);
+
+impl Quantum {
+    /// Suite du saut `prev` (même saut si `prev` existe) : garde l'instant de
+    /// départ, et l'heure d'arrivée tant qu'elle ne bouge que de quelques
+    /// secondes, pour ne pas renvoyer la présence à chaque trame.
+    pub fn continued(mut self, prev: Option<&Quantum>, now: SystemTime) -> Quantum {
+        self.since = prev.and_then(|p| p.since).or(Some(now));
+        if let (Some(new), Some(old)) = (self.eta, prev.and_then(|p| p.eta)) {
+            let gap = new
+                .duration_since(old)
+                .or_else(|_| old.duration_since(new))
+                .unwrap_or_default();
+            if gap < ETA_JITTER {
+                self.eta = Some(old);
+            }
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -332,6 +356,34 @@ mod tests {
     }
 
     #[test]
+    fn quantum_keeps_its_start_and_a_steady_eta() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let first = Quantum {
+            eta: Some(t0 + Duration::from_secs(60)),
+            ..Quantum::default()
+        }
+        .continued(None, t0);
+        assert_eq!(first.since, Some(t0));
+
+        let later = t0 + Duration::from_secs(5);
+        let jitter = Quantum {
+            eta: Some(t0 + Duration::from_secs(62)),
+            ..Quantum::default()
+        }
+        .continued(Some(&first), later);
+        assert_eq!(jitter.since, Some(t0));
+        assert_eq!(jitter.eta, Some(t0 + Duration::from_secs(60)));
+
+        let rerouted = Quantum {
+            eta: Some(t0 + Duration::from_secs(90)),
+            ..Quantum::default()
+        }
+        .continued(Some(&jitter), later);
+        assert_eq!(rerouted.eta, Some(t0 + Duration::from_secs(90)));
+        assert_eq!(rerouted.since, Some(t0));
+    }
+
+    #[test]
     fn quantum_expires_30s_after_eta() {
         let t0 = Instant::now();
         let eta = SystemTime::now();
@@ -339,6 +391,7 @@ mod tests {
         let q = Quantum {
             destination: Some("Lorville".into()),
             eta: Some(eta),
+            since: None,
         };
         set(&mut st.quantum, Some(q), Source::Telemetry, t0);
         st.expire(eta + Duration::from_secs(29));

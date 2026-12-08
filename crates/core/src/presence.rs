@@ -71,10 +71,11 @@ pub fn build_presence(
         details = activity_label(state, lang).map(str::to_string);
     }
     let mut status = flight_status(state, settings, from_ship, lang);
-    if let (Some(d), Some(s)) = (&mut details, status) {
-        d.push_str(" · ");
-        d.push_str(s);
-        status = None;
+    if let Some(d) = &mut details {
+        if let Some(s) = status.take() {
+            d.push_str(" · ");
+            d.push_str(&s);
+        }
     }
 
     let mut chunks: Vec<String> = Vec::new();
@@ -112,9 +113,7 @@ pub fn build_presence(
         }
     }
     // No first line to follow: the flight status stays on the second.
-    if let Some(s) = status {
-        chunks.push(s.to_string());
-    }
+    chunks.extend(status);
     let in_menu = matches!(
         state.mode.as_ref().map(|m| m.value),
         Some(GameMode::MainMenu)
@@ -148,15 +147,14 @@ pub fn build_presence(
         details = Some(i18n::in_game(lang).to_string());
     }
 
-    let eta = if settings.show_quantum {
-        quantum.and_then(|q| q.eta)
-    } else {
-        None
-    };
-    let (start, end) = match eta {
-        Some(eta) => (None, Some(eta)),
-        None if settings.show_session_time => (state.session_start, None),
-        None => (None, None),
+    // En saut : compte à rebours jusqu'à l'arrivée si le jeu la donne, sinon
+    // temps écoulé depuis le départ. Hors saut, retour au temps de session.
+    let jump = quantum.filter(|_| settings.show_quantum);
+    let (start, end) = match (jump.and_then(|q| q.eta), jump.and_then(|q| q.since)) {
+        (Some(eta), _) => (None, Some(eta)),
+        (None, Some(since)) => (Some(since), None),
+        (None, None) if settings.show_session_time => (state.session_start, None),
+        (None, None) => (None, None),
     };
 
     let large_image = large_image(state).to_string();
@@ -203,15 +201,20 @@ fn flight_status(
     settings: &Settings,
     from_ship: bool,
     lang: Lang,
-) -> Option<&'static str> {
+) -> Option<String> {
     if state.life.is_some() && settings.show_life
         || state.in_prison && settings.show_prison
         || state.sim_mode.is_some() && settings.show_activity
     {
         return None;
     }
-    if settings.show_quantum && state.quantum.is_some() {
-        return Some(i18n::quantum(lang));
+    if settings.show_quantum {
+        if let Some(q) = &state.quantum {
+            return Some(match &q.value.destination {
+                Some(dest) => i18n::quantum_to(lang, dest),
+                None => i18n::quantum(lang).to_string(),
+            });
+        }
     }
     if !settings.show_flight {
         return None;
@@ -219,7 +222,7 @@ fn flight_status(
     let activity = state.activity.as_ref().map(|a| a.value);
     // Sans vaisseau affiché, l'activité « Landed » le dit déjà.
     if activity == Some(Activity::Landed) && from_ship {
-        return Some(i18n::activity(lang, Activity::Landed));
+        return Some(i18n::activity(lang, Activity::Landed).to_string());
     }
     if activity != Some(Activity::Flying) || !(from_ship || settings.show_activity) {
         return None;
@@ -227,7 +230,7 @@ fn flight_status(
     state
         .flight
         .as_ref()
-        .map(|f| i18n::flight_phase(lang, f.value))
+        .map(|f| i18n::flight_phase(lang, f.value).to_string())
 }
 
 fn activity_label(state: &PlayerState, lang: Lang) -> Option<&'static str> {
@@ -311,9 +314,46 @@ mod tests {
             quantum: sourced(Quantum {
                 destination: None,
                 eta: Some(t()),
+                since: None,
             }),
             ..running()
         }
+    }
+
+    #[test]
+    fn quantum_timer_then_back_to_session_time() {
+        let jump_start = t() + Duration::from_secs(600);
+        let s = Settings::default_fr();
+
+        // LIVE : pas d'ETA, le chrono part du début du saut.
+        let mut st = flying_perseus();
+        st.quantum = sourced(Quantum {
+            since: Some(jump_start),
+            ..Quantum::default()
+        });
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!((a.start, a.end), (Some(jump_start), None));
+
+        // 5.0 : compte à rebours et destination.
+        st.quantum = sourced(Quantum {
+            destination: Some("Hurston".into()),
+            eta: Some(jump_start + Duration::from_secs(90)),
+            since: Some(jump_start),
+        });
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!(
+            (a.start, a.end),
+            (None, Some(jump_start + Duration::from_secs(90)))
+        );
+        assert_eq!(
+            a.details.as_deref(),
+            Some("Pilots a Perseus · Quantum travel to Hurston")
+        );
+
+        // Arrivée : retour au temps de jeu écoulé.
+        st.quantum = None;
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert_eq!((a.start, a.end), (Some(t()), None));
     }
 
     fn data() -> DataBundle {

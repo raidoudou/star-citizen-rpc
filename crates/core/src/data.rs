@@ -89,6 +89,10 @@ pub struct TelemetryPaths {
     /// tiennent (la télémétrie n'a pas de champ « en quantum »). Vide = jamais.
     #[serde(default)]
     pub quantum_when: Vec<PathCondition>,
+    /// État du saut quantique (5.0+). S'il est lisible, il fait foi : seul
+    /// `*_TRAVELING` compte comme saut, la signature n'est plus consultée.
+    #[serde(default)]
+    pub quantum_state: Option<String>,
     /// Nom du siège occupé (repère les tourelles et le copilote).
     #[serde(default)]
     pub seat_name: Option<String>,
@@ -188,6 +192,7 @@ impl DataBundle {
             ("is_landed", &p.is_landed),
             ("quantum_destination", &p.quantum_destination),
             ("quantum_eta_seconds", &p.quantum_eta_seconds),
+            ("quantum_state", &p.quantum_state),
             ("seat_name", &p.seat_name),
             ("atmospheric_density", &p.atmospheric_density),
             ("landing_gear", &p.landing_gear),

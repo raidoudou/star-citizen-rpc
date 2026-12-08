@@ -81,6 +81,30 @@ message VehicleState {
   VehicleType type = 3;
   VehicleFlight flight = 4;
   VehicleAnnunciator annunciators = 5;
+  optional VehicleQuantumTravel quantum_travel = 6;
+}
+
+enum QuantumTravelState {
+  QUANTUM_TRAVEL_STATE_UNSPECIFIED = 0;
+  QUANTUM_TRAVEL_STATE_OFF = 1;
+  QUANTUM_TRAVEL_STATE_IDLE = 2;
+  QUANTUM_TRAVEL_STATE_ALIGNING = 3;
+  QUANTUM_TRAVEL_STATE_TRAVELING = 4;
+  QUANTUM_TRAVEL_STATE_COOLDOWN = 5;
+}
+
+message LocationName {
+  string id = 1;
+  string display_name = 2;
+}
+
+message VehicleQuantumTravel {
+  QuantumTravelState state = 1;
+  float spool_ratio = 2;
+  float calibration_ratio = 3;
+  optional LocationName destination = 4;
+  optional float eta_seconds = 5;
+  optional float remaining_distance_m = 6;
 }
 
 message VehicleAnnunciator {
