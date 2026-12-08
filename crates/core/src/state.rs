@@ -76,6 +76,9 @@ pub struct PlayerState {
     pub vehicle_kind: Option<Sourced<VehicleKind>>,
     pub system: Option<Sourced<String>>,
     pub zone: Option<Sourced<Zone>>,
+    /// Dernière juridiction annoncée : le jeu ne la répète pas en sortant
+    /// d'une zone d'armistice, on la restaure donc à partir d'ici.
+    pub last_jurisdiction: Option<String>,
     pub quantum: Option<Sourced<Quantum>>,
     pub region: Option<Sourced<String>>,
     pub handle: Option<Sourced<String>>,

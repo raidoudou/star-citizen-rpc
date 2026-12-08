@@ -107,6 +107,7 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
         vehicle_kind: sourced(VehicleKind::Spaceship),
         system: sourced("Stanton".to_string()),
         zone: sourced(Zone::Jurisdiction("Crusader".to_string())),
+        last_jurisdiction: Some("Crusader".to_string()),
         quantum: sourced(Quantum {
             destination: None,
             eta: Some(now + Duration::from_secs(42)),

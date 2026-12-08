@@ -398,13 +398,23 @@ impl Core {
             LogEvent::ArmisticeEnter => {
                 crate::state::set(&mut s.zone, Some(Zone::Armistice), Source::Log, now)
             }
-            LogEvent::ArmisticeLeave => crate::state::set(&mut s.zone, None, Source::Log, now),
-            LogEvent::JurisdictionEnter { name } => crate::state::set(
-                &mut s.zone,
-                Some(Zone::Jurisdiction(name)),
-                Source::Log,
-                now,
-            ),
+            LogEvent::ArmisticeLeave => {
+                let back = s.last_jurisdiction.clone().map(Zone::Jurisdiction);
+                crate::state::set(&mut s.zone, back, Source::Log, now)
+            }
+            LogEvent::JurisdictionEnter { name } => {
+                s.last_jurisdiction = Some(name.clone());
+                // Still inside an armistice zone: that stays the shown zone.
+                let in_armistice = s.zone.as_ref().is_some_and(|z| z.value == Zone::Armistice);
+                if !in_armistice {
+                    crate::state::set(
+                        &mut s.zone,
+                        Some(Zone::Jurisdiction(name)),
+                        Source::Log,
+                        now,
+                    );
+                }
+            }
             LogEvent::QuantumArrived => crate::state::set(&mut s.quantum, None, Source::Log, now),
             LogEvent::TelemetryPort(p) => self.on_port(p),
             LogEvent::Handle(h) => crate::state::set(&mut s.handle, Some(h), Source::Log, now),
@@ -702,6 +712,20 @@ mod tests {
         assert_eq!(st.game, None);
         assert_eq!(st.log, SourceHealth::Waiting("log.waiting_game".into()));
         assert!(f.transport.0.lock().unwrap().contains(&"clear".to_string()));
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn leaving_armistice_restores_last_jurisdiction() {
+        const JURIS: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered Ungoverned Jurisdiction: \" [1]\n";
+        const ENTER: &str = "<2026-12-01T20:00:07.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entering Armistice Zone - Combat Prohibited: \" [2]\n";
+        const LEAVE: &str = "<2026-12-01T20:00:08.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Leaving Armistice Zone - Caution Advised: \" [3]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{JURIS}{ENTER}{LEAVE}"), settings);
+        wait_for(&mut f.status, |s| state_is(s, "Stanton · Ungoverned")).await;
         f.handle.take().unwrap().shutdown();
     }
 
