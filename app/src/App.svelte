@@ -47,6 +47,11 @@
 
   <footer class="fan-notice">
     <p>{t("app.unofficial")}</p>
+    <!-- Trademark notice required by the RSI Fankit Agreement: kept verbatim, in English. -->
+    <p>
+      Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered
+      trademarks of Cloud Imperium Rights LLC. All rights reserved.
+    </p>
     <p>{t("app.official_site")}</p>
   </footer>
 </main>

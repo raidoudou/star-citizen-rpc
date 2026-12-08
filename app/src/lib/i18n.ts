@@ -5,7 +5,7 @@ export const FR: Dict = {
   "app.title": "SC Rich Presence",
   "app.paused": "Présence en pause",
   "app.unofficial":
-    "Application de fan non officielle, non affiliée au groupe Cloud Imperium. Star Citizen, Squadron 42 et Roberts Space Industries appartiennent à Cloud Imperium Rights LLC et Cloud Imperium Rights Limited.",
+    "Application de fan non officielle, ni approuvée par le groupe Cloud Imperium ou Roberts Space Industries, ni affiliée à eux. Tout le contenu du jeu est sous copyright Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd.",
   "app.official_site": "Site officiel : robertsspaceindustries.com",
 
   "update.available": "Mise à jour disponible :",
@@ -107,7 +107,7 @@ export const EN: Dict = {
   "app.title": "SC Rich Presence",
   "app.paused": "Presence paused",
   "app.unofficial":
-    "Unofficial fan app, not affiliated with the Cloud Imperium group of companies. Star Citizen, Squadron 42 and Roberts Space Industries are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Limited.",
+    "Unofficial fan app, not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.",
   "app.official_site": "Official website: robertsspaceindustries.com",
 
   "update.available": "Update available:",

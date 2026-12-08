@@ -32,7 +32,7 @@
     "targets": ["nsis", "appimage", "deb"],
     "createUpdaterArtifacts": true,
     "shortDescription": "Unofficial Star Citizen fan app for Discord Rich Presence",
-    "longDescription": "Unofficial Star Citizen fan app that shows your in-game activity in your Discord status. Not affiliated with the Cloud Imperium group of companies. Star Citizen, Squadron 42 and Roberts Space Industries are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Limited.",
+    "longDescription": "Unofficial Star Citizen fan app that shows your in-game activity in your Discord status. Not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
