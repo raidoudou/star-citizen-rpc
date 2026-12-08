@@ -516,6 +516,11 @@ impl Core {
                 }
             }
             LogEvent::LocalDeath => s.mark_dead(SystemTime::now()),
+            LogEvent::ActorDead { victim } => {
+                if s.handle.as_ref().is_some_and(|h| h.value == victim) {
+                    s.mark_dead(SystemTime::now());
+                }
+            }
             LogEvent::ContractAccepted { mission } => {
                 if mission.chars().any(|c| c != '0' && c != '-') {
                     s.contracts.insert(mission);

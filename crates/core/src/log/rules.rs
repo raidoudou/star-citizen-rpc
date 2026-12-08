@@ -17,6 +17,7 @@ pub enum LogEvent {
     VehicleControlReleased { class: String },
     ActorDeath { victim: String, killer: String },
     LocalDeath,
+    ActorDead { victim: String },
     ContractAccepted { mission: String },
     ContractEnded { mission: String },
     GameRules { rules: String },
@@ -83,6 +84,9 @@ impl LogRules {
                 killer: group("killer")?,
             },
             LogEventKind::LocalDeath => LogEvent::LocalDeath,
+            LogEventKind::ActorDead => LogEvent::ActorDead {
+                victim: group("victim")?,
+            },
             LogEventKind::ContractAccepted => LogEvent::ContractAccepted {
                 mission: group("mission")?,
             },
@@ -206,6 +210,14 @@ mod tests {
             ),
             (
                 "<2026-12-08T15:20:46.411Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Standby, Local Emergency Services Are En Route: \" [40] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
+                LocalRespawning,
+            ),
+            (
+                "<2026-12-08T15:39:13.674Z> [Notice] <[ActorState] Dead> [ACTOR STATE][CSCActorControlStateDead::PrePhysicsUpdate] Actor 'raidstone' [205621716509] ejected from zone 'AEGS_Sabre_Raven_EX_975966783020' [975966783020] to zone 'OOC_Stanton_4b_Clio' [926796228075] due to previous zone being in a destroyed vehicle with detached interior. [Team_ActorFeatures][Actor]".into(),
+                ActorDead { victim: "raidstone".into() },
+            ),
+            (
+                "<2026-12-08T15:39:45.591Z> [Notice] <Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_926072558587 - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name 'Body_ItemPort'".into(),
                 LocalRespawning,
             ),
             (

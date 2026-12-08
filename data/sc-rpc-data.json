@@ -18,6 +18,8 @@
     { "id": "game_rules", "event": "game_rules", "pattern": "<Context Establisher Done> .*gamerules=\"(?P<rules>[^\"]+)\"" },
     { "id": "inventory_location", "event": "inventory_location", "pattern": "<RequestLocationInventory> .*requested inventory for Location\\[(?P<location>[^\\]]+)\\]" },
     { "id": "local_downed", "event": "local_downed", "pattern": "Added notification \"Incapacitated:" },
+    { "id": "actor_dead", "event": "actor_dead", "pattern": "<\\[ActorState\\] Dead> .*Actor '(?P<victim>[^']+)'" },
+    { "id": "corpse_left", "event": "local_respawning", "pattern": "<Adding non kept item \\[CSCActorCorpseUtils::" },
     { "id": "local_respawning", "event": "local_respawning", "pattern": "Added notification \"Standby, Local Emergency Services Are En Route" },
     { "id": "local_spawned", "event": "local_spawned", "pattern": "\\[CSessionManager::OnClientSpawned\\] Spawned!" },
     { "id": "local_healed", "event": "local_healed", "pattern": "Added notification \"Medical Bed: The bed has restored your health" }

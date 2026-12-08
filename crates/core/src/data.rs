@@ -40,6 +40,8 @@ pub enum LogEventKind {
     ActorDeath,
     /// Le personnage du joueur local meurt.
     LocalDeath,
+    /// Un personnage passe à l'état mort (comparé au pseudo).
+    ActorDead,
     ContractAccepted,
     /// Contrat terminé, échoué ou abandonné.
     ContractEnded,
@@ -67,6 +69,7 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::Handle => &["handle"],
         LogEventKind::VehicleControlReleased => &["class"],
         LogEventKind::ActorDeath => &["victim", "killer"],
+        LogEventKind::ActorDead => &["victim"],
         LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
         LogEventKind::GameRules => &["rules"],
         LogEventKind::InventoryLocation => &["location"],
