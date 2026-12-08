@@ -1,14 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1024" height="1024">
   <!-- Floating astronaut, seen from the front. Same grid and stroke as onfoot.svg. -->
-  <defs>
-    <mask id="visor">
-      <rect width="24" height="24" fill="#fff"/>
-      <rect x="10.0" y="4.2" width="4.0" height="2.2" rx="1.1" fill="#000"/>
-    </mask>
-  </defs>
   <g transform="rotate(-30 12 12)">
-    <!-- helmet with visor, suit -->
-    <circle cx="12" cy="5.2" r="3.0" fill="#fff" mask="url(#visor)"/>
+    <!-- helmet, suit -->
+    <circle cx="12" cy="5.2" r="3.0" fill="#fff"/>
     <rect x="9.3" y="8.6" width="5.4" height="6.2" rx="2.0" fill="#fff"/>
     <!-- limbs -->
     <g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
