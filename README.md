@@ -6,6 +6,8 @@ A community, open-source (MIT) app that shows what you are doing in Star Citizen
 
 *Screenshot coming soon (`docs/screenshot.png` does not exist yet).*
 
+<p align="center"><img src="assets/fankit/made-by-the-community.webp" alt="Made by the Community" width="140"></p>
+
 > **This is an unofficial Star Citizen fan site, not affiliated with the Cloud Imperium group of companies. All content on this site not authored by its host or users are property of their respective owners.**
 >
 > Star Citizen, Squadron 42 and Roberts Space Industries are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Limited. The official website is [robertsspaceindustries.com](https://robertsspaceindustries.com). This project follows the [Star Citizen Fankit and Fandom FAQ](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ): it is free and non-commercial, with no paid version, donations or ads.
