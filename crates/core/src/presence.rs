@@ -54,6 +54,14 @@ pub fn build_presence(
     }
 
     let mut chunks: Vec<String> = Vec::new();
+    let channel = state
+        .channel
+        .as_deref()
+        .filter(|c| settings.show_channel.iter().any(|s| s == c))
+        .map(channel_label);
+    if let Some(c) = &channel {
+        chunks.push(c.clone());
+    }
     if settings.show_system {
         if let Some(s) = &state.system {
             chunks.push(s.value.clone());
@@ -115,7 +123,9 @@ pub fn build_presence(
 
     let large_image = large_image(state).to_string();
     let known = ship.as_ref().and_then(|(_, info)| *info);
-    let large_text = known.map(|i| format!("{} — {}", i.name, i.manufacturer));
+    let large_text = known
+        .map(|i| format!("{} — {}", i.name, i.manufacturer))
+        .or_else(|| channel.map(|c| format!("Star Citizen {c}")));
     let small_image = known.map(|i| format!("mfr_{}", i.mfr_code));
 
     let mut buttons = Vec::new();
@@ -156,6 +166,14 @@ fn activity_label(state: &PlayerState, lang: Lang) -> Option<&'static str> {
         Some(GameMode::MainMenu) => Some(i18n::main_menu(lang)),
         Some(GameMode::Universe) => Some(i18n::universe(lang)),
         None => None,
+    }
+}
+
+/// Nom affiché d'un canal : `TECH-PREVIEW` → `Tech Preview`, les autres tels quels.
+fn channel_label(channel: &str) -> String {
+    match channel {
+        "TECH-PREVIEW" => "Tech Preview".to_string(),
+        c => c.to_string(),
     }
 }
 
@@ -336,6 +354,44 @@ mod tests {
             a.state.as_deref(),
             Some("Nyx · Ungoverned · Citizen: raidstone")
         );
+    }
+
+    #[test]
+    fn channel_tag_only_for_checked_channels() {
+        let on = |channel: &str| PlayerState {
+            channel: Some(channel.to_string()),
+            mode: sourced(GameMode::Universe),
+            system: sourced("Nyx".to_string()),
+            ..running()
+        };
+        let s = Settings::default_fr();
+        // Default: every channel except LIVE is tagged.
+        let a = build_presence(&on("PTU"), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("PTU · Nyx"));
+        assert_eq!(a.large_text.as_deref(), Some("Star Citizen PTU"));
+        let a = build_presence(&on("TECH-PREVIEW"), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Tech Preview · Nyx"));
+        let a = build_presence(&on("LIVE"), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Nyx"));
+        assert_eq!(a.large_text, None);
+
+        // Only the channels the user checked.
+        let live_only = Settings {
+            show_channel: vec!["LIVE".into()],
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&on("LIVE"), &live_only, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("LIVE · Nyx"));
+        let a = build_presence(&on("PTU"), &live_only, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Nyx"));
+
+        // With a known activity the tag goes to the second line.
+        let flying = PlayerState {
+            channel: Some("PTU".into()),
+            ..flying_perseus()
+        };
+        let a = build_presence(&flying, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("PTU · Stanton · Quantum travel"));
     }
 
     #[test]

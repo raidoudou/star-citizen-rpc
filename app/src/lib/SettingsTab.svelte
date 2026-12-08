@@ -26,6 +26,17 @@
   // Infos que seule la télémétrie du jeu fournit (Game.log ne les contient pas).
   const needsTelemetry = new Set<BoolKey>(["show_ship", "show_role", "show_quantum", "show_uec"]);
 
+  const channels: [string, string][] = [
+    ["LIVE", "LIVE"],
+    ["PTU", "PTU"],
+    ["EPTU", "EPTU"],
+    ["TECH-PREVIEW", "Tech Preview"],
+  ];
+
+  function toggleChannel(list: string[], channel: string, on: boolean) {
+    update({ show_channel: on ? [...list, channel] : list.filter((c) => c !== channel) });
+  }
+
   const s = $derived(app.settings);
 </script>
 
@@ -53,6 +64,19 @@
           {/if}
         </li>
       {/each}
+      <li class="channels">
+        <span>{t("settings.show_channel")}</span>
+        {#each channels as [id, label] (id)}
+          <label>
+            <input
+              type="checkbox"
+              checked={s.show_channel.includes(id)}
+              onchange={(e) => toggleChannel(s.show_channel, id, e.currentTarget.checked)}
+            />
+            <span>{label}</span>
+          </label>
+        {/each}
+      </li>
     </ul>
   </section>
 

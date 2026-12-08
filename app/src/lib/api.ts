@@ -15,6 +15,8 @@ export interface Settings {
   show_handle: boolean;
   show_profile_button: boolean;
   show_uec: boolean;
+  /** Canaux dont le nom est affiché (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
+  show_channel: string[];
   org_url: string | null;
   autostart: boolean;
   game_dir: string | null;
