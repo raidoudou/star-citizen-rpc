@@ -11,7 +11,8 @@ const QUANTUM_GRACE: Duration = Duration::from_secs(30);
 
 /// Filets de sécurité si aucune réapparition n'est signalée.
 const DOWNED_MAX: Duration = Duration::from_secs(5 * 60);
-const DEAD_MAX: Duration = Duration::from_secs(2 * 60);
+const DEAD_MAX: Duration = Duration::from_secs(10 * 60);
+const RESPAWNING_MAX: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -65,6 +66,8 @@ pub enum FlightPhase {
 pub enum Life {
     Downed,
     Dead,
+    /// Mort, les secours (réapparition) sont en route.
+    Respawning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,13 +201,32 @@ impl PlayerState {
 
     /// Le joueur meurt ; une mort déjà signalée par l'autre source ne compte pas deux fois.
     pub fn mark_dead(&mut self, now: SystemTime) {
-        if self.life.map(|l| l.kind) != Some(Life::Dead) {
+        if !self.is_dead() {
             self.deaths += 1;
             self.life = Some(LifeState {
                 kind: Life::Dead,
                 since: now,
             });
         }
+    }
+
+    /// Les secours sont en route : réapparition imminente. Compte la mort si
+    /// elle n'avait pas été vue.
+    pub fn mark_respawning(&mut self, now: SystemTime) {
+        if !self.is_dead() {
+            self.deaths += 1;
+        }
+        self.life = Some(LifeState {
+            kind: Life::Respawning,
+            since: now,
+        });
+    }
+
+    fn is_dead(&self) -> bool {
+        matches!(
+            self.life.map(|l| l.kind),
+            Some(Life::Dead | Life::Respawning)
+        )
     }
 
     /// Le joueur est à terre (sans effet s'il est déjà mort).
@@ -236,6 +258,7 @@ impl PlayerState {
             let max = match l.kind {
                 Life::Downed => DOWNED_MAX,
                 Life::Dead => DEAD_MAX,
+                Life::Respawning => RESPAWNING_MAX,
             };
             if now.duration_since(l.since).is_ok_and(|d| d > max) {
                 self.life = None;
@@ -338,6 +361,16 @@ mod tests {
         st.life = None; // réapparition
         st.mark_dead(t0 + Duration::from_secs(60));
         assert_eq!(st.deaths, 2);
+        // Secours en route après une mort vue : même mort.
+        st.mark_respawning(t0 + Duration::from_secs(70));
+        assert_eq!(st.life.unwrap().kind, Life::Respawning);
+        st.mark_dead(t0 + Duration::from_secs(71)); // signal de mort répété
+        assert_eq!(st.life.unwrap().kind, Life::Respawning);
+        assert_eq!(st.deaths, 2);
+        // Mort jamais vue (télémétrie coupée) : les secours la comptent.
+        st.life = None;
+        st.mark_respawning(t0 + Duration::from_secs(200));
+        assert_eq!(st.deaths, 3);
     }
 
     #[test]
@@ -345,9 +378,9 @@ mod tests {
         let t0 = SystemTime::now();
         let mut st = PlayerState::default();
         st.mark_dead(t0);
-        st.expire(t0 + Duration::from_secs(119));
+        st.expire(t0 + Duration::from_secs(599));
         assert!(st.life.is_some());
-        st.expire(t0 + Duration::from_secs(121));
+        st.expire(t0 + Duration::from_secs(601));
         assert!(st.life.is_none());
         assert_eq!(st.deaths, 1);
 

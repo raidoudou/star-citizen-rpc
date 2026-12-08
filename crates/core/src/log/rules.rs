@@ -22,6 +22,7 @@ pub enum LogEvent {
     GameRules { rules: String },
     InventoryLocation { location: String },
     LocalDowned,
+    LocalRespawning,
     LocalSpawned,
     LocalHealed,
 }
@@ -95,6 +96,7 @@ impl LogRules {
                 location: group("location")?,
             },
             LogEventKind::LocalDowned => LogEvent::LocalDowned,
+            LogEventKind::LocalRespawning => LogEvent::LocalRespawning,
             LogEventKind::LocalSpawned => LogEvent::LocalSpawned,
             LogEventKind::LocalHealed => LogEvent::LocalHealed,
         })
@@ -201,6 +203,10 @@ mod tests {
             (
                 "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
                 LocalDowned,
+            ),
+            (
+                "<2026-12-08T15:20:46.411Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Standby, Local Emergency Services Are En Route: \" [40] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
+                LocalRespawning,
             ),
             (
                 "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!".into(),

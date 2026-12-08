@@ -35,6 +35,8 @@ pub fn life(lang: Lang, life: Life) -> &'static str {
         (Lang::Fr, Life::Dead) => "Mort",
         (Lang::En, Life::Downed) => "Downed",
         (Lang::En, Life::Dead) => "Dead",
+        (Lang::Fr, Life::Respawning) => "Réapparition",
+        (Lang::En, Life::Respawning) => "Respawning",
     }
 }
 

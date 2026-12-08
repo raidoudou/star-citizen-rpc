@@ -49,6 +49,8 @@ pub enum LogEventKind {
     InventoryLocation,
     /// Le joueur local est à terre (incapacité).
     LocalDowned,
+    /// Les secours sont en route : le joueur mort va réapparaître.
+    LocalRespawning,
     /// Le joueur local apparaît (connexion ou respawn).
     LocalSpawned,
     /// Soins complets (lit médical) : fin de l'incapacité.
@@ -73,6 +75,7 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         | LogEventKind::QuantumArrived
         | LogEventKind::LocalDeath
         | LogEventKind::LocalDowned
+        | LogEventKind::LocalRespawning
         | LogEventKind::LocalSpawned
         | LogEventKind::LocalHealed => &[],
     }

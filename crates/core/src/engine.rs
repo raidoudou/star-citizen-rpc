@@ -556,6 +556,7 @@ impl Core {
                 });
             }
             LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
+            LogEvent::LocalRespawning => s.mark_respawning(SystemTime::now()),
             LogEvent::LocalSpawned => {
                 // Respawn : nouvelle vie, et le lieu sera redonné par le jeu.
                 s.life = None;
