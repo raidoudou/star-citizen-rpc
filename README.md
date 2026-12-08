@@ -1,33 +1,37 @@
 # SC Rich Presence
 
-A community, open-source (MIT) app that shows your Star Citizen activity in your Discord status: activity (flying, on foot, EVA, main menu), ship and crew role, flight (in space, in atmosphere, landing, landed, quantum travel), downed or dead, active contract, prison, Arena Commander and Star Marine, star system, session time, and optionally session kills/deaths.
+A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status. It can show whether you are flying, on foot, in EVA or in the main menu, your ship and crew role, the flight phase (in space, in atmosphere, landing, landed, quantum travel), whether you are downed or dead, your active contract, whether you are in prison, Arena Commander and Star Marine modes, the star system and your session time. Session kills and deaths are optional.
 
 ![Presence preview](docs/screenshot.png)
 
-*Screenshot: coming soon (`docs/screenshot.png` does not exist yet).*
+*Screenshot coming soon (`docs/screenshot.png` does not exist yet).*
 
-> **Not affiliated with Cloud Imperium Games.** Star Citizen and Roberts Space Industries are trademarks of Cloud Imperium Games (CIG). This is an unofficial fan project. It reads the `Game.log` file and the local telemetry the game exposes, and only modifies `user.cfg` to enable that telemetry. It does not read game memory, inject anything or install hooks. Use at your own risk.
+> **Not affiliated with Cloud Imperium Games.** Star Citizen and Roberts Space Industries are trademarks of Cloud Imperium Games (CIG). This is an unofficial fan project. It reads the `Game.log` file and the local telemetry the game exposes, and the only game file it changes is `user.cfg`, to turn that telemetry on. It does not read game memory, inject anything or install hooks. Use it at your own risk.
 
 ## Installation
 
 1. Download the latest Windows installer (`.exe`) from the [Releases](https://github.com/raidoudou/star-citizen-rpc/releases/latest) page.
-2. Windows SmartScreen may show "Windows protected your PC", because the installer is not yet signed with a paid certificate. Click **More info**, then **Run anyway**.
-3. Start the app: it lives in the system tray. The Discord desktop app must be running.
+2. Windows SmartScreen may say "Windows protected your PC", because the installer is not signed with a paid certificate yet. Click **More info**, then **Run anyway**.
+3. Start the app. It runs from the system tray, and the Discord desktop app must be open.
 
-The app checks for updates at startup and offers to install them.
+The app checks for updates when it starts and offers to install them.
 
 ## Telemetry (optional)
 
-Without telemetry the app only uses `Game.log`: you keep the star system, main menu and session time, but not the ship, crew role or detailed activity. To get them, open the **Telemetry** tab and click **Enable**. The app adds the keys `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, local machine only), `grpc.client.server.port` and `server.game.telemetry.enabled` to `user.cfg`; the game ignores the ones its version does not know. Then restart the game. **Disable** reverts these changes: only these lines are removed or set back to their original values, and your other `user.cfg` edits are kept. The actual port is read from `Game.log`.
+Without telemetry the app only reads `Game.log`. You still get the star system, the main menu and the session time, but not the ship, the crew role or the detailed activity.
+
+To get them, open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
+
+**Disable** removes these lines or puts back their original values. Your other `user.cfg` edits stay as they are.
 
 ## Uninstalling
 
-Before uninstalling, open the **Telemetry** tab and click **Disable** for each install where you enabled it (LIVE, PTU...). The button acts on the running game, otherwise on the folder set in the settings, otherwise on LIVE. The uninstaller does not do this for you.
+Before you uninstall, open the **Telemetry** tab and click **Disable** for each install where you enabled it (LIVE, PTU...). The button acts on the running game, otherwise on the folder set in the settings, otherwise on LIVE. The uninstaller does not do this for you.
 
-If you already uninstalled, at most this remains:
+If you have already uninstalled, at most this is left behind:
 
-- the `grpc.client.server.*` and `server.game.telemetry.enabled` lines in `user.cfg` (channel folder, for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`): delete them, and `user.cfg.scrpc.bak` next to it if present;
-- only with an older version of the app, the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`: delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
+- the `grpc.client.server.*` and `server.game.telemetry.enabled` lines in `user.cfg`, in the channel folder (for example `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`). Delete them, along with `user.cfg.scrpc.bak` next to the file if it exists.
+- with an older version of the app only, the user environment variables `GRPC_CLIENT_SERVER_ENABLED` and `GRPC_CLIENT_SERVER_PORT`. Delete them in **Edit environment variables for your account** (Start menu), or in PowerShell:
 
   ```powershell
   [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', $null, 'User')
@@ -38,18 +42,18 @@ If you already uninstalled, at most this remains:
 
 ## Privacy
 
-- The shard and server address are never shown or stored.
-- The aUEC balance is only shown if you tick the matching option (unticked by default). Note that your Discord profile is public.
-- Each piece of information (ship, zone, region, RSI handle, buttons...) is toggled in the **Settings** tab.
-- The only network access is the local Discord client and GitHub (app updates and log-rule updates).
+- The app never shows or stores the shard or the server address.
+- The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
+- You can turn each piece of information (ship, zone, region, RSI handle, buttons...) on or off in the **Settings** tab.
+- The app only talks to the local Discord client and to GitHub, for app updates and log rule updates.
 
-## Linux (bonus)
+## Linux
 
-Windows is the reference platform. Linux is best-effort (AppImage and `.deb`): set the game folder in the settings, and the app reads the log and telemetry and tries the standard Discord socket. No Wine/Proton/Lutris detection and no guarantee for Flatpak Discord.
+Windows is the main platform; Linux support is best effort (AppImage and `.deb`). Set the game folder in the settings, and the app reads the log and the telemetry and tries the standard Discord socket. It does not detect Wine, Proton or Lutris, and Flatpak Discord may not work.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) (fix a log rule, add a ship, run the tests).
+See [CONTRIBUTING.md](CONTRIBUTING.md) to fix a log rule, add a ship or run the tests.
 
 ## License
 
