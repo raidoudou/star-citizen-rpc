@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>SC Rich Presence</title>
+  <!-- Final "Saut" icon: a ship leaving quantum streaks behind it, heading for a distant point.
+       Night #1B2656, ship #E6EAF5, streaks #F2A93B, destination #7FAEFF. For 48 px and up; saut-small.svg below that. -->
+  <rect width="1024" height="1024" rx="228" fill="#1B2656"/>
+  <g stroke="#F2A93B" stroke-linecap="round">
+    <path d="M436 584 L226 794" stroke-width="50"/>
+    <path d="M338 482 L232 588" stroke-width="32"/>
+    <path d="M538 682 L432 788" stroke-width="32"/>
+  </g>
+  <path transform="translate(578 442) rotate(45) scale(1.06)"
+        d="M0 -184 L144 120 L50 82 L0 120 L-50 82 L-144 120 Z"
+        fill="#E6EAF5" stroke="#E6EAF5" stroke-width="18" stroke-linejoin="round"/>
+  <circle cx="802" cy="218" r="36" fill="#7FAEFF"/>
+</svg>
