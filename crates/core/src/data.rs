@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 8);
+        assert_eq!(DataBundle::embedded().version, 9);
     }
 
     #[test]

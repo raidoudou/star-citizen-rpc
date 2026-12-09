@@ -488,11 +488,16 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}manufacturers/aegs.png"));
         assert_eq!(a.small_image, None);
 
-        // Neither photo nor logo: the generic key.
+        // Neither photo nor logo: the hosted generic icon.
         d.images.as_mut().unwrap().manufacturers.remove("aegs");
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, "ship");
+        assert_eq!(a.large_image, format!("{base}icons/ship.png"));
         assert_eq!(a.small_image, None);
+
+        // Icon not hosted: the bare key, for a Discord Art Asset.
+        d.images.as_mut().unwrap().icons.remove("ship");
+        let a = build_presence(&st, &s, &d).unwrap();
+        assert_eq!(a.large_image, "ship");
 
         // On foot on Hurston, also in its armistice zone.
         let mut st = PlayerState {
