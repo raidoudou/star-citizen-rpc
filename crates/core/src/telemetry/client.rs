@@ -21,6 +21,60 @@ use crate::telemetry::snapshot::{snapshot, TelemetrySnapshot};
 /// gRPC method called (the only one used: no action is ever triggered).
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
 
+/// Diagnostics: when set, decoded frames are appended to the file it names.
+const DUMP_ENV: &str = "SCRPC_TELEMETRY_DUMP";
+/// A changed frame is written at most this often, unless the snapshot changed.
+const DUMP_EVERY: Duration = Duration::from_secs(1);
+
+/// Writes decoded frames to a local file, for diagnosing what the game sends.
+struct Dumper {
+    file: std::fs::File,
+    last_text: String,
+    last_write: Option<std::time::Instant>,
+}
+
+impl Dumper {
+    fn from_env() -> Option<Dumper> {
+        Dumper::open(std::env::var_os(DUMP_ENV).filter(|p| !p.is_empty())?)
+    }
+
+    fn open(path: impl AsRef<std::path::Path>) -> Option<Dumper> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()?;
+        Some(Dumper {
+            file,
+            last_text: String::new(),
+            last_write: None,
+        })
+    }
+
+    fn frame(&mut self, msg: &DynamicMessage, snapshot_changed: bool) {
+        use std::io::Write;
+        let due = self.last_write.is_none_or(|t| t.elapsed() >= DUMP_EVERY);
+        if !(snapshot_changed || due) {
+            return;
+        }
+        let text = msg.to_text_format();
+        if text == self.last_text {
+            return;
+        }
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let tag = if snapshot_changed {
+            " snapshot changed"
+        } else {
+            ""
+        };
+        let _ = writeln!(self.file, "=== {ms}{tag}\n{text}\n");
+        self.last_text = text;
+        self.last_write = Some(std::time::Instant::now());
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TelemetryEvent {
     Connected(u16),
@@ -227,6 +281,7 @@ async fn stream_once(
         .map_err(|_| Closed)?;
 
     let mut last: Option<TelemetrySnapshot> = None;
+    let mut dumper = Dumper::from_env();
     loop {
         let frame = match stream.message().await {
             Ok(Some(frame)) => frame,
@@ -241,7 +296,11 @@ async fn stream_once(
             continue;
         };
         let snap = snapshot(&msg, &ctx.paths, *ctx.read_uec.borrow());
-        if last.as_ref() != Some(&snap) {
+        let changed = last.as_ref() != Some(&snap);
+        if let Some(d) = &mut dumper {
+            d.frame(&msg, changed);
+        }
+        if changed {
             last = Some(snap.clone());
             ctx.tx
                 .send(TelemetryEvent::Snapshot(snap))
@@ -431,6 +490,25 @@ mod tests {
             rx,
             handle,
         }
+    }
+
+    #[test]
+    fn dumper_writes_readable_frames_and_skips_repeats() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dump.txt");
+        let mut d = Dumper::open(&path).unwrap();
+        let desc = pool().get_message_by_name(STREAM_RESPONSE).unwrap();
+        let decode = |b: Bytes| DynamicMessage::decode(desc.clone(), b).unwrap();
+        d.frame(&decode(frame(1)), true);
+        // Same frame: not written again, even with a changed snapshot.
+        d.frame(&decode(frame(1)), true);
+        // Too soon and the snapshot is the same: skipped.
+        d.frame(&decode(frame(2)), false);
+        d.frame(&decode(frame(2)), true);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("===").count(), 2);
+        assert!(text.contains("ACTOR_LOCOMOTION_STATE_ON_FOOT"));
+        assert!(text.contains("ACTOR_LOCOMOTION_STATE_EVA"));
     }
 
     #[test]
