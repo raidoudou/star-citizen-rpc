@@ -185,6 +185,22 @@ fn refine_role(role: CrewRole, seat: Option<&str>) -> CrewRole {
     }
 }
 
+/// Vehicle class from a seat name: `GRIN_UTV_Seat_Driver_<id>` → `GRIN_UTV`.
+fn vehicle_of_seat(seat: &str) -> Option<String> {
+    let at = seat.to_ascii_lowercase().find("_seat_")?;
+    (at > 0).then(|| seat[..at].to_string())
+}
+
+/// Post from a seat name, when the game reports no crew role.
+fn role_of_seat(seat: Option<&str>) -> CrewRole {
+    let seat = seat.unwrap_or_default().to_ascii_lowercase();
+    if seat.contains("driver") || seat.contains("pilot") {
+        CrewRole::Pilot
+    } else {
+        CrewRole::Crew
+    }
+}
+
 fn signature_matches(msg: &DynamicMessage, when: &[PathCondition]) -> bool {
     !when.is_empty()
         && when
@@ -206,7 +222,19 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         }
     });
     let seat = string_at(msg, &paths.seat_name);
-    let crew_role = crew_role.map(|r| refine_role(r, seat.as_deref()));
+    let seated = locomotion
+        .as_deref()
+        .is_some_and(|n| n.ends_with("_SEATED"));
+    let vehicle_class = string_at(msg, &paths.vehicle_class);
+    // Ground vehicles send no vehicle frame at all (seen with the Greycat UTV):
+    // the seat name, `GRIN_UTV_Seat_Driver_<id>`, still gives the class and post.
+    let seat_vehicle = seat
+        .as_deref()
+        .filter(|_| seated && vehicle_class.is_none())
+        .and_then(vehicle_of_seat);
+    let crew_role = crew_role
+        .or_else(|| seat_vehicle.as_ref().map(|_| role_of_seat(seat.as_deref())))
+        .map(|r| refine_role(r, seat.as_deref()));
     let vehicle_kind = enum_at(msg, &paths.vehicle_type).and_then(|n| {
         if n.ends_with("_SPACESHIP") {
             Some(VehicleKind::Spaceship)
@@ -220,6 +248,8 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
             None
         }
     });
+    let vehicle_kind = vehicle_kind.or(seat_vehicle.as_ref().map(|_| VehicleKind::Ground));
+    let vehicle_class = vehicle_class.or(seat_vehicle);
     let landed = bool_at(msg, &paths.is_landed).unwrap_or(false);
 
     let activity = locomotion.and_then(|n| {
@@ -291,7 +321,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
     TelemetrySnapshot {
         activity,
         crew_role,
-        vehicle_class: string_at(msg, &paths.vehicle_class),
+        vehicle_class,
         vehicle_kind,
         quantum,
         flight,
@@ -823,6 +853,63 @@ mod tests {
                 Some(Activity::InGroundVehicle)
             );
         }
+    }
+
+    #[test]
+    fn ground_vehicle_from_seat_name_without_vehicle_frame() {
+        // What the game sent from the Greycat UTV's driver seat (2026-12-09).
+        let seated = |seat: &str| {
+            let mut m = build(SEATED, "ACTOR_CREW_ROLE_UNSPECIFIED", None, 0);
+            set_path(&mut m, "actor.state.seat_name", Value::String(seat.into()));
+            snapshot(&m, &paths(), false)
+        };
+        let s = seated("GRIN_UTV_Seat_Driver_200000001969");
+        assert_eq!(s.activity, Some(Activity::InGroundVehicle));
+        assert_eq!(s.vehicle_class.as_deref(), Some("GRIN_UTV"));
+        assert_eq!(s.vehicle_kind, Some(VehicleKind::Ground));
+        assert_eq!(s.crew_role, Some(CrewRole::Pilot));
+        assert_eq!(
+            seated("TMBL_Cyclone_Seat_Passenger_200000000001").crew_role,
+            Some(CrewRole::Crew)
+        );
+        assert_eq!(
+            seated("TMBL_Cyclone_MT_Seat_Turret_200000000001").crew_role,
+            Some(CrewRole::Turret)
+        );
+        // A seat name that names no vehicle: nothing is made up.
+        let s = seated("Bench_01");
+        assert_eq!(s.activity, None);
+        assert_eq!(s.vehicle_class, None);
+
+        // The vehicle frame, when sent, wins over the seat name.
+        let mut m = build(
+            SEATED,
+            PILOT,
+            Some(("RSI_Perseus_000000000001", "VEHICLE_TYPE_SPACESHIP", false)),
+            0,
+        );
+        set_path(
+            &mut m,
+            "actor.state.seat_name",
+            Value::String("RSI_Perseus_Seat_Pilot".into()),
+        );
+        let s = snapshot(&m, &paths(), false);
+        assert_eq!(s.vehicle_class.as_deref(), Some("RSI_Perseus_000000000001"));
+        assert_eq!(s.vehicle_kind, Some(VehicleKind::Spaceship));
+
+        // On foot, the last seat name is not a vehicle.
+        let mut m = build(
+            "ACTOR_LOCOMOTION_STATE_ON_FOOT",
+            "ACTOR_CREW_ROLE_UNSPECIFIED",
+            None,
+            0,
+        );
+        set_path(
+            &mut m,
+            "actor.state.seat_name",
+            Value::String("GRIN_UTV_Seat_Driver_200000001969".into()),
+        );
+        assert_eq!(snapshot(&m, &paths(), false).vehicle_class, None);
     }
 
     #[test]

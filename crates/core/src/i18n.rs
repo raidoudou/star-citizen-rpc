@@ -18,6 +18,14 @@ pub fn details_role(lang: Lang, role: CrewRole, ship: &str) -> String {
     }
 }
 
+/// Driver of a ground vehicle, gravlev or boat.
+pub fn details_drives(lang: Lang, vehicle: &str) -> String {
+    match lang {
+        Lang::Fr => format!("Conduit un {vehicle}"),
+        Lang::En => format!("Drives a {vehicle}"),
+    }
+}
+
 pub fn flight_phase(lang: Lang, phase: FlightPhase) -> &'static str {
     match (lang, phase) {
         (Lang::Fr, FlightPhase::Space) => "Dans l'espace",

@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::data::{image_key, DataBundle};
 use crate::i18n;
 use crate::settings::{Lang, Settings};
-use crate::state::{Activity, GameMode, PlayerState, VehicleKind, Zone};
+use crate::state::{Activity, CrewRole, GameMode, PlayerState, VehicleKind, Zone};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Presence {
@@ -57,7 +57,14 @@ pub fn build_presence(
         }
     });
 
+    let on_ground = state
+        .vehicle_kind
+        .as_ref()
+        .is_some_and(|k| k.value != VehicleKind::Spaceship);
     let ship_line = match (&ship, role) {
+        (Some((name, _)), Some(CrewRole::Pilot)) if settings.show_role && on_ground => {
+            Some(i18n::details_drives(lang, name))
+        }
         (Some((name, _)), Some(role)) if settings.show_role => {
             Some(i18n::details_role(lang, role, name))
         }
@@ -888,6 +895,19 @@ mod tests {
         };
         let a = build_presence(&with_map, &no_ship, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
+        // Driving a ground vehicle in the arena.
+        let utv = PlayerState {
+            activity: sourced(Activity::InGroundVehicle),
+            vehicle_class: sourced("GRIN_UTV".to_string()),
+            vehicle_kind: sourced(VehicleKind::Ground),
+            ..with_map.clone()
+        };
+        let a = build_presence(&utv, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander"));
+        assert_eq!(
+            a.state.as_deref(),
+            Some("PTU · Drives a UTV · The Good Doctor")
+        );
         // No aUEC balance in a simulation, even with the option ticked.
         let rich_arena = PlayerState {
             uec: sourced(1_234_567i64),
