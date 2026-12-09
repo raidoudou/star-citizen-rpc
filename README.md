@@ -1,5 +1,8 @@
 # SC Rich Presence
 
+> [!WARNING]
+> **Work in progress.** The app is still in development and no version has been released yet. The Windows installer will be published on the [Releases](https://github.com/raidoudou/star-citizen-rpc/releases) page with the first release.
+
 A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status. It can show whether you are flying, on foot, in EVA or in the main menu, your ship and crew role, the flight phase (in space, in atmosphere, landing, landed, quantum travel), whether you are downed or dead, your active contract, whether you are in prison, Arena Commander and Star Marine modes, the star system and your session time. Session kills and deaths are optional.
 
 ![Presence preview](docs/screenshot.png)
