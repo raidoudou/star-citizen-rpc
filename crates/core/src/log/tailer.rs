@@ -27,6 +27,10 @@ impl LogTailer {
         }
     }
 
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     /// Reads the complete lines added since the last poll.
     pub fn poll(&mut self) -> io::Result<TailOutput> {
         let mut file = File::open(&self.path)?;

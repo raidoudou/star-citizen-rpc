@@ -395,12 +395,20 @@ impl Core {
         let Some(tailer) = game.tailer.as_mut() else {
             return;
         };
-        // A Game.log older than the process belongs to the previous session.
-        let mtime = game
-            .paths
-            .as_ref()
-            .and_then(|p| std::fs::metadata(&p.game_log).ok())
-            .and_then(|m| m.modified().ok());
+        let mtime_of = |p: &std::path::Path| std::fs::metadata(p).ok()?.modified().ok();
+        // A log older than the process belongs to the previous session. When
+        // another instance holds Game.log, the game writes Game(N).log instead:
+        // follow it, but never leave a log this game is writing.
+        if mtime_of(tailer.path()).is_none_or(|m| m < started) {
+            let active = game
+                .paths
+                .as_ref()
+                .and_then(|p| crate::process::active_log(&p.game_log, started));
+            if let Some(active) = active.filter(|a| a != tailer.path()) {
+                *tailer = LogTailer::new(active);
+            }
+        }
+        let mtime = mtime_of(tailer.path());
         if mtime.is_some_and(|m| m < started) {
             self.log_health = SourceHealth::Waiting("log.waiting_game".into());
             return;
@@ -1115,6 +1123,23 @@ mod tests {
 
         // The game rewrites its log (current mtime, after the process started).
         fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_follows_numbered_log_of_a_second_instance() {
+        // Game.log belongs to another instance's old session.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}"),
+            Settings::default_fr(),
+            SystemTime::now() - Duration::from_secs(1),
+            Some(old),
+        );
+        wait_for(&mut f.status, |s| s.game.is_some()).await;
+        // This game writes Game(1).log.
+        fs::write(f.log.with_file_name("Game(1).log"), format!("{JOIN}{PYRO}")).unwrap();
         wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
         f.handle.take().unwrap().shutdown();
     }
