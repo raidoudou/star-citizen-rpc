@@ -3,3 +3,6 @@ node_modules/
 app/dist/
 .superpowers/
 app/src-tauri/gen/
+
+# Local cargo settings (Discord app ID for dev builds)
+/.cargo/config.toml
