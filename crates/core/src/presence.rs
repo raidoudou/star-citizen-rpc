@@ -148,7 +148,8 @@ pub fn build_presence(
     if settings.show_kills && !in_menu {
         chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
-    if settings.show_uec {
+    // The persistent-universe balance means nothing in Arena Commander or Star Marine.
+    if settings.show_uec && state.sim_mode.is_none() {
         if let Some(u) = &state.uec {
             chunks.push(i18n::uec(lang, u.value));
         }
@@ -887,6 +888,17 @@ mod tests {
         };
         let a = build_presence(&with_map, &no_ship, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
+        // No aUEC balance in a simulation, even with the option ticked.
+        let rich_arena = PlayerState {
+            uec: sourced(1_234_567i64),
+            ..with_map.clone()
+        };
+        let show_uec = Settings {
+            show_uec: true,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&rich_arena, &show_uec, &data()).unwrap();
+        assert!(!a.state.unwrap_or_default().contains("aUEC"));
     }
 
     #[test]
