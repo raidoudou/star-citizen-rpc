@@ -397,3 +397,5 @@ No endorsement by the Star Citizen Wiki, its contributors or Cloud Imperium is i
 | `icons/logo.png` | Star Citizen logo, supplied by the maintainer | Cloud Imperium | Cloud Imperium IP (Fankit) | trimmed, centred on a 1024×1024 solid square, PNG |
 | `icons/eva.png` | original drawing for this project ([source](icons/eva.svg)) | Star Citizen RPC contributors | [MIT](../../LICENSE) | rendered from SVG on a 1024×1024 solid square, PNG |
 | `icons/onfoot.png` | original drawing for this project ([source](icons/onfoot.svg)), after the running pictogram of the QV Planet Services signage | Star Citizen RPC contributors | [MIT](../../LICENSE) | rendered from SVG on a 1024×1024 solid square, PNG |
+| `icons/ship.png` | original drawing for this project ([source](icons/ship.svg)) | Star Citizen RPC contributors | [MIT](../../LICENSE) | rendered from SVG on a 1024×1024 solid square, PNG |
+| `icons/ground.png` | original drawing for this project ([source](icons/ground.svg)) | Star Citizen RPC contributors | [MIT](../../LICENSE) | rendered from SVG on a 1024×1024 solid square, PNG |
