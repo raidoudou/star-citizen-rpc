@@ -1,0 +1,32 @@
+# Star Citizen images
+
+**These images are not covered by the project's MIT license.**
+
+Everything in this folder (ship images, manufacturer logos and any other game material) is the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners. They are used here under the [Star Citizen Fankit and Fandom FAQ](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ) and the Fankit Agreement, in a free and non-commercial fan project, only to be shown in the Discord status this app sets. Do not reuse them under the project's license: anyone who wants to use them must follow the same terms.
+
+Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved. This project is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies.
+
+Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), except official Cloud Imperium material, marked as such in [CREDITS.md](CREDITS.md), and so are the adapted versions in this folder: each one is credited (source, author, license, changes) in [CREDITS.md](CREDITS.md). Reusing one means following that license and crediting it the same way.
+
+If you are a rights holder and want an image removed, open an issue and it will be taken down.
+
+## Layout
+
+All file names are lowercase, without spaces or accents (spaces and dashes become `_`), and every image is a 1024×1024 square. Photos (`ships/`, `locations/`) are JPEG (quality 90) to keep the repository small; planets, logos and icons are PNG, for their transparency.
+
+| Folder | File name | Used for |
+|---|---|---|
+| `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`) | large image, in that ship |
+| `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
+| `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | not used yet: prepared for the 5.0 telemetry locations |
+| `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer (the large image when the ship has no photo); Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
+| `icons/` | generic key (`ship`, `ground`, `onfoot`, `eva`, `logo`) | large image when there is no ship photo, manufacturer logo or planet image; replaces the Discord asset of the same key. `logo` (the Star Citizen logo) is also the menu image |
+
+## Adding an image
+
+1. Put the image in its folder, named and in the format given above.
+2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
+3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
+4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
+
+The app only uses an image whose key is listed: an unlisted one falls back to the Discord asset (`ship`, `onfoot`...) or, for the small image, to none. The URLs point to the `main` branch, so an image is live once merged; Discord may keep showing the old version of a replaced image for a while.

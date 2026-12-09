@@ -1,0 +1,483 @@
+//! Replaceable data bundle (log rules, telemetry paths,
+//! ships, systems, regions) and its validation.
+
+use std::collections::{BTreeSet, HashMap};
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("invalid JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("data version must be >= 1")]
+    BadVersion,
+    #[error("rule '{rule}': invalid regex: {source}")]
+    BadRegex { rule: String, source: regex::Error },
+    #[error("rule '{rule}': missing named group '{group}'")]
+    MissingGroup { rule: String, group: &'static str },
+    #[error("telemetry path '{field}' must not reference uec_balance")]
+    ForbiddenPath { field: &'static str },
+    #[error("images.base_url must start with https:// and end with /")]
+    BadImageUrl,
+    #[error("signature verification failed")]
+    BadSignature,
+    #[error("data update failed: {0}")]
+    Update(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogEventKind {
+    LoadingScreenOpened,
+    LoadingScreenClosed,
+    JoinPu,
+    ArmisticeEnter,
+    ArmisticeLeave,
+    JurisdictionEnter,
+    QuantumArrived,
+    TelemetryPort,
+    Handle,
+    VehicleControlReleased,
+    /// A character dies: the victim and the killer (compared with the handle).
+    ActorDeath,
+    /// The local player's character dies.
+    LocalDeath,
+    /// A character enters the dead state (compared with the handle).
+    ActorDead,
+    ContractAccepted,
+    /// Contract completed, failed or abandoned.
+    ContractEnded,
+    /// Game rules of the loaded level (`SC_Default`, `SC_Frontend`, EA modes).
+    GameRules,
+    /// Location whose local inventory the player opens.
+    InventoryLocation,
+    /// The local player is downed (incapacitated).
+    LocalDowned,
+    /// Emergency services are en route: the dead player is about to respawn.
+    LocalRespawning,
+    /// The local player spawns (connection or respawn).
+    LocalSpawned,
+    /// Full heal (medical bed): end of incapacitation.
+    LocalHealed,
+}
+
+/// Named groups an event's pattern must contain.
+pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
+    match kind {
+        LogEventKind::LoadingScreenClosed => &["map"],
+        LogEventKind::JoinPu => &["shard"],
+        LogEventKind::JurisdictionEnter => &["name"],
+        LogEventKind::TelemetryPort => &["port"],
+        LogEventKind::Handle => &["handle"],
+        LogEventKind::VehicleControlReleased => &["class"],
+        LogEventKind::ActorDeath => &["victim", "killer"],
+        LogEventKind::ActorDead => &["victim"],
+        LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
+        LogEventKind::GameRules => &["rules"],
+        LogEventKind::InventoryLocation => &["location"],
+        LogEventKind::LoadingScreenOpened
+        | LogEventKind::ArmisticeEnter
+        | LogEventKind::ArmisticeLeave
+        | LogEventKind::QuantumArrived
+        | LogEventKind::LocalDeath
+        | LogEventKind::LocalDowned
+        | LogEventKind::LocalRespawning
+        | LogEventKind::LocalSpawned
+        | LogEventKind::LocalHealed => &[],
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleDef {
+    pub id: String,
+    pub pattern: String,
+    pub event: LogEventKind,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelemetryPaths {
+    pub locomotion: Option<String>,
+    pub crew_role: Option<String>,
+    pub vehicle_class: Option<String>,
+    pub vehicle_type: Option<String>,
+    pub is_landed: Option<String>,
+    pub quantum_destination: Option<String>,
+    pub quantum_eta_seconds: Option<String>,
+    /// Quantum travel inferred from a signature: true if every condition
+    /// holds (telemetry has no "in quantum" field). Empty = never.
+    #[serde(default)]
+    pub quantum_when: Vec<PathCondition>,
+    /// Quantum travel state (5.0+). When readable it is authoritative: only
+    /// `*_TRAVELING` counts as travel, and the signature is no longer checked.
+    #[serde(default)]
+    pub quantum_state: Option<String>,
+    /// Name of the occupied seat (spots turrets and the copilot).
+    #[serde(default)]
+    pub seat_name: Option<String>,
+    /// Atmosphere density around the ship: 0 in space.
+    #[serde(default)]
+    pub atmospheric_density: Option<String>,
+    /// Landing gear state.
+    #[serde(default)]
+    pub landing_gear: Option<String>,
+    /// The frame's list of game events (death, downed, respawn).
+    #[serde(default)]
+    pub events: Option<String>,
+    pub uec_balance: Option<String>,
+}
+
+/// The `path` field equals `is` (enum name, `true`/`false`, text or number).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathCondition {
+    pub path: String,
+    pub is: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShipInfo {
+    pub name: String,
+    pub manufacturer: String,
+    pub mfr_code: String,
+}
+
+/// Images hosted in the repository (`assets/game/`), sent to Discord as
+/// URLs. Each list holds the lowercase keys that have a file: a key
+/// missing from its list falls back to the Discord asset key. Photos
+/// (`ships/`) are JPEG, the others PNG (transparency).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Images {
+    /// `https://` URL of the folder, ending with `/`.
+    pub base_url: String,
+    /// Ship keys (`anvl_carrack`), in `ships/`.
+    #[serde(default)]
+    pub ships: BTreeSet<String>,
+    /// Manufacturer codes (`anvl`), in `manufacturers/`.
+    #[serde(default)]
+    pub manufacturers: BTreeSet<String>,
+    /// Jurisdictions (`hurston`, `microtech`), in `planets/`.
+    #[serde(default)]
+    pub planets: BTreeSet<String>,
+    /// Generic images (`ship`, `onfoot`, `menu`, `logo`...), in `icons/`.
+    #[serde(default)]
+    pub icons: BTreeSet<String>,
+}
+
+impl Images {
+    /// URL of `<folder>/<key>.<ext>` if the key is listed in that folder
+    /// (`.jpg` for the photos of `ships/`, `.png` elsewhere).
+    pub fn url(&self, folder: &str, key: &str) -> Option<String> {
+        let (list, ext) = match folder {
+            "ships" => (&self.ships, "jpg"),
+            "manufacturers" => (&self.manufacturers, "png"),
+            "planets" => (&self.planets, "png"),
+            "icons" => (&self.icons, "png"),
+            _ => return None,
+        };
+        list.contains(key)
+            .then(|| format!("{}{folder}/{key}.{ext}", self.base_url))
+    }
+
+    /// Photo of a ship from its key, else of its base ship: the last
+    /// `_part` is dropped until a listed key is found
+    /// (`drak_cutlass_black_exec_military` → `drak_cutlass_black`).
+    pub fn ship_url(&self, key: &str) -> Option<String> {
+        let mut k = key;
+        loop {
+            if let Some(url) = self.url("ships", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
+}
+
+/// Image key of a name: lowercase, spaces and dashes as `_`.
+pub fn image_key(name: &str) -> String {
+    name.trim().to_lowercase().replace([' ', '-'], "_")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionName {
+    pub fr: String,
+    pub en: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataBundle {
+    pub version: u32,
+    pub log_rules: Vec<RuleDef>,
+    pub telemetry_paths: TelemetryPaths,
+    pub ships: HashMap<String, ShipInfo>,
+    pub systems: HashMap<String, String>,
+    pub regions: HashMap<String, RegionName>,
+    /// Jurisdiction → system, for LIVE, whose loading screen does not
+    /// name the system (`pu`). Missing from older bundles.
+    #[serde(default)]
+    pub jurisdiction_systems: HashMap<String, String>,
+    /// Game rules (`gamerules`) outside the universe → displayed mode name.
+    #[serde(default)]
+    pub game_modes: HashMap<String, String>,
+    /// Simulation map code (`EA_<map>_<mode>`) → displayed name.
+    #[serde(default)]
+    pub game_maps: HashMap<String, String>,
+    /// Fragments (case-insensitive) of inventory locations that are in prison.
+    #[serde(default)]
+    pub prison_locations: Vec<String>,
+    /// Inventory location code (`Stanton4_NewBabbage`) → displayed name, when
+    /// the readable name derived from the code does not fit.
+    #[serde(default)]
+    pub location_names: HashMap<String, String>,
+    /// Hosted images. Missing from older bundles: Discord asset keys only.
+    #[serde(default)]
+    pub images: Option<Images>,
+}
+
+impl DataBundle {
+    /// Parses and validates a JSON bundle.
+    pub fn parse(json: &str) -> Result<DataBundle, DataError> {
+        let bundle: DataBundle = serde_json::from_str(json)?;
+        bundle.validate()?;
+        Ok(bundle)
+    }
+
+    /// Bundle embedded in the binary (always valid, checked by a test).
+    pub fn embedded() -> DataBundle {
+        DataBundle::parse(include_str!("../../../data/sc-rpc-data.json"))
+            .expect("embedded data bundle is valid")
+    }
+
+    fn validate(&self) -> Result<(), DataError> {
+        if self.version < 1 {
+            return Err(DataError::BadVersion);
+        }
+        for rule in &self.log_rules {
+            let re = Regex::new(&rule.pattern).map_err(|source| DataError::BadRegex {
+                rule: rule.id.clone(),
+                source,
+            })?;
+            for &group in required_groups(rule.event) {
+                if !re.capture_names().flatten().any(|n| n == group) {
+                    return Err(DataError::MissingGroup {
+                        rule: rule.id.clone(),
+                        group,
+                    });
+                }
+            }
+        }
+        let p = &self.telemetry_paths;
+        let others = [
+            ("locomotion", &p.locomotion),
+            ("crew_role", &p.crew_role),
+            ("vehicle_class", &p.vehicle_class),
+            ("vehicle_type", &p.vehicle_type),
+            ("is_landed", &p.is_landed),
+            ("quantum_destination", &p.quantum_destination),
+            ("quantum_eta_seconds", &p.quantum_eta_seconds),
+            ("quantum_state", &p.quantum_state),
+            ("seat_name", &p.seat_name),
+            ("atmospheric_density", &p.atmospheric_density),
+            ("landing_gear", &p.landing_gear),
+            ("events", &p.events),
+        ];
+        for (field, path) in others {
+            if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
+                return Err(DataError::ForbiddenPath { field });
+            }
+        }
+        if p.quantum_when
+            .iter()
+            .any(|c| c.path.contains("uec_balance"))
+        {
+            return Err(DataError::ForbiddenPath {
+                field: "quantum_when",
+            });
+        }
+        if let Some(i) = &self.images {
+            if !i.base_url.starts_with("https://") || !i.base_url.ends_with('/') {
+                return Err(DataError::BadImageUrl);
+            }
+        }
+        Ok(())
+    }
+
+    /// Display name of a ship from its in-game class
+    /// (entity suffix `_\d{9,}$` ignored). Fallback: manufacturer prefix
+    /// removed, `_` replaced with spaces.
+    pub fn ship_display(&self, class_name: &str) -> (String, Option<&ShipInfo>) {
+        let base = strip_entity_id(class_name);
+        if let Some(info) = self.ships.get(base) {
+            return (info.name.clone(), Some(info));
+        }
+        let mut parts: Vec<&str> = base.split('_').collect();
+        if parts.len() > 1 {
+            parts.remove(0);
+        }
+        (parts.join(" "), None)
+    }
+
+    /// Image key of a ship from its in-game class: entity suffix removed,
+    /// lowercase (`ANVL_Carrack_000000000123` → `anvl_carrack`).
+    pub fn ship_key(class_name: &str) -> String {
+        image_key(strip_entity_id(class_name))
+    }
+}
+
+/// Removes a suffix of `_` plus at least 9 digits.
+fn strip_entity_id(s: &str) -> &str {
+    match s.rfind('_') {
+        Some(i) => {
+            let digits = &s[i + 1..];
+            if digits.len() >= 9 && digits.bytes().all(|b| b.is_ascii_digit()) {
+                &s[..i]
+            } else {
+                s
+            }
+        }
+        None => s,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn embedded_json() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../../data/sc-rpc-data.json")).unwrap()
+    }
+
+    #[test]
+    fn embedded_bundle_is_valid() {
+        DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
+        assert_eq!(DataBundle::embedded().version, 8);
+    }
+
+    #[test]
+    fn rejects_uec_balance_path_outside_its_field() {
+        let mut v = embedded_json();
+        v["telemetry_paths"]["locomotion"] = "actor.state.uec_balance".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(err, DataError::ForbiddenPath { .. }));
+
+        let mut v = embedded_json();
+        v["telemetry_paths"]["uec_balance"] = "actor.state.uec_balance".into();
+        assert!(DataBundle::parse(&v.to_string()).is_ok());
+
+        let mut v = embedded_json();
+        v["telemetry_paths"]["quantum_when"] =
+            serde_json::json!([{ "path": "actor.state.uec_balance", "is": "0" }]);
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(
+            err,
+            DataError::ForbiddenPath {
+                field: "quantum_when"
+            }
+        ));
+    }
+
+    #[test]
+    fn quantum_when_is_optional_and_shipped() {
+        let mut v = embedded_json();
+        v["telemetry_paths"]
+            .as_object_mut()
+            .unwrap()
+            .remove("quantum_when");
+        let old = DataBundle::parse(&v.to_string()).unwrap();
+        assert!(old.telemetry_paths.quantum_when.is_empty());
+        assert_eq!(DataBundle::embedded().telemetry_paths.quantum_when.len(), 3);
+    }
+
+    #[test]
+    fn rejects_rule_missing_named_group() {
+        let mut v = embedded_json();
+        let join = v["log_rules"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["id"] == "join_pu")
+            .unwrap();
+        join["pattern"] = "<Join PU> .*shard\\[([^\\]]+)\\]".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(
+            err,
+            DataError::MissingGroup { group: "shard", .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_bad_regex() {
+        let mut v = embedded_json();
+        v["log_rules"][0]["pattern"] = "(".into();
+        let err = DataBundle::parse(&v.to_string()).unwrap_err();
+        assert!(matches!(err, DataError::BadRegex { .. }));
+    }
+
+    #[test]
+    fn rejects_version_zero_and_bad_json() {
+        let mut v = embedded_json();
+        v["version"] = 0.into();
+        assert!(matches!(
+            DataBundle::parse(&v.to_string()).unwrap_err(),
+            DataError::BadVersion
+        ));
+        assert!(matches!(
+            DataBundle::parse("{").unwrap_err(),
+            DataError::Json(_)
+        ));
+    }
+
+    #[test]
+    fn ship_without_photo_falls_back_to_its_base_ship() {
+        let images = DataBundle::embedded().images.unwrap();
+        let base = &images.base_url;
+        assert_eq!(
+            images.ship_url("argo_atls_geo_collector_grad01"),
+            Some(format!("{base}ships/argo_atls_geo.jpg"))
+        );
+        // Its own photo first.
+        assert_eq!(
+            images.ship_url("drak_cutlass_black_exec_stealth"),
+            Some(format!("{base}ships/drak_cutlass_black_exec_stealth.jpg"))
+        );
+        assert_eq!(images.ship_url("drak_unknown_ship"), None);
+        assert_eq!(images.ship_url(""), None);
+    }
+
+    #[test]
+    fn images_are_optional_and_need_https_folder() {
+        let mut v = embedded_json();
+        v.as_object_mut().unwrap().remove("images");
+        assert!(DataBundle::parse(&v.to_string()).unwrap().images.is_none());
+
+        for bad in ["http://example.com/", "https://example.com/assets"] {
+            let mut v = embedded_json();
+            v["images"]["base_url"] = bad.into();
+            assert!(matches!(
+                DataBundle::parse(&v.to_string()).unwrap_err(),
+                DataError::BadImageUrl
+            ));
+        }
+        assert_eq!(
+            DataBundle::ship_key("ANVL_Carrack_000000000123"),
+            "anvl_carrack"
+        );
+        assert_eq!(image_key("Port Tressler"), "port_tressler");
+    }
+
+    #[test]
+    fn required_groups_per_event() {
+        assert_eq!(required_groups(LogEventKind::JoinPu), &["shard"]);
+        assert!(required_groups(LogEventKind::QuantumArrived).is_empty());
+    }
+
+    #[test]
+    fn ship_display_strips_entity_id_and_falls_back() {
+        let d = DataBundle::embedded();
+        let (name, info) = d.ship_display("RSI_Perseus_000000000123");
+        assert_eq!(name, "Perseus");
+        assert_eq!(info.unwrap().mfr_code, "rsi");
+        let (name, info) = d.ship_display("XNAA_Unknown_Ship");
+        assert_eq!(name, "Unknown Ship");
+        assert!(info.is_none());
+        assert_eq!(d.ship_display("Solo_123456789").0, "Solo");
+    }
+}

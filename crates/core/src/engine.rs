@@ -1,0 +1,1121 @@
+//! Orchestration engine: probes the process, follows `Game.log`, receives
+//! telemetry, keeps the player state and publishes the Discord presence.
+
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::Serialize;
+use tokio::sync::{mpsc, watch};
+
+use crate::data::DataBundle;
+use crate::datasync::{self, DATA_PUBKEY};
+use crate::discord::{DiscordTransport, Publisher};
+use crate::log::rules::{region_code, LogEvent, LogRules};
+use crate::log::tailer::LogTailer;
+use crate::presence::{build_presence, Presence};
+use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
+use crate::settings::Settings;
+use crate::state::{GameMode, PlayerState, Source, Zone};
+use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
+use crate::telemetry::schema::load_pool;
+use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot};
+
+/// Loop period (short in tests).
+#[cfg(not(test))]
+const LOOP_INTERVAL: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const LOOP_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Every i18n key the engine can emit in `SourceHealth`.
+pub const HEALTH_KEYS: &[&str] = &[
+    "log.missing",
+    "log.waiting_game",
+    "telemetry.waiting_game",
+    "telemetry.no_port",
+    "telemetry.schema_missing",
+    "telemetry.disconnected",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum SourceHealth {
+    Ok,
+    /// i18n key.
+    Waiting(String),
+    /// i18n key.
+    Off(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EngineStatus {
+    /// Channel of the running game (`LIVE`, ...), `None` if the game is closed.
+    pub game: Option<String>,
+    pub log: SourceHealth,
+    pub telemetry: SourceHealth,
+    pub discord: bool,
+    pub data_version: u32,
+    pub presence: Option<Presence>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AppDirs {
+    pub config: PathBuf,
+    pub cache: PathBuf,
+    pub data: PathBuf,
+}
+
+enum Command {
+    Settings(Box<Settings>),
+    Data(Box<DataBundle>),
+    Shutdown,
+}
+
+pub struct Engine;
+
+pub struct EngineHandle {
+    cmd_tx: mpsc::UnboundedSender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EngineHandle {
+    pub fn set_settings(&self, settings: Settings) {
+        let _ = self.cmd_tx.send(Command::Settings(Box::new(settings)));
+    }
+
+    pub fn set_data(&self, data: DataBundle) {
+        let _ = self.cmd_tx.send(Command::Data(Box::new(data)));
+    }
+
+    /// Clears the presence, stops telemetry and waits for the engine to finish.
+    pub fn shutdown(mut self) {
+        let _ = self.cmd_tx.send(Command::Shutdown);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Engine {
+    pub fn start(
+        settings: Settings,
+        dirs: AppDirs,
+        probe: Box<dyn ProcessProbe + Send>,
+        transport: Box<dyn DiscordTransport + Send>,
+    ) -> (EngineHandle, watch::Receiver<EngineStatus>) {
+        let data = datasync::load_best(&dirs.cache, DATA_PUBKEY);
+        let (status_tx, status_rx) = watch::channel(EngineStatus {
+            game: None,
+            log: SourceHealth::Waiting("log.waiting_game".into()),
+            telemetry: SourceHealth::Waiting("telemetry.waiting_game".into()),
+            discord: false,
+            data_version: data.version,
+            presence: None,
+        });
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (cache_dir, data_version) = (dirs.cache.clone(), data.version);
+        let sync_tx = cmd_tx.clone();
+        let core = Core::new(settings, dirs, data, probe, transport, status_tx);
+        let thread = std::thread::Builder::new()
+            .name("sc-rpc-engine".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("engine runtime");
+                // Signed data: at startup then every 6 h, without blocking the engine.
+                rt.spawn(datasync::sync_loop(
+                    cache_dir,
+                    DATA_PUBKEY,
+                    data_version,
+                    datasync::REFRESH_EVERY,
+                    move |bundle| {
+                        let _ = sync_tx.send(Command::Data(Box::new(bundle)));
+                    },
+                ));
+                rt.block_on(core.run(cmd_rx));
+            })
+            .expect("engine thread");
+        (
+            EngineHandle {
+                cmd_tx,
+                thread: Some(thread),
+            },
+            status_rx,
+        )
+    }
+}
+
+/// Adaptateur `Box<dyn DiscordTransport + Send>` -> `DiscordTransport`.
+struct BoxedTransport(Box<dyn DiscordTransport + Send>);
+
+impl DiscordTransport for BoxedTransport {
+    fn connect(&mut self) -> Result<(), String> {
+        self.0.connect()
+    }
+    fn set(&mut self, a: &Presence) -> Result<(), String> {
+        self.0.set(a)
+    }
+    fn clear(&mut self) -> Result<(), String> {
+        self.0.clear()
+    }
+}
+
+/// Part of the state that belongs to one game instance.
+struct GameCtx {
+    started: SystemTime,
+    paths: Option<GamePaths>,
+    tailer: Option<LogTailer>,
+}
+
+struct Telemetry {
+    task: tokio::task::JoinHandle<()>,
+    port_tx: watch::Sender<Option<u16>>,
+}
+
+struct Core {
+    settings: Settings,
+    dirs: AppDirs,
+    data: DataBundle,
+    rules: LogRules,
+    probe: Box<dyn ProcessProbe + Send>,
+    publisher: Publisher<BoxedTransport>,
+    state: PlayerState,
+    game: Option<GameCtx>,
+    log_health: SourceHealth,
+    telemetry_health: SourceHealth,
+    telemetry: Option<Telemetry>,
+    telem_rx: Option<mpsc::Receiver<TelemetryEvent>>,
+    /// Last port read from `Game.log` (kept if telemetry restarts).
+    port: Option<u16>,
+    read_uec_tx: watch::Sender<bool>,
+    status_tx: watch::Sender<EngineStatus>,
+}
+
+/// Readable name of a mode missing from the data: `EA_PirateSwarm` → `Pirate Swarm`.
+fn mode_label(rules: &str) -> String {
+    let code = rules.strip_prefix("EA_").unwrap_or(rules);
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in code.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else {
+            let boundary = c.is_ascii_uppercase()
+                && prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit());
+            if boundary {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.is_empty() {
+        "Electronic Access".to_string()
+    } else {
+        out
+    }
+}
+
+/// Readable name of an inventory location: `Stanton4_NewBabbage` → `New Babbage`
+/// (system and body prefix removed, words split).
+fn place_label(code: &str) -> String {
+    let rest = match code.split_once('_') {
+        Some((head, rest)) if !rest.is_empty() && head.chars().any(|c| c.is_ascii_digit()) => rest,
+        _ => code,
+    };
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in rest.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else {
+            if c.is_ascii_uppercase() && prev.is_some_and(|p| p.is_ascii_lowercase()) {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Map code of a simulation loading screen:
+/// `EA_TheGoodDr_FreeFlight` → `TheGoodDr` (the last segment is the mode).
+fn sim_map_code(map: &str) -> Option<&str> {
+    let rest = map.strip_prefix("EA_")?;
+    let code = rest.rsplit_once('_').map_or(rest, |(m, _)| m);
+    (!code.is_empty()).then_some(code)
+}
+
+fn compile(data: &DataBundle) -> LogRules {
+    LogRules::compile(&data.log_rules).expect("validated bundle compiles")
+}
+
+fn waiting_game() -> (SourceHealth, SourceHealth) {
+    (
+        SourceHealth::Waiting("log.waiting_game".into()),
+        SourceHealth::Waiting("telemetry.waiting_game".into()),
+    )
+}
+
+impl Core {
+    fn new(
+        settings: Settings,
+        dirs: AppDirs,
+        data: DataBundle,
+        probe: Box<dyn ProcessProbe + Send>,
+        transport: Box<dyn DiscordTransport + Send>,
+        status_tx: watch::Sender<EngineStatus>,
+    ) -> Core {
+        let (log_health, telemetry_health) = waiting_game();
+        let (read_uec_tx, _) = watch::channel(settings.show_uec);
+        Core {
+            rules: compile(&data),
+            settings,
+            dirs,
+            data,
+            probe,
+            publisher: Publisher::new(BoxedTransport(transport)),
+            state: PlayerState::default(),
+            game: None,
+            log_health,
+            telemetry_health,
+            telemetry: None,
+            telem_rx: None,
+            port: None,
+            read_uec_tx,
+            status_tx,
+        }
+    }
+
+    async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<Command>) {
+        let mut interval = tokio::time::interval(LOOP_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => self.step(),
+                cmd = cmd_rx.recv() => match cmd {
+                    Some(Command::Settings(s)) => self.apply_settings(*s),
+                    Some(Command::Data(d)) => self.apply_data(*d),
+                    Some(Command::Shutdown) | None => break,
+                },
+                ev = recv_telemetry(&mut self.telem_rx) => match ev {
+                    Some(ev) => self.on_telemetry(ev),
+                    None => self.telem_rx = None,
+                },
+            }
+            self.publish();
+        }
+        self.stop_telemetry();
+        self.state = PlayerState::default();
+        self.publish();
+    }
+
+    /// One cycle: process, log, expiry.
+    fn step(&mut self) {
+        match self.probe.find_game_exe() {
+            None => {
+                if self.game.is_some() {
+                    self.on_game_closed();
+                }
+            }
+            Some((exe, started)) => {
+                if self.game.as_ref().map(|g| g.started) != Some(started) {
+                    self.on_new_game(&exe, started);
+                }
+                self.retry_paths(&exe);
+                self.poll_log();
+            }
+        }
+        self.state.expire(SystemTime::now());
+    }
+
+    fn resolve_paths(&self, exe: &std::path::Path) -> Option<GamePaths> {
+        resolve_install(
+            Some(exe),
+            self.settings.game_dir.as_deref(),
+            default_install_dir().as_deref(),
+        )
+    }
+
+    fn on_new_game(&mut self, exe: &std::path::Path, started: SystemTime) {
+        self.stop_telemetry();
+        self.port = None;
+        self.state = PlayerState {
+            game_running: true,
+            session_start: Some(started),
+            ..PlayerState::default()
+        };
+        let paths = self.resolve_paths(exe);
+        self.game = Some(GameCtx {
+            started,
+            paths: None,
+            tailer: None,
+        });
+        self.log_health = SourceHealth::Off("log.missing".into());
+        self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+        self.set_paths(paths);
+    }
+
+    /// Retries path resolution (`game_dir` setting changed mid-game).
+    fn retry_paths(&mut self, exe: &std::path::Path) {
+        let Some(g) = &self.game else { return };
+        if g.paths.is_some() {
+            return;
+        }
+        let paths = self.resolve_paths(exe);
+        self.set_paths(paths);
+    }
+
+    fn set_paths(&mut self, paths: Option<GamePaths>) {
+        let Some(paths) = paths else { return };
+        self.state.channel = Some(paths.channel.clone());
+        self.log_health = SourceHealth::Ok;
+        if let Some(g) = &mut self.game {
+            g.tailer = Some(LogTailer::new(paths.game_log.clone()));
+            g.paths = Some(paths);
+        }
+        self.start_telemetry();
+    }
+
+    fn on_game_closed(&mut self) {
+        self.stop_telemetry();
+        self.game = None;
+        self.port = None;
+        self.state = PlayerState::default();
+        (self.log_health, self.telemetry_health) = waiting_game();
+    }
+
+    fn poll_log(&mut self) {
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
+        let started = game.started;
+        let Some(tailer) = game.tailer.as_mut() else {
+            return;
+        };
+        // A Game.log older than the process belongs to the previous session.
+        let mtime = game
+            .paths
+            .as_ref()
+            .and_then(|p| std::fs::metadata(&p.game_log).ok())
+            .and_then(|m| m.modified().ok());
+        if mtime.is_some_and(|m| m < started) {
+            self.log_health = SourceHealth::Waiting("log.waiting_game".into());
+            return;
+        }
+        match tailer.poll() {
+            Ok(out) => {
+                self.log_health = SourceHealth::Ok;
+                if out.reset {
+                    let (running, start, channel) = (
+                        self.state.game_running,
+                        self.state.session_start,
+                        self.state.channel.take(),
+                    );
+                    self.state.reset_session();
+                    self.state.game_running = running;
+                    self.state.session_start = start;
+                    self.state.channel = channel;
+                    // The old port is stale along with the old log.
+                    self.port = None;
+                    if let Some(t) = &self.telemetry {
+                        t.port_tx.send_replace(None);
+                        self.telemetry_health = SourceHealth::Waiting("telemetry.no_port".into());
+                    }
+                }
+                for line in &out.lines {
+                    if let Some(ev) = self.rules.match_line(line) {
+                        self.on_log_event(ev);
+                    }
+                }
+            }
+            Err(_) => self.log_health = SourceHealth::Waiting("log.missing".into()),
+        }
+    }
+
+    fn on_log_event(&mut self, ev: LogEvent) {
+        let now = Instant::now();
+        let s = &mut self.state;
+        match ev {
+            LogEvent::LoadingScreenOpened => s.loading_since = Some(SystemTime::now()),
+            LogEvent::LoadingScreenClosed { map } => {
+                s.loading_since = None;
+                if map.starts_with("Frontend") {
+                    crate::state::set(&mut s.mode, Some(GameMode::MainMenu), Source::Log, now);
+                    // Back to the menu: the universe we left has no location any more.
+                    crate::state::set(&mut s.system, None, Source::Log, now);
+                    crate::state::set(&mut s.zone, None, Source::Log, now);
+                    crate::state::set(&mut s.quantum, None, Source::Log, now);
+                    crate::state::set(&mut s.region, None, Source::Log, now);
+                    crate::state::set(&mut s.flight, None, Source::Log, now);
+                    s.last_jurisdiction = None;
+                    s.life = None;
+                    s.in_prison = false;
+                    s.place = None;
+                    s.sim_mode = None;
+                    s.sim_map = None;
+                } else if let Some(code) = sim_map_code(&map) {
+                    s.sim_map = Some(
+                        self.data
+                            .game_maps
+                            .get(code)
+                            .cloned()
+                            .unwrap_or_else(|| mode_label(code)),
+                    );
+                } else {
+                    crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
+                    // Only known maps name a system (LIVE: "pu").
+                    if let Some(system) = self.data.systems.get(&map).cloned() {
+                        crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                    }
+                }
+            }
+            LogEvent::JoinPu { shard } => {
+                crate::state::set(&mut s.mode, Some(GameMode::Universe), Source::Log, now);
+                crate::state::set(&mut s.region, region_code(&shard), Source::Log, now);
+            }
+            LogEvent::ArmisticeEnter => {
+                crate::state::set(&mut s.zone, Some(Zone::Armistice), Source::Log, now)
+            }
+            LogEvent::ArmisticeLeave => {
+                s.place = None;
+                let back = s.last_jurisdiction.clone().map(Zone::Jurisdiction);
+                crate::state::set(&mut s.zone, back, Source::Log, now)
+            }
+            LogEvent::JurisdictionEnter { name } => {
+                if let Some(system) = self.data.jurisdiction_systems.get(&name).cloned() {
+                    crate::state::set(&mut s.system, Some(system), Source::Log, now);
+                }
+                s.last_jurisdiction = Some(name.clone());
+                // Still inside an armistice zone: that stays the shown zone.
+                let in_armistice = s.zone.as_ref().is_some_and(|z| z.value == Zone::Armistice);
+                if !in_armistice {
+                    crate::state::set(
+                        &mut s.zone,
+                        Some(Zone::Jurisdiction(name)),
+                        Source::Log,
+                        now,
+                    );
+                }
+            }
+            LogEvent::QuantumArrived => crate::state::set(&mut s.quantum, None, Source::Log, now),
+            LogEvent::TelemetryPort(p) => self.on_port(p),
+            LogEvent::Handle(h) => crate::state::set(&mut s.handle, Some(h), Source::Log, now),
+            LogEvent::VehicleControlReleased { .. } => {
+                crate::state::set(&mut s.crew_role, None, Source::Log, now)
+            }
+            LogEvent::ActorDeath { victim, killer } => {
+                // Without a known handle, there is no telling who is who.
+                let Some(me) = s.handle.as_ref().map(|h| h.value.clone()) else {
+                    return;
+                };
+                if victim == me {
+                    s.mark_dead(SystemTime::now());
+                } else if killer == me {
+                    s.kills += 1;
+                }
+            }
+            LogEvent::LocalDeath => s.mark_dead(SystemTime::now()),
+            LogEvent::ActorDead { victim } => {
+                if s.handle.as_ref().is_some_and(|h| h.value == victim) {
+                    s.mark_dead(SystemTime::now());
+                }
+            }
+            LogEvent::ContractAccepted { mission } => {
+                if mission.chars().any(|c| c != '0' && c != '-') {
+                    s.contracts.insert(mission);
+                }
+            }
+            LogEvent::ContractEnded { mission } => {
+                s.contracts.remove(&mission);
+            }
+            LogEvent::GameRules { rules } => {
+                if rules.starts_with("SC_") {
+                    s.sim_map = None;
+                }
+                s.sim_mode = if rules.starts_with("SC_") {
+                    None
+                } else {
+                    Some(
+                        self.data
+                            .game_modes
+                            .get(&rules)
+                            .cloned()
+                            .unwrap_or_else(|| mode_label(&rules)),
+                    )
+                };
+            }
+            LogEvent::InventoryLocation { location } => {
+                let lower = location.to_lowercase();
+                s.in_prison = self
+                    .data
+                    .prison_locations
+                    .iter()
+                    .any(|p| lower.contains(&p.to_lowercase()));
+                s.place = (!s.in_prison).then(|| {
+                    self.data
+                        .location_names
+                        .get(&location)
+                        .cloned()
+                        .unwrap_or_else(|| place_label(&location))
+                });
+            }
+            LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
+            LogEvent::LocalRespawning => s.mark_respawning(SystemTime::now()),
+            LogEvent::LocalSpawned => {
+                // Respawn: new life, and the game will report the location again.
+                s.life = None;
+                s.place = None;
+            }
+            LogEvent::LocalHealed => {
+                if s.life.is_some_and(|l| l.kind == crate::state::Life::Downed) {
+                    s.life = None;
+                }
+            }
+        }
+    }
+
+    fn on_port(&mut self, port: u16) {
+        self.port = Some(port);
+        if let Some(t) = &self.telemetry {
+            t.port_tx.send_replace(Some(port));
+            if self.telemetry_health == SourceHealth::Waiting("telemetry.no_port".into()) {
+                self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
+            }
+        }
+    }
+
+    fn on_telemetry(&mut self, ev: TelemetryEvent) {
+        match ev {
+            TelemetryEvent::Connected(_) => self.telemetry_health = SourceHealth::Ok,
+            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(snap),
+            TelemetryEvent::Disconnected(_) => {
+                self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
+                self.state.clear_source(Source::Telemetry);
+            }
+        }
+    }
+
+    fn apply_snapshot(&mut self, snap: TelemetrySnapshot) {
+        use crate::state::set;
+        let now = Instant::now();
+        let s = &mut self.state;
+        set(&mut s.activity, snap.activity, Source::Telemetry, now);
+        set(&mut s.crew_role, snap.crew_role, Source::Telemetry, now);
+        set(
+            &mut s.vehicle_class,
+            snap.vehicle_class,
+            Source::Telemetry,
+            now,
+        );
+        set(
+            &mut s.vehicle_kind,
+            snap.vehicle_kind,
+            Source::Telemetry,
+            now,
+        );
+        let prev = s.quantum.as_ref().map(|q| &q.value);
+        let quantum = snap.quantum.map(|q| q.continued(prev, SystemTime::now()));
+        set(&mut s.quantum, quantum, Source::Telemetry, now);
+        set(&mut s.flight, snap.flight, Source::Telemetry, now);
+        for signal in snap.signals {
+            match signal {
+                GameSignal::Dead => s.mark_dead(SystemTime::now()),
+                GameSignal::Downed => s.mark_downed(SystemTime::now()),
+                GameSignal::Spawned => s.life = None,
+            }
+        }
+        if self.settings.show_uec {
+            set(&mut s.uec, snap.uec_balance, Source::Telemetry, now);
+        }
+    }
+
+    fn start_telemetry(&mut self) {
+        self.stop_telemetry();
+        let Some(paths) = self.game.as_ref().and_then(|g| g.paths.as_ref()) else {
+            self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+            return;
+        };
+        let pool = match load_pool(&paths.exe, &self.dirs.cache) {
+            Ok(pool) => pool,
+            Err(_) => {
+                self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
+                return;
+            }
+        };
+        let (port_tx, port_rx) = watch::channel(self.port);
+        let (ev_tx, ev_rx) = mpsc::channel(64);
+        let task = spawn_telemetry(
+            port_rx,
+            pool,
+            self.data.telemetry_paths.clone(),
+            self.read_uec_tx.subscribe(),
+            ev_tx,
+        );
+        self.telemetry = Some(Telemetry { task, port_tx });
+        self.telem_rx = Some(ev_rx);
+        self.telemetry_health = SourceHealth::Waiting(
+            if self.port.is_some() {
+                "telemetry.disconnected"
+            } else {
+                "telemetry.no_port"
+            }
+            .into(),
+        );
+    }
+
+    fn stop_telemetry(&mut self) {
+        if let Some(t) = self.telemetry.take() {
+            t.task.abort();
+        }
+        self.telem_rx = None;
+        self.state.clear_source(Source::Telemetry);
+        if self.game.is_none() {
+            self.telemetry_health = waiting_game().1;
+        }
+    }
+
+    fn apply_settings(&mut self, settings: Settings) {
+        self.read_uec_tx.send_replace(settings.show_uec);
+        if !settings.show_uec {
+            self.state.uec = None;
+        }
+        self.settings = settings;
+    }
+
+    fn apply_data(&mut self, data: DataBundle) {
+        let Ok(rules) = LogRules::compile(&data.log_rules) else {
+            return;
+        };
+        let paths_changed = data.telemetry_paths != self.data.telemetry_paths;
+        self.rules = rules;
+        self.data = data;
+        if paths_changed && self.game.as_ref().is_some_and(|g| g.paths.is_some()) {
+            self.start_telemetry();
+        }
+    }
+
+    /// Builds the presence, publishes it and updates the status if it changed.
+    fn publish(&mut self) {
+        let now = Instant::now();
+        let presence = build_presence(&self.state, &self.settings, &self.data);
+        self.publisher.update(presence.clone(), now);
+        self.publisher.tick(now);
+        let status = EngineStatus {
+            game: self.state.game_running.then(|| {
+                self.state
+                    .channel
+                    .clone()
+                    .unwrap_or_else(|| "UNKNOWN".to_string())
+            }),
+            log: self.log_health.clone(),
+            telemetry: self.telemetry_health.clone(),
+            discord: self.publisher.connected(),
+            data_version: self.data.version,
+            presence,
+        };
+        self.status_tx.send_if_modified(|cur| {
+            if *cur == status {
+                false
+            } else {
+                *cur = status;
+                true
+            }
+        });
+    }
+}
+
+async fn recv_telemetry(rx: &mut Option<mpsc::Receiver<TelemetryEvent>>) -> Option<TelemetryEvent> {
+    match rx {
+        Some(r) => r.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::{Arc, Mutex};
+
+    type ProbeCell = Arc<Mutex<Option<(PathBuf, SystemTime)>>>;
+
+    struct FakeProbe(ProbeCell);
+
+    impl ProcessProbe for FakeProbe {
+        fn find_game_exe(&mut self) -> Option<(PathBuf, SystemTime)> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeTransport(Arc<Mutex<Vec<String>>>);
+
+    impl DiscordTransport for FakeTransport {
+        fn connect(&mut self) -> Result<(), String> {
+            self.0.lock().unwrap().push("connect".into());
+            Ok(())
+        }
+        fn set(&mut self, a: &Presence) -> Result<(), String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("set:{}", a.details.clone().unwrap_or_default()));
+            Ok(())
+        }
+        fn clear(&mut self) -> Result<(), String> {
+            self.0.lock().unwrap().push("clear".into());
+            Ok(())
+        }
+    }
+
+    const JOIN: &str = "<2026-12-01T20:00:00.000Z> [Notice] <Join PU> address[1.2.3.4] port[64300] shard[pub_use1b_9999999_100] locationId[123]\n";
+    const STANTON: &str = "<2026-12-01T20:00:05.000Z> [Notice] Loading screen for Stanton : SC_Frontend closed after 12.3 seconds\n";
+    const PYRO: &str = "<2026-12-01T20:10:05.000Z> [Notice] Loading screen for Pyro : SC_Frontend closed after 9.0 seconds\n";
+    const HANDLE: &str = "<2026-12-01T20:01:00.000Z> [Notice] <Expect Incoming Connection> session=00000000000000000000000000000000 nickname=\"TestPilot\" playerGEID=111111111111 [Team_Network][Network][Replication]\n";
+
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        exe: PathBuf,
+        log: PathBuf,
+        probe: ProbeCell,
+        transport: FakeTransport,
+        handle: Option<EngineHandle>,
+        status: watch::Receiver<EngineStatus>,
+    }
+
+    fn start(log_content: &str, settings: Settings) -> Fixture {
+        let started = SystemTime::now() - Duration::from_secs(60);
+        start_at(log_content, settings, started, None)
+    }
+
+    /// `log_mtime`: modification time forced on the initial Game.log.
+    fn start_at(
+        log_content: &str,
+        settings: Settings,
+        started: SystemTime,
+        log_mtime: Option<SystemTime>,
+    ) -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let live = tmp.path().join("StarCitizen").join("LIVE");
+        let bin = live.join("Bin64");
+        fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("StarCitizen.exe");
+        fs::write(&exe, b"MZ dummy").unwrap();
+        let log = live.join("Game.log");
+        fs::write(&log, log_content).unwrap();
+        if let Some(m) = log_mtime {
+            fs::File::options()
+                .write(true)
+                .open(&log)
+                .unwrap()
+                .set_modified(m)
+                .unwrap();
+        }
+        let probe: ProbeCell = Arc::new(Mutex::new(Some((exe.clone(), started))));
+        let transport = FakeTransport::default();
+        let dirs = AppDirs {
+            config: tmp.path().join("config"),
+            cache: tmp.path().join("cache"),
+            data: tmp.path().join("data"),
+        };
+        let (handle, status) = Engine::start(
+            settings,
+            dirs,
+            Box::new(FakeProbe(probe.clone())),
+            Box::new(transport.clone()),
+        );
+        Fixture {
+            _tmp: tmp,
+            exe,
+            log,
+            probe,
+            transport,
+            handle: Some(handle),
+            status,
+        }
+    }
+
+    async fn wait_for(
+        rx: &mut watch::Receiver<EngineStatus>,
+        pred: impl FnMut(&EngineStatus) -> bool,
+    ) -> EngineStatus {
+        tokio::time::timeout(Duration::from_secs(10), rx.wait_for(pred))
+            .await
+            .expect("timed out waiting for status")
+            .expect("engine stopped")
+            .clone()
+    }
+
+    /// Location line: with no known activity it is the first line (`details`).
+    fn state_is(s: &EngineStatus, text: &str) -> bool {
+        s.presence.as_ref().and_then(|p| p.details.as_deref()) == Some(text)
+    }
+
+    #[tokio::test]
+    async fn engine_end_to_end_with_fakes() {
+        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+        let p = st.presence.unwrap();
+        assert_eq!(p.state, None);
+        assert_eq!(st.game.as_deref(), Some("LIVE"));
+        assert_eq!(st.log, SourceHealth::Ok);
+        assert_eq!(
+            st.telemetry,
+            SourceHealth::Off("telemetry.schema_missing".into())
+        );
+        assert!(st.discord);
+        assert_eq!(st.data_version, DataBundle::embedded().version);
+        assert!(f.exe.is_file());
+
+        *f.probe.lock().unwrap() = None;
+        let st = wait_for(&mut f.status, |s| s.presence.is_none()).await;
+        assert_eq!(st.game, None);
+        assert_eq!(st.log, SourceHealth::Waiting("log.waiting_game".into()));
+        assert!(f.transport.0.lock().unwrap().contains(&"clear".to_string()));
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn leaving_armistice_restores_last_jurisdiction() {
+        const JURIS: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered Ungoverned Jurisdiction: \" [1]\n";
+        const ENTER: &str = "<2026-12-01T20:00:07.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entering Armistice Zone - Combat Prohibited: \" [2]\n";
+        const LEAVE: &str = "<2026-12-01T20:00:08.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Leaving Armistice Zone - Caution Advised: \" [3]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{JURIS}{ENTER}{LEAVE}"), settings);
+        wait_for(&mut f.status, |s| state_is(s, "Stanton · Ungoverned")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn loading_screen_until_it_closes() {
+        const OPEN: &str =
+            "<2026-12-08T15:48:47.632Z> [CGlobalGameUI::OpenLoadingScreen] Started\n";
+        let mut f = start(&format!("{JOIN}{STANTON}{OPEN}"), Settings::default_fr());
+        wait_for(&mut f.status, |s| state_is(s, "Loading")).await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, STANTON.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    /// Lines captured in game (LIVE 4.10): downed, respawn in New Babbage.
+    #[tokio::test]
+    async fn downed_then_respawn_in_a_city() {
+        const MT: &str = "<2026-12-08T15:02:26.875Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [25] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const INCAP: &str = "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const SPAWN: &str =
+            "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!\n";
+        const ENTER: &str = "<2026-12-08T15:11:50.643Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entering Armistice Zone - Combat Prohibited: \" [31] to queue. New queue size: 2, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]\n";
+        const INV: &str = "<2026-12-08T15:11:56.424Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{MT}{INCAP}"), settings);
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("Downed")
+                    && p.state.as_deref() == Some("Stanton · microTech")
+            })
+        })
+        .await;
+        let append = |text: &str| {
+            let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+            std::io::Write::write_all(&mut log, text.as_bytes()).unwrap();
+        };
+        append(&format!("{SPAWN}{ENTER}{MT}"));
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · Armistice zone")
+        })
+        .await;
+        append(INV);
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · New Babbage")
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[test]
+    fn place_codes_get_readable_names() {
+        assert_eq!(place_label("Stanton4_NewBabbage"), "New Babbage");
+        assert_eq!(place_label("Stanton1_Lorville"), "Lorville");
+        assert_eq!(place_label("GrimHEX"), "Grim HEX");
+        assert_eq!(place_label("Pyro_Ruin_Station"), "Pyro Ruin Station");
+    }
+
+    #[tokio::test]
+    async fn live_pu_map_is_not_a_system_and_jurisdiction_gives_it() {
+        const PU: &str = "<2026-12-01T20:00:05.000Z> Loading screen for pu : SC_Frontend closed after 114.18 seconds\n";
+        const MT: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [1]\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{PU}"), settings);
+        // "pu" is not a system: nothing to show for the location.
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().and_then(|p| p.details.as_deref())
+                == Some("In the Persistent Universe")
+        })
+        .await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, MT.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Stanton · microTech")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn back_to_menu_forgets_the_location() {
+        const MT: &str = "<2026-12-01T20:00:06.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [1]\n";
+        const MENU: &str = "<2026-12-01T20:30:00.000Z> Loading screen for Frontend_Main : SC_Frontend closed after 15.82 seconds\n";
+        let settings = Settings {
+            show_zone: true,
+            show_region: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{MT}"), settings);
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton · microTech · US East")
+        })
+        .await;
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, MENU.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| {
+            s.presence
+                .as_ref()
+                .is_some_and(|p| p.details.as_deref() == Some("Main menu") && p.state.is_none())
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[test]
+    fn unknown_modes_get_a_readable_name() {
+        assert_eq!(mode_label("EA_PirateSwarm"), "Pirate Swarm");
+        assert_eq!(mode_label("EA_FreeFlight"), "Free Flight");
+        assert_eq!(mode_label("EA_Race_Classic"), "Race Classic");
+        assert_eq!(mode_label("EA_Duel2v2"), "Duel2v2");
+        assert_eq!(mode_label("EA_"), "Electronic Access");
+        assert_eq!(sim_map_code("EA_TheGoodDr_FreeFlight"), Some("TheGoodDr"));
+        assert_eq!(sim_map_code("EA_Broken_Moon_Duel"), Some("Broken_Moon"));
+        assert_eq!(sim_map_code("EA_Kareah"), Some("Kareah"));
+        assert_eq!(sim_map_code("pu"), None);
+        assert_eq!(sim_map_code("Frontend_Main"), None);
+        // The mode captured in game is named by the data.
+        assert_eq!(
+            DataBundle::embedded()
+                .game_modes
+                .get("EA_FreeFlight")
+                .map(String::as_str),
+            Some("Arena Commander · Free Flight")
+        );
+    }
+
+    #[tokio::test]
+    async fn kills_contract_prison_and_simulation_from_the_log() {
+        const KILL: &str = "<2026-12-01T20:02:00.000Z> [Notice] <Actor Death> CActor::Kill: 'Outlaw' [201] in zone 'OOC_Stanton' killed by 'TestPilot' [111] using 'Rifle' [Class Rifle] with damage type 'Bullet'\n";
+        const KILLED: &str = "<2026-12-01T20:03:00.000Z> [Notice] <Actor Death> CActor::Kill: 'TestPilot' [111] in zone 'OOC_Stanton' killed by 'Outlaw' [201] using 'Rifle' [Class Rifle] with damage type 'Bullet'\n";
+        const CORPSE: &str = "<2026-12-01T20:03:00.100Z> [Notice] <[ActorState] Corpse> Player 'TestPilot' <local client>: Entering control state dead.\n";
+        const OTHERS: &str = "<2026-12-01T20:03:30.000Z> [Notice] <Actor Death> CActor::Kill: 'A' [1] in zone 'z' killed by 'B' [2] using 'w' [Class w] with damage type 'Bullet'\n";
+        const CONTRACT: &str = "<2026-12-01T20:04:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Contract Accepted: Eliminate All Hostiles: \" [9] to queue. New queue size: 1, MissionId: [0f3c2a1b-1111-4222-8333-944445555666], ObjectiveId: []\n";
+        const JAIL: &str = "<2026-12-01T20:05:00.000Z> [Notice] <RequestLocationInventory> Player[TestPilot] requested inventory for Location[Stanton1b_Klescher_Prison] [Team_CoreGameplayFeatures][Inventory]\n";
+        const ARENA: &str = "<2026-12-01T20:30:00.000Z> [Notice] <Context Establisher Done> establisher=\"Network\" runningTime=10.0 map=\"dyingstar\" gamerules=\"EA_FreeFlight\" sessionId=\"x\"\n";
+        let settings = Settings {
+            show_kills: true,
+            ..Settings::default_fr()
+        };
+        let log = format!("{JOIN}{STANTON}{HANDLE}{KILL}{KILLED}{CORPSE}{OTHERS}{CONTRACT}{JAIL}");
+        let mut f = start(&log, settings);
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("In prison · On a contract")
+                    && p.state.as_deref() == Some("Stanton · K/D 1/1")
+            })
+        })
+        .await;
+
+        let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
+        std::io::Write::write_all(&mut log, ARENA.as_bytes()).unwrap();
+        const ARENA_MAP: &str = "<2026-12-01T20:30:40.000Z> Loading screen for EA_TheGoodDr_FreeFlight : SC_Frontend closed after 20.0 seconds\n";
+        std::io::Write::write_all(&mut log, ARENA_MAP.as_bytes()).unwrap();
+        wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| {
+                p.details.as_deref() == Some("Arena Commander · Free Flight")
+                    && p.state.as_deref() == Some("The Good Doctor · K/D 1/1")
+            })
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_resets_on_log_recreated() {
+        let settings = Settings {
+            show_handle: true,
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}{HANDLE}"), settings);
+        let st = wait_for(&mut f.status, |s| {
+            state_is(s, "Stanton")
+                && s.presence
+                    .as_ref()
+                    .and_then(|p| p.state.as_deref())
+                    .is_some_and(|t| t.contains("TestPilot"))
+        })
+        .await;
+        assert!(st.presence.is_some());
+
+        // Game.log recreated, smaller: the session is reset (no more handle).
+        fs::write(&f.log, PYRO).unwrap();
+        wait_for(&mut f.status, |s| {
+            state_is(s, "Pyro") && s.presence.as_ref().is_some_and(|p| p.state.is_none())
+        })
+        .await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_resets_state_on_new_process() {
+        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+
+        // New process (started after the last log write); the log
+        // is intact but belongs to the old session: state reset.
+        *f.probe.lock().unwrap() =
+            Some((f.exe.clone(), SystemTime::now() + Duration::from_secs(5)));
+        let st = wait_for(&mut f.status, |s| {
+            s.presence.as_ref().is_some_and(|p| p.state.is_none())
+        })
+        .await;
+        assert_eq!(st.game.as_deref(), Some("LIVE"));
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_ignores_log_older_than_process_until_rewritten() {
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}"),
+            Settings::default_fr(),
+            SystemTime::now(),
+            Some(old),
+        );
+        // The game is detected, but nothing from the old log may show.
+        let st = wait_for(&mut f.status, |s| s.game.is_some()).await;
+        assert!(st.presence.unwrap().state.is_none());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(f.status.borrow().presence.as_ref().unwrap().state.is_none());
+
+        // The game rewrites its log (current mtime, after the process started).
+        fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+}

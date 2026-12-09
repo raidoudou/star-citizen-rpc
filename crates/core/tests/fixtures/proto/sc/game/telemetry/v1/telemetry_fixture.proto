@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package sc.game.telemetry.v1;
+
+// Fixture reproducing the names of the real telemetry schema (subset).
+
+service GameTelemetryService {
+  rpc TelemetryStream(TelemetryStreamRequest) returns (stream TelemetryStreamResponse);
+}
+
+message TelemetryStreamRequest {}
+
+message TelemetryStreamResponse {
+  VehicleFrame vehicle = 3;
+  EventsFrame events = 5;
+  ActorFrame actor = 6;
+}
+
+message EventsFrame {
+  repeated GameEvent events = 1;
+}
+
+message GameEvent {
+  GameEventType type = 1;
+
+  enum GameEventType {
+    GAME_EVENT_TYPE_UNSPECIFIED = 0;
+    GAME_EVENT_TYPE_ACTOR_SPAWN = 1;
+    GAME_EVENT_TYPE_ACTOR_DEAD = 2;
+    GAME_EVENT_TYPE_ACTOR_ENTER_SEAT = 3;
+    GAME_EVENT_TYPE_ACTOR_LEAVE_SEAT = 4;
+    GAME_EVENT_TYPE_ACTOR_RESPAWN = 5;
+    GAME_EVENT_TYPE_ACTOR_DOWNED = 6;
+  }
+}
+
+enum VehicleComponentDeploymentState {
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_UNSPECIFIED = 0;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED = 1;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING = 2;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED = 3;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING = 4;
+}
+
+message VehicleFlightInstruments {
+  float atmospheric_density = 1;
+}
+
+message ActorFrame {
+  ActorState state = 1;
+}
+
+message ActorState {
+  ActorLocomotionState locomotion = 1;
+  ActorCrewRole crew_role = 2;
+  string seat_name = 3;
+  int64 uec_balance = 4;
+}
+
+enum ActorLocomotionState {
+  ACTOR_LOCOMOTION_STATE_UNSPECIFIED = 0;
+  ACTOR_LOCOMOTION_STATE_ON_FOOT = 1;
+  ACTOR_LOCOMOTION_STATE_EVA = 2;
+  ACTOR_LOCOMOTION_STATE_SEATED = 3;
+}
+
+enum ActorCrewRole {
+  ACTOR_CREW_ROLE_UNSPECIFIED = 0;
+  ACTOR_CREW_ROLE_PILOT = 1;
+  ACTOR_CREW_ROLE_GUNNER = 2;
+  ACTOR_CREW_ROLE_CREW = 3;
+}
+
+message VehicleFrame {
+  VehicleState state = 1;
+}
+
+message VehicleState {
+  string name = 1;
+  string class_name = 2;
+  VehicleType type = 3;
+  VehicleFlight flight = 4;
+  VehicleAnnunciator annunciators = 5;
+  optional VehicleQuantumTravel quantum_travel = 6;
+}
+
+enum QuantumTravelState {
+  QUANTUM_TRAVEL_STATE_UNSPECIFIED = 0;
+  QUANTUM_TRAVEL_STATE_OFF = 1;
+  QUANTUM_TRAVEL_STATE_IDLE = 2;
+  QUANTUM_TRAVEL_STATE_ALIGNING = 3;
+  QUANTUM_TRAVEL_STATE_TRAVELING = 4;
+  QUANTUM_TRAVEL_STATE_COOLDOWN = 5;
+}
+
+message LocationName {
+  string id = 1;
+  string display_name = 2;
+}
+
+message VehicleQuantumTravel {
+  QuantumTravelState state = 1;
+  float spool_ratio = 2;
+  float calibration_ratio = 3;
+  optional LocationName destination = 4;
+  optional float eta_seconds = 5;
+  optional float remaining_distance_m = 6;
+}
+
+message VehicleAnnunciator {
+  AnnunciatorState thr = 1;
+
+  enum AnnunciatorState {
+    ANNUNCIATOR_STATE_UNSPECIFIED = 0;
+    ANNUNCIATOR_STATE_NOMINAL = 1;
+    ANNUNCIATOR_STATE_OFF = 2;
+    ANNUNCIATOR_STATE_MINOR_FLASHING = 3;
+    ANNUNCIATOR_STATE_MINOR_ON = 4;
+    ANNUNCIATOR_STATE_MAJOR_FLASHING = 5;
+    ANNUNCIATOR_STATE_MAJOR_ON = 6;
+  }
+}
+
+message Availability {
+  bool enabled = 1;
+  bool active = 2;
+}
+
+message VehicleFlightSettings {
+  Availability ifcs_esp = 1;
+  Availability ifcs_g_safe = 2;
+}
+
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+  VEHICLE_TYPE_SPACESHIP = 1;
+  VEHICLE_TYPE_GROUND = 2;
+  VEHICLE_TYPE_GRAVLEV = 3;
+  VEHICLE_TYPE_BOAT = 4;
+}
+
+message VehicleFlight {
+  VehicleFlightState state = 1;
+  VehicleFlightSettings settings = 2;
+  VehicleFlightInstruments instruments = 3;
+}
+
+message VehicleFlightState {
+  bool is_landed = 1;
+  VehicleComponentDeploymentState gear = 2;
+}
