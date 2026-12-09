@@ -194,9 +194,7 @@ impl Images {
 
 /// Image key of a name: lowercase, spaces and dashes as `_`.
 pub fn image_key(name: &str) -> String {
-    name.trim()
-        .to_lowercase()
-        .replace([' ', '-'], "_")
+    name.trim().to_lowercase().replace([' ', '-'], "_")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -458,7 +456,10 @@ mod tests {
                 DataError::BadImageUrl
             ));
         }
-        assert_eq!(DataBundle::ship_key("ANVL_Carrack_000000000123"), "anvl_carrack");
+        assert_eq!(
+            DataBundle::ship_key("ANVL_Carrack_000000000123"),
+            "anvl_carrack"
+        );
         assert_eq!(image_key("Port Tressler"), "port_tressler");
     }
 
