@@ -22,8 +22,13 @@ pub struct PendingUpdate(Mutex<Option<Update>>);
 
 /// Looks for an update; when there is one, keeps it and tells the UI.
 async fn find(app: &AppHandle) -> Result<Option<String>, tauri_plugin_updater::Error> {
-    let Some(update) = app.updater()?.check().await? else {
-        return Ok(None);
+    let update = match app.updater()?.check().await {
+        Ok(Some(update)) => update,
+        Ok(None) => return Ok(None),
+        // The server answered without a manifest (no release published
+        // yet): nothing to install. A network failure is another error.
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => return Ok(None),
+        Err(e) => return Err(e),
     };
     let version = update.version.clone();
     if let Some(state) = app.try_state::<PendingUpdate>() {
