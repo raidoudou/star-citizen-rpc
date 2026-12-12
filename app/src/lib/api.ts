@@ -96,6 +96,7 @@ export const api = {
   disableTelemetry: (channel: string) => invoke<void>("disable_telemetry", { channel }),
   rememberGameRoot: () => invoke<Settings | null>("remember_game_root"),
   pickGameDir: () => invoke<string | null>("pick_game_dir"),
+  checkUpdate: () => invoke<string | null>("check_update"),
   pendingUpdate: () => invoke<string | null>("pending_update"),
   installUpdate: () => invoke<void>("install_update"),
   onUpdate: (cb: (version: string) => void): Promise<UnlistenFn> =>

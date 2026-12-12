@@ -39,6 +39,7 @@ pub fn run() {
             commands::disable_telemetry,
             commands::remember_game_root,
             commands::pick_game_dir,
+            updater::check_update,
             updater::pending_update,
             updater::install_update,
         ])
@@ -82,7 +83,7 @@ pub fn run() {
 
             app.manage(updater::PendingUpdate::default());
             if !demo {
-                tauri::async_runtime::spawn(updater::check(app.handle().clone()));
+                tauri::async_runtime::spawn(updater::check_periodically(app.handle().clone()));
             }
             Ok(())
         })

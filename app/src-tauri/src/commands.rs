@@ -23,14 +23,14 @@ pub struct CmdError {
 }
 
 impl CmdError {
-    fn key(key: &str) -> CmdError {
+    pub(crate) fn key(key: &str) -> CmdError {
         CmdError {
             key: key.into(),
             details: None,
         }
     }
 
-    fn with(key: &str, details: impl ToString) -> CmdError {
+    pub(crate) fn with(key: &str, details: impl ToString) -> CmdError {
         CmdError {
             key: key.into(),
             details: Some(details.to_string()),

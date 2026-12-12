@@ -26,7 +26,7 @@ A community, open-source (MIT) app that shows what you are doing in Star Citizen
 2. Windows SmartScreen may say "Windows protected your PC", because the installer is not signed with a paid certificate yet. Click **More info**, then **Run anyway**.
 3. Start the app. It runs from the system tray, and the Discord desktop app must be open.
 
-The app checks for updates when it starts and offers to install them.
+The app checks for updates when it starts, then every 6 hours, and offers to install them. You can also check at any time from **Settings**, under **Updates**.
 
 ## Telemetry (optional)
 
