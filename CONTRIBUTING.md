@@ -61,4 +61,4 @@ npx hyperframes render docs/demo -o docs/demo/renders/presence.mp4
 ffmpeg -i docs/demo/renders/presence.mp4 -vf "fps=15,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" -loop 0 docs/presence.gif
 ```
 
-`docs/screenshot-app.png` is the app window in demo mode (`sc-rpc-app.exe --demo`).
+`docs/screenshot-app.png` (English) and `docs/screenshot-app.fr.png` (French) are the app window in demo mode (`sc-rpc-app.exe --demo`), with the app language set in the settings.
