@@ -9,3 +9,4 @@ app/src-tauri/gen/
 
 # HyperFrames render output (the GIF in docs/ is what is kept)
 docs/demo/renders/
+docs/demo/.hyperframes/
