@@ -60,6 +60,7 @@ If you have already uninstalled, at most this is left behind:
 - The app never shows or stores the shard or the server address.
 - The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
 - You can turn each piece of information (ship, zone, region, RSI handle, buttons...) on or off in the **Settings** tab.
+- The presence can show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
 - The app only talks to the local Discord client and to GitHub, for app updates and log rule updates.
 
 ## Linux
