@@ -265,12 +265,17 @@ fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String,
             ));
         }
     }
-    if let Some(url) = settings
+    // Without an org, the second button leads to the app.
+    match settings
         .org_url
         .as_deref()
         .filter(|u| u.starts_with("https://"))
     {
-        buttons.push((i18n::org_button(lang).to_string(), url.to_string()));
+        Some(url) => buttons.push((i18n::org_button(lang).to_string(), url.to_string())),
+        None => buttons.push((
+            i18n::app_button(lang).to_string(),
+            format!("https://github.com/{}", crate::REPO),
+        )),
     }
     buttons
 }
@@ -690,8 +695,15 @@ mod tests {
             org_url: Some("http://x".into()),
             ..Settings::default_fr()
         };
+        // No handle, and an org URL that is not https: only the app's button.
         let a = build_presence(&running(), &s, &data()).unwrap();
-        assert!(a.buttons.is_empty());
+        assert_eq!(
+            a.buttons,
+            vec![(
+                "SC Rich Presence on GitHub".to_string(),
+                "https://github.com/raidoudou/star-citizen-rpc".to_string()
+            )]
+        );
 
         let st = PlayerState {
             handle: sourced("Raid".to_string()),

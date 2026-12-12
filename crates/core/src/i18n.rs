@@ -158,6 +158,14 @@ pub fn org_button(lang: Lang) -> &'static str {
     }
 }
 
+/// Button to the app's GitHub page, in place of the org button.
+pub fn app_button(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "SC Rich Presence sur GitHub",
+        Lang::En => "SC Rich Presence on GitHub",
+    }
+}
+
 /// "1 234 567 aUEC" (FR, ASCII space) or "1,234,567 aUEC" (EN).
 pub fn uec(lang: Lang, value: i64) -> String {
     let sep = match lang {
