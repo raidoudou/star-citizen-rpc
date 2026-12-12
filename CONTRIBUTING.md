@@ -54,4 +54,11 @@ One-time setup, done by the repository owner. Never commit the private key.
 4. Release the app: push a tag `v<version>` (matching `version` in `tauri.conf.json`). The `Release` workflow builds Windows and Linux installers and publishes the release with `latest.json`.
 5. Release data: push a tag `data-v<N>`.
 
-Add a capture of the presence to the README (`docs/screenshot.png`) once one exists.
+The README's presence animation (`docs/presence.gif`) is rendered with [HyperFrames](https://github.com/heygen-com/hyperframes) from `docs/demo/index.html` (FFmpeg required):
+
+```
+npx hyperframes render docs/demo -o docs/demo/renders/presence.mp4
+ffmpeg -i docs/demo/renders/presence.mp4 -vf "fps=15,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" -loop 0 docs/presence.gif
+```
+
+`docs/screenshot-app.png` is the app window in demo mode (`sc-rpc-app.exe --demo`).

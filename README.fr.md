@@ -8,6 +8,10 @@
 Une application communautaire et open source (MIT) qui affiche ce que tu fais dans Star Citizen dans ton statut Discord.
 
 <p align="center">
+  <img src="docs/presence.gif" alt="Une carte de profil Discord dont le statut Star Citizen change : menu principal, à pied sur Hurston, aux commandes d'un Perseus en saut quantique, mort en Arena Commander" width="640">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/fankit/MadeByTheCommunity_White.png">
     <img src="assets/fankit/MadeByTheCommunity_Black.png" alt="Made By The Community" width="140">
@@ -41,6 +45,10 @@ Avec la télémétrie du jeu, dès qu'un build la propose de nouveau (voir [Tél
 La présence peut aussi afficher deux boutons : ton profil RSI (en option) et la page de ton organisation. Sans lien d'organisation, le second bouton mène à la page GitHub du projet.
 
 Chaque information s'active ou se désactive dans l'onglet **Réglages**, avec un aperçu du résultat.
+
+<p align="center">
+  <img src="docs/screenshot-app.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">
+</p>
 
 ## Installation
 
