@@ -46,6 +46,7 @@ export const FR: Dict = {
   "settings.autostart": "Lancer au démarrage de Windows",
   "settings.save_failed": "Impossible d'enregistrer les réglages.",
   "settings.autostart_failed": "Impossible de modifier le lancement au démarrage.",
+  "settings.autostart_dev": "Pas disponible en version de développement : elle a besoin du serveur Vite, qui ne tourne pas au démarrage de Windows.",
 
   "preview.title": "Aperçu Discord",
   "preview.playing": "Joue à",
@@ -74,6 +75,7 @@ export const FR: Dict = {
   "telemetry.no_port": "Port de télémétrie non trouvé dans Game.log.",
   "telemetry.schema_missing": "Schéma de télémétrie indisponible.",
   "telemetry.disconnected": "Télémétrie déconnectée, nouvelle tentative en cours.",
+  "telemetry.unavailable_build": "Télémétrie indisponible dans ce build du jeu.",
 
   "tele.title": "Télémétrie du jeu",
   "tele.explain":
@@ -150,6 +152,7 @@ export const EN: Dict = {
   "settings.autostart": "Launch at Windows startup",
   "settings.save_failed": "Could not save settings.",
   "settings.autostart_failed": "Could not change launch at startup.",
+  "settings.autostart_dev": "Not available in a development build: it needs the Vite dev server, which is not running at Windows startup.",
 
   "preview.title": "Discord preview",
   "preview.playing": "Playing",
@@ -178,6 +181,7 @@ export const EN: Dict = {
   "telemetry.no_port": "Telemetry port not found in Game.log.",
   "telemetry.schema_missing": "Telemetry schema unavailable.",
   "telemetry.disconnected": "Telemetry disconnected, retrying.",
+  "telemetry.unavailable_build": "Telemetry is not available in this game build.",
 
   "tele.title": "Game telemetry",
   "tele.explain":

@@ -46,16 +46,20 @@ pub fn build_presence(
     let quantum = state.quantum.as_ref().map(|q| &q.value);
     // Arena Commander, Star Marine...: no place of the universe applies.
     let sim_mode = state.sim_mode.as_deref().filter(|_| settings.show_activity);
-    // A state that replaces the whole first line.
-    let headline = sim_mode.map(str::to_string).or_else(|| {
-        if settings.show_prison && state.in_prison {
-            Some(i18n::in_prison(lang).to_string())
-        } else if settings.show_life {
-            state.life.map(|l| i18n::life(lang, l.kind).to_string())
-        } else {
-            None
-        }
-    });
+    let life = state
+        .life
+        .filter(|_| settings.show_life)
+        .map(|l| i18n::life(lang, l.kind));
+    // A state that replaces the whole first line; in a simulation, the life
+    // state follows the mode.
+    let headline = match sim_mode {
+        Some(mode) => Some(match life {
+            Some(l) => format!("{mode} · {l}"),
+            None => mode.to_string(),
+        }),
+        None if settings.show_prison && state.in_prison => Some(i18n::in_prison(lang).to_string()),
+        None => life.map(str::to_string),
+    };
 
     let on_ground = state
         .vehicle_kind
@@ -904,6 +908,22 @@ mod tests {
             a.state.as_deref(),
             Some("PTU · Drives a UTV · The Good Doctor")
         );
+        // Death in the arena: after the mode, not instead of it.
+        let dead = PlayerState {
+            life: Some(crate::state::LifeState {
+                kind: crate::state::Life::Dead,
+                since: t(),
+            }),
+            ..with_map.clone()
+        };
+        let a = build_presence(&dead, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander · Dead"));
+        let hide_life = Settings {
+            show_life: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&dead, &hide_life, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander"));
         // No aUEC balance in a simulation, even with the option ticked.
         let rich_arena = PlayerState {
             uec: sourced(1_234_567i64),

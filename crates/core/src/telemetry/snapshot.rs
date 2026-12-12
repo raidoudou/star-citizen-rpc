@@ -21,8 +21,17 @@ pub enum GameSignal {
     Dead,
 }
 
+/// Life read from the health gauge: steady while it holds, unlike a signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Vitals {
+    Alive,
+    /// Health at 0: the game does not always send a death event.
+    Dead,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TelemetrySnapshot {
+    pub vitals: Option<Vitals>,
     pub activity: Option<Activity>,
     pub crew_role: Option<CrewRole>,
     pub vehicle_class: Option<String>,
@@ -144,6 +153,19 @@ fn text_at(msg: &DynamicMessage, dotted: &str) -> Option<String> {
 /// `None` if an intermediate message is missing.
 fn number_or_default(msg: &DynamicMessage, path: &Option<String>) -> Option<f64> {
     text_at(msg, path_of(path)?)?.parse().ok()
+}
+
+/// Alive or dead from the health gauge (`current` is not sent at 0).
+/// `None` without a gauge or a maximum (menu, loading).
+fn vitals_at(msg: &DynamicMessage, path: &Option<String>) -> Option<Vitals> {
+    let gauge = path_of(path)?;
+    number_at(msg, &Some(format!("{gauge}.max"))).filter(|m| *m > 0.0)?;
+    let current = number_or_default(msg, &Some(format!("{gauge}.current")))?;
+    Some(if current > 0.0 {
+        Vitals::Alive
+    } else {
+        Vitals::Dead
+    })
 }
 
 fn signals_at(msg: &DynamicMessage, path: &Option<String>) -> Vec<GameSignal> {
@@ -319,6 +341,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
     };
 
     TelemetrySnapshot {
+        vitals: vitals_at(msg, &paths.health),
         activity,
         crew_role,
         vehicle_class,
@@ -368,6 +391,7 @@ mod tests {
             ),
             landing_gear: Some("vehicle.state.flight.state.gear".into()),
             events: Some("events.events".into()),
+            health: Some("actor.vitals.health".into()),
             uec_balance: Some("actor.state.uec_balance".into()),
         }
     }
@@ -853,6 +877,34 @@ mod tests {
                 Some(Activity::InGroundVehicle)
             );
         }
+    }
+
+    #[test]
+    fn health_at_zero_is_death_even_without_event() {
+        let on_foot = || {
+            build(
+                "ACTOR_LOCOMOTION_STATE_ON_FOOT",
+                "ACTOR_CREW_ROLE_UNSPECIFIED",
+                None,
+                0,
+            )
+        };
+        // No gauge (menu): nothing is known.
+        assert_eq!(snapshot(&on_foot(), &paths(), false).vitals, None);
+        // Arena Commander, 2026-12-09: `health{max:100.0}` with no current.
+        let mut dead = on_foot();
+        set_path(&mut dead, "actor.vitals.health.max", Value::F32(100.0));
+        assert_eq!(snapshot(&dead, &paths(), false).vitals, Some(Vitals::Dead));
+        let mut alive = dead.clone();
+        set_path(&mut alive, "actor.vitals.health.current", Value::F32(100.0));
+        assert_eq!(
+            snapshot(&alive, &paths(), false).vitals,
+            Some(Vitals::Alive)
+        );
+        // An empty gauge (no maximum) says nothing.
+        let mut empty = on_foot();
+        set_path(&mut empty, "actor.vitals.health.current", Value::F32(0.0));
+        assert_eq!(snapshot(&empty, &paths(), false).vitals, None);
     }
 
     #[test]

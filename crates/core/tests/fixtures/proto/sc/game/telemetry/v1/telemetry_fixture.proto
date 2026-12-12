@@ -48,6 +48,16 @@ message VehicleFlightInstruments {
 
 message ActorFrame {
   ActorState state = 1;
+  ActorVitals vitals = 2;
+}
+
+message ActorVitals {
+  Gauge health = 1;
+}
+
+message Gauge {
+  float current = 1;
+  float max = 2;
 }
 
 message ActorState {

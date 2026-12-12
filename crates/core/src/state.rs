@@ -225,6 +225,14 @@ impl PlayerState {
         });
     }
 
+    /// Health is back: a death (or a wait for respawn) is over. A downed
+    /// player still has health, so that state stays.
+    pub fn mark_alive(&mut self) {
+        if self.is_dead() {
+            self.life = None;
+        }
+    }
+
     fn is_dead(&self) -> bool {
         matches!(
             self.life.map(|l| l.kind),
@@ -399,6 +407,22 @@ mod tests {
         assert!(st.life.is_some());
         st.expire(t0 + Duration::from_secs(301));
         assert!(st.life.is_none());
+    }
+
+    #[test]
+    fn alive_again_ends_death_but_not_downed() {
+        let t0 = SystemTime::now();
+        let mut st = PlayerState::default();
+        st.mark_dead(t0);
+        st.mark_alive();
+        assert!(st.life.is_none());
+        st.mark_respawning(t0);
+        st.mark_alive();
+        assert!(st.life.is_none());
+        // Downed with some health left: still downed.
+        st.mark_downed(t0);
+        st.mark_alive();
+        assert_eq!(st.life.unwrap().kind, Life::Downed);
     }
 
     #[test]

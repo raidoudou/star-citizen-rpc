@@ -7,4 +7,5 @@ export const HEALTH_KEYS = [
   "telemetry.no_port",
   "telemetry.schema_missing",
   "telemetry.disconnected",
+  "telemetry.unavailable_build",
 ] as const;
