@@ -1,9 +1,11 @@
 # SC Rich Presence
 
-> [!WARNING]
-> **Early access.** The app works, but expect rough edges. The game's telemetry is currently not available in recent builds, so for now the app mostly relies on `Game.log`: see [Telemetry](#telemetry-optional) for what that means. Bugs and ideas are welcome in the [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
+*[Version française](README.fr.md)*
 
-A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status. It can show whether you are flying, on foot, in EVA or in the main menu, your ship and crew role, the flight phase (in space, in atmosphere, landing, landed, quantum travel), whether you are downed or dead, your active contract, whether you are in prison, Arena Commander and Star Marine modes, the star system and your session time. Session kills and deaths are optional.
+> [!WARNING]
+> **Early access.** The app works, but expect rough edges. The game's telemetry is currently not available in recent builds, so for now the app mostly relies on `Game.log`: see [What it shows](#what-it-shows) for what that means. Bugs and ideas are welcome in the [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
+
+A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status.
 
 <p align="center">
   <picture>
@@ -12,13 +14,33 @@ A community, open-source (MIT) app that shows what you are doing in Star Citizen
   </picture>
 </p>
 
-> **This is an unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies. All content on this site not authored by its host or users are property of their respective owners.**
+> **This is an unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies. All content in this project not authored by its author or contributors is the property of its respective owners.**
 >
-> This site is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd.. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.
+> This project is not endorsed by or affiliated with the Cloud Imperium or Roberts Space Industries group of companies. All game content and materials are copyright Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.
 >
 > The official website is [robertsspaceindustries.com](https://robertsspaceindustries.com). This project follows the [Star Citizen Fankit and Fandom FAQ](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ) and the Fankit Agreement: it is free and non-commercial, with no paid version, donations or ads.
 >
 > The app reads the `Game.log` file and the local telemetry the game exposes, and the only game file it changes is `user.cfg`, to turn that telemetry on. It does not read game memory, inject anything or install hooks. Use it at your own risk.
+
+## What it shows
+
+From `Game.log` alone, which works today:
+
+- the star system, the zone (armistice zone or jurisdiction) and the server region;
+- the main menu, Arena Commander and Star Marine modes, and the session time;
+- whether you are downed or dead, your active contract and whether you are in prison;
+- your RSI handle, and optionally your session kills and deaths.
+
+With the game's telemetry, once a game build offers it again (see [Telemetry](#telemetry-optional)):
+
+- whether you are flying, on foot or in EVA;
+- your ship and crew role;
+- the flight phase (in space, in atmosphere, landing, landed) and quantum travel, with its countdown;
+- optionally your aUEC balance.
+
+The presence can also show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
+
+You can turn each piece of information on or off in the **Settings** tab, and the app shows a preview of the result.
 
 ## Installation
 
@@ -30,14 +52,14 @@ The app checks for updates when it starts, then every 6 hours, and offers to ins
 
 ## Telemetry (optional)
 
-Without telemetry the app only reads `Game.log`. You still get the star system, the main menu and the session time, but not the ship, the crew role or the detailed activity.
+Without telemetry the app only reads `Game.log`, and you get the list above minus the telemetry part.
+
+To get the rest, open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
+
+**Disable** removes these lines or puts back their original values. Your other `user.cfg` edits stay as they are.
 
 > [!NOTE]
 > Recent game builds start no telemetry server, even with it enabled: the **Diagnostics** tab then says "Telemetry is not available in this game build". The app falls back on `Game.log`, and uses the telemetry again on its own once a game build offers it.
-
-To get them, open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
-
-**Disable** removes these lines or puts back their original values. Your other `user.cfg` edits stay as they are.
 
 ## Uninstalling
 
@@ -59,9 +81,7 @@ If you have already uninstalled, at most this is left behind:
 
 - The app never shows or stores the shard or the server address.
 - The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
-- You can turn each piece of information (ship, zone, region, RSI handle, buttons...) on or off in the **Settings** tab.
-- The presence can show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
-- The app only talks to the local Discord client and to GitHub, for app updates and log rule updates.
+- The app only talks to the local Discord client and to GitHub, for app updates and for its data (log rules, ships, image list). Discord loads the presence images from GitHub too.
 
 ## Linux
 
@@ -75,4 +95,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to fix a log rule, add a ship or run the 
 
 The code and the project's own files are under the [MIT](LICENSE) license.
 
-The license does not cover Star Citizen material: the images in [`assets/game/`](assets/game/README.md) (ships, manufacturer logos) and the logos in `assets/fankit/` are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners, and are used under the Fankit Agreement. Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), like their adapted versions here; each one is credited in [assets/game/CREDITS.md](assets/game/CREDITS.md). Star Citizen names, ship names and other game content are theirs too. The icons in `assets/discord/` are original to this project and are under the MIT license.
+The license does not cover Star Citizen material: the images in [`assets/game/`](assets/game/README.md) (ships, planets, manufacturer logos, the Star Citizen logo and an in-game screenshot) and the logos in `assets/fankit/` are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners, and are used under the Fankit Agreement. Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), like their adapted versions here; each one is credited in [assets/game/CREDITS.md](assets/game/CREDITS.md). Star Citizen names, ship names and other game content are theirs too. The icons in `assets/discord/` are original to this project and are under the MIT license.
