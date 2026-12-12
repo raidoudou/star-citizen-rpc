@@ -6,3 +6,7 @@ app/src-tauri/gen/
 
 # Local cargo settings (Discord app ID for dev builds)
 /.cargo/config.toml
+
+# HyperFrames render output (the GIF in docs/ is what is kept)
+docs/demo/renders/
+docs/demo/.hyperframes/

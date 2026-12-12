@@ -1,0 +1,184 @@
+<!doctype html>
+<!--
+  Demo of the Discord presence, rendered with HyperFrames:
+    npx hyperframes render docs/demo -o docs/demo/renders/presence.mp4
+  The texts are the app's own presence lines (crates/core/src/i18n.rs) and the
+  images are the ones it hosts on GitHub.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1280, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      body { margin: 0; }
+      #root {
+        position: relative;
+        width: 1280px;
+        height: 720px;
+        overflow: hidden;
+        background: radial-gradient(circle at 50% 35%, #1b2340 0%, #12151f 70%);
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: #e6eaf5;
+      }
+      .clip { position: absolute; inset: 0; }
+
+      /* Title */
+      #title { position: absolute; inset: 0; display: grid; place-items: center; }
+      #title .inner { text-align: center; }
+      #title img { width: 128px; height: 128px; display: block; margin: 0 auto 28px; }
+      #title h1 { margin: 0; font-size: 56px; font-weight: 700; letter-spacing: -0.5px; }
+      #title p { margin: 12px 0 0; font-size: 26px; color: #8d97b3; }
+      #title .url { margin-top: 18px; font-size: 22px; color: #6ea8ff; opacity: 0; }
+
+      /* Profile card */
+      #stage { position: absolute; inset: 0; display: grid; place-items: center; }
+      #card {
+        width: 760px;
+        background: #1a1f2e;
+        border: 1px solid #2c3349;
+        border-radius: 20px;
+        padding: 28px 32px 30px;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+        opacity: 0;
+      }
+      .who { display: flex; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid #2c3349; }
+      .avatar { width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #6ea8ff, #F2A93B); }
+      .name { font-size: 28px; font-weight: 700; }
+      .label { margin: 20px 0 14px; font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #8d97b3; }
+      .activity { display: flex; gap: 22px; align-items: center; height: 120px; }
+      .art { position: relative; width: 120px; height: 120px; flex: none; }
+      .art img.big {
+        position: absolute; inset: 0; width: 120px; height: 120px;
+        border-radius: 14px; object-fit: cover; opacity: 0;
+      }
+      .art img.badge {
+        position: absolute; right: -8px; bottom: -8px; width: 40px; height: 40px;
+        border-radius: 50%; border: 4px solid #1a1f2e; background: #1a1f2e; opacity: 0;
+      }
+      .lines { position: relative; flex: 1; height: 120px; }
+      .game { font-size: 24px; font-weight: 700; }
+      .state { position: absolute; left: 0; right: 0; top: 34px; opacity: 0; }
+      .l1 { font-size: 22px; }
+      .l2 { margin-top: 4px; font-size: 20px; color: #b8c0d8; }
+      .l3 { margin-top: 4px; font-size: 20px; color: #8d97b3; font-variant-numeric: tabular-nums; }
+      .buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
+      .btn {
+        text-align: center; padding: 12px; border-radius: 8px;
+        background: #2a3148; font-size: 20px; font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="presence" data-start="0" data-duration="16" data-width="1280" data-height="720">
+      <section id="scene" class="clip" data-start="0" data-duration="16" data-track-index="1">
+        <div id="title">
+          <div class="inner">
+            <img src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/app/src-tauri/icons/icon.png" alt="" />
+            <h1>SC Rich Presence</h1>
+            <p>Your Star Citizen session, in your Discord status</p>
+            <div class="url">github.com/raidoudou/star-citizen-rpc</div>
+          </div>
+        </div>
+
+        <div id="stage">
+        <div id="card">
+          <div class="who"><div class="avatar"></div><div class="name">Nova</div></div>
+          <div class="label">PLAYING A GAME</div>
+          <div class="activity">
+            <div class="art">
+              <img class="big" id="img-a" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/icons/logo.png" alt="" />
+              <img class="big" id="img-b" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/planets/hurston.png" alt="" />
+              <img class="big" id="img-c" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/ships/rsi_perseus.jpg" alt="" />
+
+              <img class="badge" id="badge-c" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/manufacturers/rsi.png" alt="" />
+            </div>
+            <div class="lines">
+              <div class="game">Star Citizen</div>
+              <div class="state" id="st-a">
+                <div class="l1">Main menu</div>
+                <div class="l2">LIVE · Citizen: Nova</div>
+                <div class="l3"><span id="t-a">02:14</span> elapsed</div>
+              </div>
+              <div class="state" id="st-b">
+                <div class="l1">On foot · On a contract</div>
+                <div class="l2">LIVE · Stanton · Hurston · Armistice zone</div>
+                <div class="l3"><span id="t-b">18:40</span> elapsed</div>
+              </div>
+              <div class="state" id="st-c">
+                <div class="l1">Pilots a Perseus · Quantum travel</div>
+                <div class="l2">LIVE · Stanton · Citizen: Nova · K/D 4/1</div>
+                <div class="l3"><span id="t-c">00:21</span> elapsed</div>
+              </div>
+              <div class="state" id="st-d">
+                <div class="l1">Arena Commander · Dead</div>
+                <div class="l2">LIVE · K/D 7/3</div>
+                <div class="l3"><span id="t-d">06:02</span> elapsed</div>
+              </div>
+            </div>
+          </div>
+          <div class="buttons">
+            <div class="btn">RSI profile</div>
+            <div class="btn">SC Rich Presence on GitHub</div>
+          </div>
+        </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      const pad = (n) => String(n).padStart(2, "0");
+      const mmss = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+      // A clock driven by the timeline (seekable, so the render stays deterministic).
+      function clock(id, from, at, length, step, format) {
+        const el = document.getElementById(id);
+        const p = { v: 0 };
+        tl.fromTo(p, { v: 0 }, {
+          v: length, duration: length, ease: "none",
+          onUpdate: () => { el.textContent = format(from + step * Math.floor(p.v)); },
+        }, at);
+      }
+
+      // Title in, then out.
+      tl.from("#title img", { scale: 0.6, opacity: 0, duration: 0.6, ease: "back.out(1.6)" }, 0.1);
+      tl.from("#title h1", { y: 30, opacity: 0, duration: 0.5, ease: "power3.out" }, 0.35);
+      tl.from("#title p", { y: 20, opacity: 0, duration: 0.5, ease: "power3.out" }, 0.55);
+      tl.to("#title", { opacity: 0, y: -30, duration: 0.45, ease: "power2.in" }, 1.9);
+
+      // Card in.
+      tl.fromTo("#card", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 2.2);
+
+      // States: each ~3 s, image crossfade and text slide.
+      const states = [
+        { s: "#st-a", i: "#img-a", at: 2.35 },
+        { s: "#st-b", i: "#img-b", at: 5.4 },
+        { s: "#st-c", i: "#img-c", at: 8.4, badge: "#badge-c" },
+        { s: "#st-d", i: "#img-a", at: 11.4 },
+      ];
+      states.forEach((st, k) => {
+        tl.fromTo(st.s, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, ease: "power2.out" }, st.at);
+        tl.fromTo(st.i, { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" }, st.at);
+        if (st.badge) tl.fromTo(st.badge, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, st.at + 0.15);
+        const out = k < states.length - 1 ? states[k + 1].at - 0.05 : 14.4;
+        tl.to(st.s, { opacity: 0, y: -14, duration: 0.3, ease: "power2.in" }, out - 0.25);
+        tl.to(st.i, { opacity: 0, duration: 0.3, ease: "power2.in" }, out - 0.25);
+        if (st.badge) tl.to(st.badge, { opacity: 0, duration: 0.25 }, out - 0.25);
+      });
+
+      clock("t-a", 134, 2.35, 3, 1, mmss);
+      clock("t-b", 1120, 5.4, 3, 1, mmss);
+      clock("t-c", 21, 8.4, 3, 1, mmss);
+      clock("t-d", 362, 11.4, 3, 1, mmss);
+
+      // Card out, title back with the link: the GIF loops on the title.
+      tl.to("#card", { opacity: 0, y: -30, duration: 0.45, ease: "power2.in" }, 14.4);
+      tl.fromTo("#title", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", immediateRender: false }, 14.8);
+      tl.fromTo("#title .url", { opacity: 0 }, { opacity: 1, duration: 0.4, immediateRender: false }, 15.0);
+
+      window.__timelines.presence = tl;
+    </script>
+  </body>
+</html>

@@ -8,6 +8,10 @@
 A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status.
 
 <p align="center">
+  <img src="docs/presence.gif" alt="A Discord profile card whose Star Citizen status changes: main menu, on foot on Hurston, piloting a Perseus in quantum travel, dead in Arena Commander" width="640">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/fankit/MadeByTheCommunity_White.png">
     <img src="assets/fankit/MadeByTheCommunity_Black.png" alt="Made By The Community" width="140">
@@ -35,12 +39,16 @@ With the game's telemetry, once a game build offers it again (see [Telemetry](#t
 
 - whether you are flying, on foot or in EVA;
 - your ship and crew role;
-- the flight phase (in space, in atmosphere, landing, landed) and quantum travel, with its countdown;
+- the flight phase (in space, in atmosphere, landing, landed) and quantum travel. Game 5.0 adds the destination and a countdown to the telemetry: the app reads them, but they could not be tested in game yet;
 - optionally your aUEC balance.
 
 The presence can also show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
 
 You can turn each piece of information on or off in the **Settings** tab, and the app shows a preview of the result.
+
+<p align="center">
+  <img src="docs/screenshot-app.png" alt="The app's Settings tab, with the Discord preview at the top and the list of information to show" width="380">
+</p>
 
 ## Installation
 
