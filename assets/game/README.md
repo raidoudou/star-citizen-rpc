@@ -20,7 +20,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
 | `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | not used yet: prepared for the 5.0 telemetry locations |
 | `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer (the large image when the ship has no photo); Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
-| `icons/` | generic key (`onfoot`, `logo`) | large image when there is no ship photo, manufacturer logo or planet image; replaces the Discord asset of the same key. `onfoot` on foot, `logo` (the Star Citizen logo) in every other case, menu included |
+| `icons/` | generic key (`onfoot`, `logo`) | large image when there is no ship photo, manufacturer logo or planet image: `onfoot` on foot, `logo` (the Star Citizen logo) in every other case, menu included |
 
 ## Adding an image
 
@@ -29,4 +29,4 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
 4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
 
-The app only uses an image whose key is listed: an unlisted one falls back to the Discord asset (`ship`, `onfoot`...) or, for the small image, to none. The URLs point to the `main` branch, so an image is live once merged; Discord may keep showing the old version of a replaced image for a while.
+The app only uses an image whose key is listed: an unlisted one is sent as its bare key, which Discord only shows if the application has an Art Asset of that name; the small image is then left out. The URLs point to the `main` branch, so an image is live once merged; Discord may keep showing the old version of a replaced image for a while.
