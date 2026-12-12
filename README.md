@@ -39,7 +39,7 @@ With the game's telemetry, once a game build offers it again (see [Telemetry](#t
 
 - whether you are flying, on foot or in EVA;
 - your ship and crew role;
-- the flight phase (in space, in atmosphere, landing, landed) and quantum travel, with its countdown;
+- the flight phase (in space, in atmosphere, landing, landed) and quantum travel. Game 5.0 adds the destination and a countdown to the telemetry: the app reads them, but they could not be tested in game yet;
 - optionally your aUEC balance.
 
 The presence can also show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.

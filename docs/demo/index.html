@@ -106,9 +106,9 @@
                 <div class="l3"><span id="t-b">18:40</span> elapsed</div>
               </div>
               <div class="state" id="st-c">
-                <div class="l1">Pilots a Perseus · Quantum travel to ArcCorp</div>
+                <div class="l1">Pilots a Perseus · Quantum travel</div>
                 <div class="l2">LIVE · Stanton · Citizen: Nova · K/D 4/1</div>
-                <div class="l3"><span id="t-c">0:34</span> left</div>
+                <div class="l3"><span id="t-c">00:21</span> elapsed</div>
               </div>
               <div class="state" id="st-d">
                 <div class="l1">Arena Commander · Dead</div>
@@ -132,7 +132,6 @@
 
       const pad = (n) => String(n).padStart(2, "0");
       const mmss = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
-      const left = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
       // A clock driven by the timeline (seekable, so the render stays deterministic).
       function clock(id, from, at, length, step, format) {
         const el = document.getElementById(id);
@@ -171,7 +170,7 @@
 
       clock("t-a", 134, 2.35, 3, 1, mmss);
       clock("t-b", 1120, 5.4, 3, 1, mmss);
-      clock("t-c", 34, 8.4, 3, -1, left);
+      clock("t-c", 21, 8.4, 3, 1, mmss);
       clock("t-d", 362, 11.4, 3, 1, mmss);
 
       // Card out, title back with the link: the GIF loops on the title.

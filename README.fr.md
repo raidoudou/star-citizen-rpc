@@ -39,7 +39,7 @@ Avec la télémétrie du jeu, dès qu'un build la propose de nouveau (voir [Tél
 
 - si tu es en vol, à pied ou en EVA ;
 - ton vaisseau et ton rôle à bord ;
-- la phase de vol (espace, atmosphère, atterrissage, posé) et le saut quantique, avec son compte à rebours ;
+- la phase de vol (espace, atmosphère, atterrissage, posé) et le saut quantique. Le jeu 5.0 ajoute la destination et un compte à rebours à la télémétrie : l'application les lit, mais ils n'ont pas encore pu être testés en jeu ;
 - en option, ton solde d'aUEC.
 
 La présence peut aussi afficher deux boutons : ton profil RSI (en option) et la page de ton organisation. Sans lien d'organisation, le second bouton mène à la page GitHub du projet.
