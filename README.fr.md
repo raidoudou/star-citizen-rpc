@@ -47,7 +47,7 @@ La présence peut aussi afficher deux boutons : ton profil RSI (en option) et la
 Chaque information s'active ou se désactive dans l'onglet **Réglages**, avec un aperçu du résultat.
 
 <p align="center">
-  <img src="docs/screenshot-app.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">
+  <img src="docs/screenshot-app.fr.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">
 </p>
 
 ## Installation
