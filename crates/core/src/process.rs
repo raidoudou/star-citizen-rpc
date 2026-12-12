@@ -133,10 +133,12 @@ impl ProcessProbe for SysinfoProbe {
         self.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+            sysinfo::ProcessRefreshKind::nothing()
+                .with_exe(sysinfo::UpdateKind::OnlyIfNotSet)
+                .with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
         );
 
-        self.system.processes().values().find_map(|process| {
+        pick_game(self.system.processes().values().filter_map(|process| {
             if !process
                 .name()
                 .to_string_lossy()
@@ -146,9 +148,58 @@ impl ProcessProbe for SysinfoProbe {
             }
             let exe = process.exe()?.to_path_buf();
             let started = UNIX_EPOCH + Duration::from_secs(process.start_time());
-            Some((exe, started))
-        })
+            let args = process
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            Some((exe, started, args))
+        }))
     }
+}
+
+/// Instances the launcher starts without a player (shader cache build).
+const BACKGROUND_ARGS: [&str; 1] = ["-PSOCacheGen"];
+
+/// The game the player is in: background instances are skipped and, among
+/// the others, the most recently started wins (whatever the listing order).
+fn pick_game(
+    processes: impl Iterator<Item = (PathBuf, SystemTime, Vec<String>)>,
+) -> Option<(PathBuf, SystemTime)> {
+    processes
+        .filter(|(_, _, args)| {
+            !args
+                .iter()
+                .any(|a| BACKGROUND_ARGS.iter().any(|b| a.eq_ignore_ascii_case(b)))
+        })
+        .max_by_key(|(_, started, _)| *started)
+        .map(|(exe, started, _)| (exe, started))
+}
+
+/// Log written by the game started at `started`: `Game.log`, or
+/// `Game(N).log` when another instance already held it. The most recently
+/// modified among those written since `started`; `None` if there is none yet.
+pub fn active_log(game_log: &Path, started: SystemTime) -> Option<PathBuf> {
+    let dir = game_log.parent()?;
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let name = e.file_name();
+            let name = name.to_str()?;
+            let lower = name.to_ascii_lowercase();
+            let numbered = lower
+                .strip_prefix("game(")
+                .and_then(|r| r.strip_suffix(").log"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if lower != "game.log" && !numbered {
+                return None;
+            }
+            let modified = e.metadata().ok()?.modified().ok()?;
+            (modified >= started).then(|| (modified, e.path()))
+        })
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, path)| path)
 }
 
 #[cfg(test)]
@@ -278,6 +329,66 @@ mod tests {
         fake_install(&dir, "LIVE");
         let p = resolve_install(None, Some(&dir), None).unwrap();
         assert_eq!(p.channel, "LIVE");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn pick_game_skips_shader_cache_build_and_prefers_latest() {
+        let t = |s| UNIX_EPOCH + Duration::from_secs(s);
+        let ptu = install_root().join("PTU").join("Bin64").join(EXE_NAME);
+        let live = install_root().join("LIVE").join("Bin64").join(EXE_NAME);
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The shader cache build started later must not be chosen.
+        let picked = pick_game(
+            [
+                (live.clone(), t(10), args(&[])),
+                (
+                    ptu.clone(),
+                    t(20),
+                    args(&["StarCitizen.exe", "-psocachegen"]),
+                ),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(picked, Some((live.clone(), t(10))));
+        // Two real games: the latest one.
+        let picked = pick_game(
+            [
+                (ptu.clone(), t(30), args(&[])),
+                (live.clone(), t(10), args(&[])),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(picked, Some((ptu.clone(), t(30))));
+        // Only a background instance: no game.
+        let picked = pick_game([(ptu, t(20), args(&["-PSOCacheGen"]))].into_iter());
+        assert_eq!(picked, None);
+    }
+
+    #[test]
+    fn active_log_follows_the_numbered_log_of_a_second_instance() {
+        let dir = unique_temp_dir("activelog");
+        let game_log = dir.join("Game.log");
+        fs::write(&game_log, b"old session").unwrap();
+        // Started after Game.log was last written.
+        std::thread::sleep(Duration::from_millis(50));
+        let started = SystemTime::now();
+        assert_eq!(active_log(&game_log, started), None);
+
+        std::thread::sleep(Duration::from_millis(50));
+        fs::write(dir.join("Game(1).log"), b"new session").unwrap();
+        fs::write(dir.join("Game(x).log"), b"not a game log").unwrap();
+        fs::write(dir.join("PSOCacheGen.log"), b"not a game log").unwrap();
+        assert_eq!(
+            active_log(&game_log, started),
+            Some(dir.join("Game(1).log"))
+        );
+
+        // Game.log written again afterwards: it is the active one.
+        std::thread::sleep(Duration::from_millis(50));
+        fs::write(&game_log, b"newest").unwrap();
+        assert_eq!(active_log(&game_log, started), Some(game_log.clone()));
+
         fs::remove_dir_all(&dir).unwrap();
     }
 

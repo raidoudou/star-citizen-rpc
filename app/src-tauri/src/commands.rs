@@ -23,14 +23,14 @@ pub struct CmdError {
 }
 
 impl CmdError {
-    fn key(key: &str) -> CmdError {
+    pub(crate) fn key(key: &str) -> CmdError {
         CmdError {
             key: key.into(),
             details: None,
         }
     }
 
-    fn with(key: &str, details: impl ToString) -> CmdError {
+    pub(crate) fn with(key: &str, details: impl ToString) -> CmdError {
         CmdError {
             key: key.into(),
             details: Some(details.to_string()),
@@ -124,17 +124,26 @@ pub fn save_settings(
     let manager = app.autolaunch();
     let enabled = manager.is_enabled().unwrap_or(false);
     if s.autostart != enabled {
-        let res = if s.autostart {
-            manager.enable()
+        // A dev build loads its UI from the Vite dev server, which is not
+        // running at Windows startup: it would open on a connection error.
+        // Disabling stays allowed, to remove an entry a dev build left.
+        let res = if s.autostart && cfg!(debug_assertions) {
+            Err(CmdError::key("settings.autostart_dev"))
+        } else if s.autostart {
+            manager
+                .enable()
+                .map_err(|e| CmdError::with("settings.autostart_failed", e))
         } else {
-            manager.disable()
+            manager
+                .disable()
+                .map_err(|e| CmdError::with("settings.autostart_failed", e))
         };
         if let Err(e) = res {
             let mut actual = s.clone();
             actual.autostart = manager.is_enabled().unwrap_or(false);
             let _ = actual.save(&state.settings_path());
             state.apply_settings(actual);
-            return Err(CmdError::with("settings.autostart_failed", e));
+            return Err(e);
         }
     }
     Ok(())

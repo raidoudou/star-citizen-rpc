@@ -248,6 +248,12 @@ mod tests {
     }
 
     #[test]
+    fn embedded_pubkey_parses() {
+        // A key that does not parse silently disables data updates.
+        assert!(parse_pubkey(DATA_PUBKEY).is_some());
+    }
+
+    #[test]
     fn load_best_prefers_newer_valid_cache() {
         let k = keys();
         let dir = tempfile::tempdir().unwrap();

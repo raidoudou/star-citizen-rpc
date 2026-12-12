@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::data::{image_key, DataBundle};
 use crate::i18n;
 use crate::settings::{Lang, Settings};
-use crate::state::{Activity, GameMode, PlayerState, VehicleKind, Zone};
+use crate::state::{Activity, CrewRole, GameMode, PlayerState, VehicleKind, Zone};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Presence {
@@ -46,18 +46,29 @@ pub fn build_presence(
     let quantum = state.quantum.as_ref().map(|q| &q.value);
     // Arena Commander, Star Marine...: no place of the universe applies.
     let sim_mode = state.sim_mode.as_deref().filter(|_| settings.show_activity);
-    // A state that replaces the whole first line.
-    let headline = sim_mode.map(str::to_string).or_else(|| {
-        if settings.show_prison && state.in_prison {
-            Some(i18n::in_prison(lang).to_string())
-        } else if settings.show_life {
-            state.life.map(|l| i18n::life(lang, l.kind).to_string())
-        } else {
-            None
-        }
-    });
+    let life = state
+        .life
+        .filter(|_| settings.show_life)
+        .map(|l| i18n::life(lang, l.kind));
+    // A state that replaces the whole first line; in a simulation, the life
+    // state follows the mode.
+    let headline = match sim_mode {
+        Some(mode) => Some(match life {
+            Some(l) => format!("{mode} · {l}"),
+            None => mode.to_string(),
+        }),
+        None if settings.show_prison && state.in_prison => Some(i18n::in_prison(lang).to_string()),
+        None => life.map(str::to_string),
+    };
 
+    let on_ground = state
+        .vehicle_kind
+        .as_ref()
+        .is_some_and(|k| k.value != VehicleKind::Spaceship);
     let ship_line = match (&ship, role) {
+        (Some((name, _)), Some(CrewRole::Pilot)) if settings.show_role && on_ground => {
+            Some(i18n::details_drives(lang, name))
+        }
         (Some((name, _)), Some(role)) if settings.show_role => {
             Some(i18n::details_role(lang, role, name))
         }
@@ -148,7 +159,8 @@ pub fn build_presence(
     if settings.show_kills && !in_menu {
         chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
-    if settings.show_uec {
+    // The persistent-universe balance means nothing in Arena Commander or Star Marine.
+    if settings.show_uec && state.sim_mode.is_none() {
         if let Some(u) = &state.uec {
             chunks.push(i18n::uec(lang, u.value));
         }
@@ -253,12 +265,17 @@ fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String,
             ));
         }
     }
-    if let Some(url) = settings
+    // Without an org, the second button leads to the app.
+    match settings
         .org_url
         .as_deref()
         .filter(|u| u.starts_with("https://"))
     {
-        buttons.push((i18n::org_button(lang).to_string(), url.to_string()));
+        Some(url) => buttons.push((i18n::org_button(lang).to_string(), url.to_string())),
+        None => buttons.push((
+            i18n::app_button(lang).to_string(),
+            format!("https://github.com/{}", crate::REPO),
+        )),
     }
     buttons
 }
@@ -348,19 +365,15 @@ fn generic_image(data: &DataBundle, key: &str) -> String {
         .unwrap_or_else(|| key.to_string())
 }
 
+/// On foot has its own image; everything else shows the Star Citizen logo.
 fn large_image(state: &PlayerState) -> &'static str {
-    match state.vehicle_kind.as_ref().map(|k| k.value) {
-        Some(VehicleKind::Spaceship) => return "ship",
-        Some(_) => return "ground",
-        None => {}
+    let on_foot = state.vehicle_kind.is_none()
+        && state.activity.as_ref().map(|a| a.value) == Some(Activity::OnFoot);
+    if on_foot {
+        "onfoot"
+    } else {
+        "logo"
     }
-    match state.activity.as_ref().map(|a| a.value) {
-        Some(Activity::OnFoot) => return "onfoot",
-        Some(Activity::Eva) => return "eva",
-        _ => {}
-    }
-    // The Star Citizen logo, in the menu as everywhere else.
-    "logo"
 }
 
 #[cfg(test)]
@@ -488,16 +501,16 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}manufacturers/aegs.png"));
         assert_eq!(a.small_image, None);
 
-        // Neither photo nor logo: the hosted generic icon.
+        // Neither photo nor logo: the Star Citizen logo.
         d.images.as_mut().unwrap().manufacturers.remove("aegs");
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, format!("{base}icons/ship.png"));
+        assert_eq!(a.large_image, format!("{base}icons/logo.png"));
         assert_eq!(a.small_image, None);
 
         // Icon not hosted: the bare key, for a Discord Art Asset.
-        d.images.as_mut().unwrap().icons.remove("ship");
+        d.images.as_mut().unwrap().icons.remove("logo");
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, "ship");
+        assert_eq!(a.large_image, "logo");
 
         // On foot on Hurston, also in its armistice zone.
         let mut st = PlayerState {
@@ -682,8 +695,15 @@ mod tests {
             org_url: Some("http://x".into()),
             ..Settings::default_fr()
         };
+        // No handle, and an org URL that is not https: only the app's button.
         let a = build_presence(&running(), &s, &data()).unwrap();
-        assert!(a.buttons.is_empty());
+        assert_eq!(
+            a.buttons,
+            vec![(
+                "SC Rich Presence on GitHub".to_string(),
+                "https://github.com/raidoudou/star-citizen-rpc".to_string()
+            )]
+        );
 
         let st = PlayerState {
             handle: sourced("Raid".to_string()),
@@ -887,6 +907,46 @@ mod tests {
         };
         let a = build_presence(&with_map, &no_ship, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
+        // Driving a ground vehicle in the arena.
+        let utv = PlayerState {
+            activity: sourced(Activity::InGroundVehicle),
+            vehicle_class: sourced("GRIN_UTV".to_string()),
+            vehicle_kind: sourced(VehicleKind::Ground),
+            ..with_map.clone()
+        };
+        let a = build_presence(&utv, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander"));
+        assert_eq!(
+            a.state.as_deref(),
+            Some("PTU · Drives a UTV · The Good Doctor")
+        );
+        // Death in the arena: after the mode, not instead of it.
+        let dead = PlayerState {
+            life: Some(crate::state::LifeState {
+                kind: crate::state::Life::Dead,
+                since: t(),
+            }),
+            ..with_map.clone()
+        };
+        let a = build_presence(&dead, &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander · Dead"));
+        let hide_life = Settings {
+            show_life: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&dead, &hide_life, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Arena Commander"));
+        // No aUEC balance in a simulation, even with the option ticked.
+        let rich_arena = PlayerState {
+            uec: sourced(1_234_567i64),
+            ..with_map.clone()
+        };
+        let show_uec = Settings {
+            show_uec: true,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&rich_arena, &show_uec, &data()).unwrap();
+        assert!(!a.state.unwrap_or_default().contains("aUEC"));
     }
 
     #[test]

@@ -9,6 +9,8 @@ export const app = $state({
   /** Version of an offered update; `null` if none or "Later". */
   update: null as string | null,
   updating: false,
+  /** Check asked from the settings: running, then its outcome. */
+  updateCheck: "idle" as "idle" | "checking" | "up_to_date" | "found",
 });
 
 export function lang(): Lang {
@@ -57,6 +59,20 @@ export async function update(patch: Partial<Settings>): Promise<void> {
   } catch (e) {
     app.error = asCmdError(e);
     app.settings = await api.getSettings();
+  }
+}
+
+/** Looks for an update now; one found shows the install banner. */
+export async function checkUpdate(): Promise<void> {
+  app.updateCheck = "checking";
+  app.error = null;
+  try {
+    const version = await api.checkUpdate();
+    if (version) app.update = version;
+    app.updateCheck = version ? "found" : "up_to_date";
+  } catch (e) {
+    app.error = asCmdError(e);
+    app.updateCheck = "idle";
   }
 }
 

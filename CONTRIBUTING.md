@@ -54,4 +54,4 @@ One-time setup, done by the repository owner. Never commit the private key.
 4. Release the app: push a tag `v<version>` (matching `version` in `tauri.conf.json`). The `Release` workflow builds Windows and Linux installers and publishes the release with `latest.json`.
 5. Release data: push a tag `data-v<N>`.
 
-Replace the screenshot placeholder `docs/screenshot.png` referenced by the READMEs once a real capture exists.
+Add a capture of the presence to the README (`docs/screenshot.png`) once one exists.

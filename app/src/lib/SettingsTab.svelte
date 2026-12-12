@@ -2,7 +2,7 @@
   import type { Settings } from "./api";
   import ErrorBox from "./ErrorBox.svelte";
   import Preview from "./Preview.svelte";
-  import { app, t, update } from "./store.svelte";
+  import { app, checkUpdate, t, update } from "./store.svelte";
 
   type BoolKey = {
     [K in keyof Settings]: Settings[K] extends boolean ? K : never;
@@ -120,6 +120,24 @@
       />
       <span>{t("settings.autostart")}</span>
     </label>
+  </section>
+
+  <section class="fields">
+    <h2>{t("update.title")}</h2>
+    <div class="update-row">
+      <span>{t("update.version")} <strong>{app.info?.version ?? "-"}</strong></span>
+      <button
+        disabled={app.updateCheck === "checking" || app.updating || app.info?.demo}
+        onclick={checkUpdate}
+      >
+        {app.updateCheck === "checking" ? t("update.checking") : t("update.check")}
+      </button>
+    </div>
+    {#if app.updateCheck === "up_to_date"}
+      <small class="muted" role="status">{t("update.up_to_date")}</small>
+    {:else if app.updateCheck === "found" && app.update}
+      <small class="muted" role="status">{t("update.available")} <strong>{app.update}</strong></small>
+    {/if}
   </section>
 
   {#if app.error}<ErrorBox error={app.error} />{/if}

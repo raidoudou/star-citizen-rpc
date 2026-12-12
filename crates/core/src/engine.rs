@@ -19,7 +19,7 @@ use crate::settings::Settings;
 use crate::state::{GameMode, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::schema::load_pool;
-use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot};
+use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot, Vitals};
 
 /// Loop period (short in tests).
 #[cfg(not(test))]
@@ -35,6 +35,7 @@ pub const HEALTH_KEYS: &[&str] = &[
     "telemetry.no_port",
     "telemetry.schema_missing",
     "telemetry.disconnected",
+    "telemetry.unavailable_build",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -395,12 +396,20 @@ impl Core {
         let Some(tailer) = game.tailer.as_mut() else {
             return;
         };
-        // A Game.log older than the process belongs to the previous session.
-        let mtime = game
-            .paths
-            .as_ref()
-            .and_then(|p| std::fs::metadata(&p.game_log).ok())
-            .and_then(|m| m.modified().ok());
+        let mtime_of = |p: &std::path::Path| std::fs::metadata(p).ok()?.modified().ok();
+        // A log older than the process belongs to the previous session. When
+        // another instance holds Game.log, the game writes Game(N).log instead:
+        // follow it, but never leave a log this game is writing.
+        if mtime_of(tailer.path()).is_none_or(|m| m < started) {
+            let active = game
+                .paths
+                .as_ref()
+                .and_then(|p| crate::process::active_log(&p.game_log, started));
+            if let Some(active) = active.filter(|a| a != tailer.path()) {
+                *tailer = LogTailer::new(active);
+            }
+        }
+        let mtime = mtime_of(tailer.path());
         if mtime.is_some_and(|m| m < started) {
             self.log_health = SourceHealth::Waiting("log.waiting_game".into());
             return;
@@ -502,6 +511,10 @@ impl Core {
             }
             LogEvent::QuantumArrived => crate::state::set(&mut s.quantum, None, Source::Log, now),
             LogEvent::TelemetryPort(p) => self.on_port(p),
+            // Nothing will come: say so rather than wait for a port.
+            LogEvent::TelemetryUnavailable => {
+                self.telemetry_health = SourceHealth::Off("telemetry.unavailable_build".into());
+            }
             LogEvent::Handle(h) => crate::state::set(&mut s.handle, Some(h), Source::Log, now),
             LogEvent::VehicleControlReleased { .. } => {
                 crate::state::set(&mut s.crew_role, None, Source::Log, now)
@@ -535,6 +548,7 @@ impl Core {
                 if rules.starts_with("SC_") {
                     s.sim_map = None;
                 }
+                let previous = s.sim_mode.take();
                 s.sim_mode = if rules.starts_with("SC_") {
                     None
                 } else {
@@ -546,6 +560,10 @@ impl Core {
                             .unwrap_or_else(|| mode_label(&rules)),
                     )
                 };
+                // A new mode starts with a new life.
+                if s.sim_mode != previous {
+                    s.life = None;
+                }
             }
             LogEvent::InventoryLocation { location } => {
                 let lower = location.to_lowercase();
@@ -620,6 +638,12 @@ impl Core {
         let quantum = snap.quantum.map(|q| q.continued(prev, SystemTime::now()));
         set(&mut s.quantum, quantum, Source::Telemetry, now);
         set(&mut s.flight, snap.flight, Source::Telemetry, now);
+        match snap.vitals {
+            Some(Vitals::Dead) => s.mark_dead(SystemTime::now()),
+            // Health back: the player respawned, even without a respawn event.
+            Some(Vitals::Alive) => s.mark_alive(),
+            None => {}
+        }
         for signal in snap.signals {
             match signal {
                 GameSignal::Dead => s.mark_dead(SystemTime::now()),
@@ -1115,6 +1139,38 @@ mod tests {
 
         // The game rewrites its log (current mtime, after the process started).
         fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
+        wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn telemetry_unavailable_in_this_build() {
+        const NO_SERVICES: &str = "<2026-12-09T17:28:36.267Z> [Notice] <GRPC Server> No services configured [Team_OnlineTech][gRPC]\n";
+        let mut f = start(
+            &format!("{NO_SERVICES}{JOIN}{STANTON}"),
+            Settings::default_fr(),
+        );
+        let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+        assert_eq!(
+            st.telemetry,
+            SourceHealth::Off("telemetry.unavailable_build".into())
+        );
+        f.handle.take().unwrap().shutdown();
+    }
+
+    #[tokio::test]
+    async fn engine_follows_numbered_log_of_a_second_instance() {
+        // Game.log belongs to another instance's old session.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}"),
+            Settings::default_fr(),
+            SystemTime::now() - Duration::from_secs(1),
+            Some(old),
+        );
+        wait_for(&mut f.status, |s| s.game.is_some()).await;
+        // This game writes Game(1).log.
+        fs::write(f.log.with_file_name("Game(1).log"), format!("{JOIN}{PYRO}")).unwrap();
         wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
         f.handle.take().unwrap().shutdown();
     }

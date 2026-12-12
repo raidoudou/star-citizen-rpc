@@ -60,6 +60,8 @@ pub enum LogEventKind {
     LocalSpawned,
     /// Full heal (medical bed): end of incapacitation.
     LocalHealed,
+    /// The game starts no telemetry server: this build does not offer it.
+    TelemetryUnavailable,
 }
 
 /// Named groups an event's pattern must contain.
@@ -84,7 +86,8 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         | LogEventKind::LocalDowned
         | LogEventKind::LocalRespawning
         | LogEventKind::LocalSpawned
-        | LogEventKind::LocalHealed => &[],
+        | LogEventKind::LocalHealed
+        | LogEventKind::TelemetryUnavailable => &[],
     }
 }
 
@@ -124,6 +127,10 @@ pub struct TelemetryPaths {
     /// The frame's list of game events (death, downed, respawn).
     #[serde(default)]
     pub events: Option<String>,
+    /// The actor's health gauge (`current`, `max`): at 0, the player is dead,
+    /// even when the game sends no death event.
+    #[serde(default)]
+    pub health: Option<String>,
     pub uec_balance: Option<String>,
 }
 
@@ -279,6 +286,7 @@ impl DataBundle {
             ("atmospheric_density", &p.atmospheric_density),
             ("landing_gear", &p.landing_gear),
             ("events", &p.events),
+            ("health", &p.health),
         ];
         for (field, path) in others {
             if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
@@ -348,7 +356,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 9);
+        assert_eq!(DataBundle::embedded().version, 10);
     }
 
     #[test]

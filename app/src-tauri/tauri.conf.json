@@ -39,11 +39,20 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer-header.bmp",
+        "uninstallerHeaderImage": "icons/installer-header.bmp",
+        "sidebarImage": "icons/installer-sidebar.bmp"
+      }
+    }
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_TAURI_SIGNER_PUBKEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2NEIwNkEzQ0Q1Q0I4RjIKUldUeXVGek5vd1pMOWh5NXpFWDBQNUEvSDBJTHYvT1ptdnlwL3ZYeEExbGJVREhIWGRzQ0ZYNTYK",
       "endpoints": [
         "https://github.com/raidoudou/star-citizen-rpc/releases/latest/download/latest.json"
       ]

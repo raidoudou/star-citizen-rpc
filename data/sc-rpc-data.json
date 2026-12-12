@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -23,7 +23,8 @@
     { "id": "corpse_left", "event": "local_respawning", "pattern": "<Adding non kept item \\[CSCActorCorpseUtils::" },
     { "id": "local_respawning", "event": "local_respawning", "pattern": "Added notification \"Standby, Local Emergency Services Are En Route" },
     { "id": "local_spawned", "event": "local_spawned", "pattern": "\\[CSessionManager::OnClientSpawned\\] Spawned!" },
-    { "id": "local_healed", "event": "local_healed", "pattern": "Added notification \"Medical Bed: The bed has restored your health" }
+    { "id": "local_healed", "event": "local_healed", "pattern": "Added notification \"Medical Bed: The bed has restored your health" },
+    { "id": "telemetry_unavailable", "event": "telemetry_unavailable", "pattern": "<GRPC Server> No services configured" }
   ],
   "telemetry_paths": {
     "locomotion": "actor.state.locomotion",
@@ -43,6 +44,7 @@
     "atmospheric_density": "vehicle.state.flight.instruments.atmospheric_density",
     "landing_gear": "vehicle.state.flight.state.gear",
     "events": "events.events",
+    "health": "actor.vitals.health",
     "uec_balance": "actor.state.uec_balance"
   },
   "game_modes": {
@@ -421,6 +423,6 @@
     ],
     "manufacturers": ["aegs", "anvl", "argo", "banu", "cnou", "crus", "drak", "espr", "gama", "glsn", "grin", "krig", "misc", "mrai", "orig", "rsi", "tmbl", "xnaa"],
     "planets": ["arccorp", "crusader", "hurston", "microtech"],
-    "icons": ["eva", "ground", "logo", "onfoot", "ship"]
+    "icons": ["logo", "onfoot"]
   }
 }

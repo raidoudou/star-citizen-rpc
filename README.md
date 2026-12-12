@@ -1,13 +1,9 @@
 # SC Rich Presence
 
 > [!WARNING]
-> **Work in progress.** The app is still in development and no version has been released yet. The Windows installer will be published on the [Releases](https://github.com/raidoudou/star-citizen-rpc/releases) page with the first release.
+> **Early access.** The app works, but expect rough edges. The game's telemetry is currently not available in recent builds, so for now the app mostly relies on `Game.log`: see [Telemetry](#telemetry-optional) for what that means. Bugs and ideas are welcome in the [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
 
 A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status. It can show whether you are flying, on foot, in EVA or in the main menu, your ship and crew role, the flight phase (in space, in atmosphere, landing, landed, quantum travel), whether you are downed or dead, your active contract, whether you are in prison, Arena Commander and Star Marine modes, the star system and your session time. Session kills and deaths are optional.
-
-![Presence preview](docs/screenshot.png)
-
-*Screenshot coming soon (`docs/screenshot.png` does not exist yet).*
 
 <p align="center">
   <picture>
@@ -30,11 +26,14 @@ A community, open-source (MIT) app that shows what you are doing in Star Citizen
 2. Windows SmartScreen may say "Windows protected your PC", because the installer is not signed with a paid certificate yet. Click **More info**, then **Run anyway**.
 3. Start the app. It runs from the system tray, and the Discord desktop app must be open.
 
-The app checks for updates when it starts and offers to install them.
+The app checks for updates when it starts, then every 6 hours, and offers to install them. You can also check at any time from **Settings**, under **Updates**.
 
 ## Telemetry (optional)
 
 Without telemetry the app only reads `Game.log`. You still get the star system, the main menu and the session time, but not the ship, the crew role or the detailed activity.
+
+> [!NOTE]
+> Recent game builds start no telemetry server, even with it enabled: the **Diagnostics** tab then says "Telemetry is not available in this game build". The app falls back on `Game.log`, and uses the telemetry again on its own once a game build offers it.
 
 To get them, open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
 
@@ -61,6 +60,7 @@ If you have already uninstalled, at most this is left behind:
 - The app never shows or stores the shard or the server address.
 - The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
 - You can turn each piece of information (ship, zone, region, RSI handle, buttons...) on or off in the **Settings** tab.
+- The presence can show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
 - The app only talks to the local Discord client and to GitHub, for app updates and log rule updates.
 
 ## Linux

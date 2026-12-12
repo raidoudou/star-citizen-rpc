@@ -27,6 +27,7 @@ pub enum LogEvent {
     LocalRespawning,
     LocalSpawned,
     LocalHealed,
+    TelemetryUnavailable,
 }
 
 #[derive(Debug)]
@@ -105,6 +106,7 @@ impl LogRules {
             LogEventKind::LocalRespawning => LogEvent::LocalRespawning,
             LogEventKind::LocalSpawned => LogEvent::LocalSpawned,
             LogEventKind::LocalHealed => LogEvent::LocalHealed,
+            LogEventKind::TelemetryUnavailable => LogEvent::TelemetryUnavailable,
         })
     }
 }
@@ -233,6 +235,11 @@ mod tests {
             (
                 "<2026-12-08T15:12:25.099Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Medical Bed: The bed has restored your health and reset your BDL. Use the Treatment tab to heal injuries (depending on tier), and the Medication tab for dosage.\" [35] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
                 LocalHealed,
+            ),
+            (
+                // PTU 5.0 of 2026-12-09: the build starts no telemetry server.
+                "<2026-12-09T17:28:36.267Z> [Notice] <GRPC Server> No services configured [Team_OnlineTech][gRPC]".into(),
+                TelemetryUnavailable,
             ),
         ];
         for (line, want) in cases {
