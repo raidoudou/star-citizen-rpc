@@ -421,6 +421,6 @@
     ],
     "manufacturers": ["aegs", "anvl", "argo", "banu", "cnou", "crus", "drak", "espr", "gama", "glsn", "grin", "krig", "misc", "mrai", "orig", "rsi", "tmbl", "xnaa"],
     "planets": ["arccorp", "crusader", "hurston", "microtech"],
-    "icons": ["eva", "ground", "logo", "onfoot", "ship"]
+    "icons": ["logo", "onfoot"]
   }
 }

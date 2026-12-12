@@ -356,19 +356,15 @@ fn generic_image(data: &DataBundle, key: &str) -> String {
         .unwrap_or_else(|| key.to_string())
 }
 
+/// On foot has its own image; everything else shows the Star Citizen logo.
 fn large_image(state: &PlayerState) -> &'static str {
-    match state.vehicle_kind.as_ref().map(|k| k.value) {
-        Some(VehicleKind::Spaceship) => return "ship",
-        Some(_) => return "ground",
-        None => {}
+    let on_foot = state.vehicle_kind.is_none()
+        && state.activity.as_ref().map(|a| a.value) == Some(Activity::OnFoot);
+    if on_foot {
+        "onfoot"
+    } else {
+        "logo"
     }
-    match state.activity.as_ref().map(|a| a.value) {
-        Some(Activity::OnFoot) => return "onfoot",
-        Some(Activity::Eva) => return "eva",
-        _ => {}
-    }
-    // The Star Citizen logo, in the menu as everywhere else.
-    "logo"
 }
 
 #[cfg(test)]
@@ -496,16 +492,16 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}manufacturers/aegs.png"));
         assert_eq!(a.small_image, None);
 
-        // Neither photo nor logo: the hosted generic icon.
+        // Neither photo nor logo: the Star Citizen logo.
         d.images.as_mut().unwrap().manufacturers.remove("aegs");
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, format!("{base}icons/ship.png"));
+        assert_eq!(a.large_image, format!("{base}icons/logo.png"));
         assert_eq!(a.small_image, None);
 
         // Icon not hosted: the bare key, for a Discord Art Asset.
-        d.images.as_mut().unwrap().icons.remove("ship");
+        d.images.as_mut().unwrap().icons.remove("logo");
         let a = build_presence(&st, &s, &d).unwrap();
-        assert_eq!(a.large_image, "ship");
+        assert_eq!(a.large_image, "logo");
 
         // On foot on Hurston, also in its armistice zone.
         let mut st = PlayerState {

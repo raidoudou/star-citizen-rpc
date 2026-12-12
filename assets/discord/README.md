@@ -1,17 +1,14 @@
 # Discord Rich Presence icons (fallback)
 
-**Nothing here needs to be uploaded to Discord.** The generic icons the app shows (`logo`, `ship`, `ground`, `onfoot`, `eva`) are hosted in [`assets/game/icons/`](../game/README.md) and sent to Discord as URLs, like the ship, planet and manufacturer images.
+**Nothing here needs to be uploaded to Discord.** The generic icons the app shows (`logo`, `onfoot`) are hosted in [`assets/game/icons/`](../game/README.md) and sent to Discord as URLs, like the ship, planet and manufacturer images.
 
 The six 1024×1024 PNGs in this folder are an older set, original to this project (no CIG/RSI assets), with their vector sources in `src/*.svg`. They only matter as a fallback: when a key is missing from the `icons` list of `data/sc-rpc-data.json`, the app sends the bare key, and Discord then looks for an Art Asset with that name.
 
 | Key (file name) | Used for |
 |---|---|
-| `logo` | menus, loading and anything else not listed below |
-| `ship` | in a ship with neither photo nor manufacturer logo |
-| `ground` | in a ground vehicle with neither photo nor manufacturer logo |
+| `logo` | everything except on foot: menus, loading, ships and ground vehicles without photo or manufacturer logo, EVA |
 | `onfoot` | on foot |
-| `eva` | EVA (extravehicular activity) |
-| `menu` | no longer used: the menu shows `logo` |
+| `ship`, `ground`, `eva`, `menu` | no longer used: these cases show `logo` |
 
 ## Uploading to Discord (optional)
 
