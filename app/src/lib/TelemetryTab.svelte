@@ -75,6 +75,7 @@
     <li>{t("tele.change_cfg")}</li>
   </ul>
   <p class="muted">{t("tele.reversible")}</p>
+  <p>{t("tele.ingame")}</p>
 </section>
 
 <section>

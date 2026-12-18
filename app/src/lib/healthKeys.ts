@@ -8,4 +8,6 @@ export const HEALTH_KEYS = [
   "telemetry.schema_missing",
   "telemetry.disconnected",
   "telemetry.unavailable_build",
+  "telemetry.no_passphrase",
+  "telemetry.bad_passphrase",
 ] as const;

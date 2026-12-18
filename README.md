@@ -66,8 +66,10 @@ To get the rest, open the **Telemetry** tab and click **Enable**. The app adds f
 
 **Disable** removes these lines or puts back their original values. Your other `user.cfg` edits stay as they are.
 
+Since version 5.0, also turn on **Game Telemetry** in the game options (FOIP section, at the bottom). The game then makes a passphrase and keeps it in your profile (`user\client\0\Profiles\default\attributes.xml`). The app reads it on every connection: there is nothing to copy, and a regenerated passphrase is picked up on its own. Leave **Game Telemetry Actions** off and **Local Services Access** on **Local Only**: the app only reads, and never triggers anything in game.
+
 > [!NOTE]
-> Recent game builds start no telemetry server, even with it enabled: the **Diagnostics** tab then says "Telemetry is not available in this game build". The app falls back on `Game.log`, and uses the telemetry again on its own once a game build offers it.
+> Some game builds start no telemetry server, even with it enabled: the **Diagnostics** tab then says "Telemetry is not available in this game build". The app falls back on `Game.log`, and uses the telemetry again on its own once a game build offers it.
 
 ## Uninstalling
 

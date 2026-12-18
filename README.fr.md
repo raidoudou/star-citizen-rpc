@@ -66,8 +66,10 @@ Pour avoir le reste, ouvre l'onglet **Télémétrie** et clique sur **Activer**.
 
 **Désactiver** retire ces lignes ou remet leurs valeurs d'origine. Tes autres modifications de `user.cfg` restent intactes.
 
+Depuis la version 5.0, active aussi **Game Telemetry** dans les options du jeu (section FOIP, tout en bas). Le jeu crée alors une passphrase et la garde dans ton profil (`user\client\0\Profiles\default\attributes.xml`). L'application la lit à chaque connexion : tu n'as rien à copier, et une passphrase régénérée est prise en compte toute seule. Laisse **Game Telemetry Actions** désactivé et **Local Services Access** sur **Local Only** : l'application ne fait que lire, et ne déclenche jamais d'action en jeu.
+
 > [!NOTE]
-> Les builds récents du jeu ne démarrent aucun serveur de télémétrie, même activée : l'onglet **Diagnostic** affiche alors « Télémétrie indisponible dans ce build du jeu ». L'application se rabat sur `Game.log` et réutilise la télémétrie d'elle-même dès qu'un build la propose.
+> Certains builds du jeu ne démarrent aucun serveur de télémétrie, même activée : l'onglet **Diagnostic** affiche alors « Télémétrie indisponible dans ce build du jeu ». L'application se rabat sur `Game.log` et réutilise la télémétrie d'elle-même dès qu'un build la propose.
 
 ## Désinstallation
 

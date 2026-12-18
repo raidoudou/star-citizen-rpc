@@ -18,6 +18,7 @@ use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessPro
 use crate::settings::Settings;
 use crate::state::{GameMode, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
+use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
 use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot, Vitals};
 
@@ -36,6 +37,8 @@ pub const HEALTH_KEYS: &[&str] = &[
     "telemetry.schema_missing",
     "telemetry.disconnected",
     "telemetry.unavailable_build",
+    "telemetry.no_passphrase",
+    "telemetry.bad_passphrase",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -613,6 +616,15 @@ impl Core {
                 self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
                 self.state.clear_source(Source::Telemetry);
             }
+            TelemetryEvent::Rejected { had_passphrase } => {
+                let key = if had_passphrase {
+                    "telemetry.bad_passphrase"
+                } else {
+                    "telemetry.no_passphrase"
+                };
+                self.telemetry_health = SourceHealth::Waiting(key.into());
+                self.state.clear_source(Source::Telemetry);
+            }
         }
     }
 
@@ -676,6 +688,7 @@ impl Core {
             pool,
             self.data.telemetry_paths.clone(),
             self.read_uec_tx.subscribe(),
+            Some(passphrase::profile_attributes(&paths.user_cfg)),
             ev_tx,
         );
         self.telemetry = Some(Telemetry { task, port_tx });

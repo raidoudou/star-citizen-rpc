@@ -3,6 +3,7 @@
 //! Frames are read as raw bytes (custom codec), then decoded into
 //! `DynamicMessage` with the schema extracted from the executable.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes};
@@ -12,9 +13,10 @@ use tokio::task::JoinHandle;
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::Endpoint;
-use tonic::{Request, Status};
+use tonic::{Code, Request, Status};
 
 use crate::data::TelemetryPaths;
+use crate::telemetry::passphrase;
 use crate::telemetry::schema::STREAM_RESPONSE;
 use crate::telemetry::snapshot::{snapshot, TelemetrySnapshot};
 
@@ -80,6 +82,19 @@ pub enum TelemetryEvent {
     Connected(u16),
     Snapshot(TelemetrySnapshot),
     Disconnected(String),
+    /// The game refused the passphrase (5.0+). `had_passphrase` is false
+    /// when none was found in the profile. Sent once per refusal streak.
+    Rejected {
+        had_passphrase: bool,
+    },
+}
+
+/// How one connection attempt ended.
+enum End {
+    /// Connection failed or the stream ended.
+    Lost(String),
+    /// `Unauthenticated`: missing or wrong passphrase.
+    Rejected { had_passphrase: bool },
 }
 
 /// Delay before the next attempt: 1, 2, 4, 8, 16 then 30 s (cap).
@@ -134,14 +149,17 @@ impl Codec for RawCodec {
 ///
 /// It (re)connects to `127.0.0.1:{port}` while a port is known, and
 /// ends when `tx` is closed or the port sender is dropped.
+/// `passphrase_file` is the profile's `attributes.xml`, read before each
+/// attempt; when it holds no passphrase, the request carries none (4.x).
 pub fn spawn_telemetry(
     port_rx: watch::Receiver<Option<u16>>,
     pool: DescriptorPool,
     paths: TelemetryPaths,
     read_uec: watch::Receiver<bool>,
+    passphrase_file: Option<PathBuf>,
     tx: mpsc::Sender<TelemetryEvent>,
 ) -> JoinHandle<()> {
-    spawn_with_backoff(port_rx, pool, paths, read_uec, tx, backoff)
+    spawn_with_backoff(port_rx, pool, paths, read_uec, passphrase_file, tx, backoff)
 }
 
 fn spawn_with_backoff(
@@ -149,6 +167,7 @@ fn spawn_with_backoff(
     pool: DescriptorPool,
     paths: TelemetryPaths,
     read_uec: watch::Receiver<bool>,
+    passphrase_file: Option<PathBuf>,
     tx: mpsc::Sender<TelemetryEvent>,
     backoff_fn: fn(u32) -> Duration,
 ) -> JoinHandle<()> {
@@ -156,6 +175,7 @@ fn spawn_with_backoff(
         desc: pool.get_message_by_name(STREAM_RESPONSE),
         paths,
         read_uec,
+        passphrase_file,
         tx,
         backoff_fn,
     };
@@ -166,8 +186,18 @@ struct Ctx {
     desc: Option<MessageDescriptor>,
     paths: TelemetryPaths,
     read_uec: watch::Receiver<bool>,
+    passphrase_file: Option<PathBuf>,
     tx: mpsc::Sender<TelemetryEvent>,
     backoff_fn: fn(u32) -> Duration,
+}
+
+/// Request carrying `authorization: Bearer <passphrase>` when there is one.
+fn request(passphrase: Option<&str>) -> Request<Bytes> {
+    let mut req = Request::new(Bytes::new());
+    if let Some(value) = passphrase.and_then(|p| format!("Bearer {p}").parse().ok()) {
+        req.metadata_mut().insert("authorization", value);
+    }
+    req
 }
 
 /// Main loop: follows the port and starts/drops connections.
@@ -217,19 +247,33 @@ async fn run(mut port_rx: watch::Receiver<Option<u16>>, ctx: Ctx) {
 /// Connects, reads the stream, retries with backoff. Only returns once `tx` is closed.
 async fn connect_forever(port: u16, ctx: &Ctx, connected: &mut bool) {
     let mut attempt = 0u32;
+    // Last refusal reported (`had_passphrase`), until the next success or loss.
+    let mut rejected: Option<bool> = None;
     loop {
-        let reason = match stream_once(port, ctx, connected, &mut attempt).await {
-            Ok(reason) => reason,
+        let end = match stream_once(port, ctx, connected, &mut attempt).await {
+            Ok(end) => end,
             Err(Closed) => return,
         };
-        if *connected {
-            *connected = false;
-            if ctx
-                .tx
-                .send(TelemetryEvent::Disconnected(reason))
-                .await
-                .is_err()
-            {
+        let event = match end {
+            End::Rejected { had_passphrase } => {
+                // Refused after a success: a new streak.
+                if std::mem::take(connected) {
+                    rejected = None;
+                }
+                (rejected != Some(had_passphrase)).then(|| {
+                    rejected = Some(had_passphrase);
+                    TelemetryEvent::Rejected { had_passphrase }
+                })
+            }
+            End::Lost(reason) => {
+                let report = *connected || rejected.is_some();
+                *connected = false;
+                rejected = None;
+                report.then_some(TelemetryEvent::Disconnected(reason))
+            }
+        };
+        if let Some(event) = event {
+            if ctx.tx.send(event).await.is_err() {
                 return;
             }
         }
@@ -247,30 +291,37 @@ async fn stream_once(
     ctx: &Ctx,
     connected: &mut bool,
     attempt: &mut u32,
-) -> Result<String, Closed> {
+) -> Result<End, Closed> {
+    let lost = |e: &dyn std::fmt::Display| Ok(End::Lost(e.to_string()));
     // Loopback only: the address is never configurable.
     let endpoint = match Endpoint::from_shared(format!("http://127.0.0.1:{port}")) {
         Ok(e) => e.connect_timeout(Duration::from_secs(3)),
-        Err(e) => return Ok(e.to_string()),
+        Err(e) => return lost(&e),
     };
     let channel = match endpoint.connect().await {
         Ok(c) => c,
-        Err(e) => return Ok(e.to_string()),
+        Err(e) => return lost(&e),
     };
     let mut grpc = tonic::client::Grpc::new(channel);
     if let Err(e) = grpc.ready().await {
-        return Ok(e.to_string());
+        return lost(&e);
     }
+    let pass = ctx.passphrase_file.as_deref().and_then(passphrase::read);
+    let rejected = |status: &Status| {
+        (status.code() == Code::Unauthenticated).then_some(End::Rejected {
+            had_passphrase: pass.is_some(),
+        })
+    };
     let response = grpc
         .server_streaming(
-            Request::new(Bytes::new()),
+            request(pass.as_deref()),
             PathAndQuery::from_static(PATH),
             RawCodec,
         )
         .await;
     let mut stream = match response {
         Ok(r) => r.into_inner(),
-        Err(status) => return Ok(status.to_string()),
+        Err(status) => return rejected(&status).map_or_else(|| lost(&status), Ok),
     };
 
     *connected = true;
@@ -285,8 +336,8 @@ async fn stream_once(
     loop {
         let frame = match stream.message().await {
             Ok(Some(frame)) => frame,
-            Ok(None) => return Ok("stream ended".into()),
-            Err(status) => return Ok(status.to_string()),
+            Ok(None) => return lost(&"stream ended"),
+            Err(status) => return rejected(&status).map_or_else(|| lost(&status), Ok),
         };
         // An unreadable frame is skipped; it is not a disconnect.
         let Some(desc) = ctx.desc.clone() else {
@@ -333,13 +384,15 @@ mod tests {
     #[derive(Clone)]
     struct TestSvc {
         frames: Vec<Bytes>,
+        /// Required passphrase (5.0), or none (4.x).
+        pass: Option<String>,
     }
 
     impl NamedService for TestSvc {
         const NAME: &'static str = "sc.game.telemetry.v1.GameTelemetryService";
     }
 
-    struct StreamMethod(Vec<Bytes>);
+    struct StreamMethod(Vec<Bytes>, Option<String>);
 
     impl ServerStreamingService<Bytes> for StreamMethod {
         type Response = Bytes;
@@ -350,6 +403,14 @@ mod tests {
         fn call(&mut self, request: Request<Bytes>) -> Self::Future {
             if !request.get_ref().is_empty() {
                 return std::future::ready(Err(Status::invalid_argument("request must be empty")));
+            }
+            if let Some(pass) = &self.1 {
+                let sent = request.metadata().get("authorization");
+                if sent.and_then(|v| v.to_str().ok()) != Some(&format!("Bearer {pass}")) {
+                    return std::future::ready(Err(Status::unauthenticated(
+                        "Missing or wrong telemetry passphrase.",
+                    )));
+                }
             }
             // The frames, then the stream stays open.
             let stream = tokio_stream::iter(self.0.clone().into_iter().map(Ok))
@@ -369,10 +430,11 @@ mod tests {
 
         fn call(&mut self, req: http::Request<tonic::body::Body>) -> Self::Future {
             let frames = self.frames.clone();
+            let pass = self.pass.clone();
             Box::pin(async move {
                 assert_eq!(req.uri().path(), PATH);
                 Ok(Grpc::new(RawCodec)
-                    .server_streaming(StreamMethod(frames), req)
+                    .server_streaming(StreamMethod(frames, pass), req)
                     .await)
             })
         }
@@ -383,6 +445,11 @@ mod tests {
 
     impl TestServer {
         fn start(port: u16, frames: Vec<Bytes>) -> (TestServer, u16) {
+            TestServer::start_with(port, frames, None)
+        }
+
+        fn start_with(port: u16, frames: Vec<Bytes>, pass: Option<&str>) -> (TestServer, u16) {
+            let pass = pass.map(str::to_string);
             let mut listener = None;
             for _ in 0..100 {
                 match std::net::TcpListener::bind(("127.0.0.1", port)) {
@@ -404,7 +471,7 @@ mod tests {
             rt.spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener).unwrap();
                 let _ = tonic::transport::Server::builder()
-                    .add_service(TestSvc { frames })
+                    .add_service(TestSvc { frames, pass })
                     .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
                     .await;
             });
@@ -480,10 +547,22 @@ mod tests {
     }
 
     fn harness(port: Option<u16>) -> Harness {
+        harness_with(port, None)
+    }
+
+    fn harness_with(port: Option<u16>, passphrase_file: Option<PathBuf>) -> Harness {
         let (port_tx, port_rx) = watch::channel(port);
         let (uec_tx, uec_rx) = watch::channel(false);
         let (tx, rx) = mpsc::channel(32);
-        let handle = spawn_with_backoff(port_rx, pool(), paths(), uec_rx, tx, fast_backoff);
+        let handle = spawn_with_backoff(
+            port_rx,
+            pool(),
+            paths(),
+            uec_rx,
+            passphrase_file,
+            tx,
+            fast_backoff,
+        );
         Harness {
             port_tx,
             _uec_tx: uec_tx,
@@ -551,6 +630,68 @@ mod tests {
         // New connection: deduplication starts over.
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(eva()));
         server.stop();
+    }
+
+    fn write_pass(file: &std::path::Path, pass: &str) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let xml = format!(r#"<Attr name="GameTelemetryPassphrase" value="{pass}"/>"#);
+        std::fs::write(file, xml).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sends_the_profile_passphrase() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = passphrase::profile_attributes(&dir.path().join("user.cfg"));
+        write_pass(&file, "alpha-bravo-charlie");
+        let (server, port) = TestServer::start_with(0, vec![frame(1)], Some("alpha-bravo-charlie"));
+        let mut h = harness_with(Some(port), Some(file));
+        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
+        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(on_foot()));
+        server.stop();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reports_refusals_once_and_rereads_the_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = passphrase::profile_attributes(&dir.path().join("user.cfg"));
+        let (server, port) = TestServer::start_with(0, vec![frame(1)], Some("new-pass-word"));
+        let mut h = harness_with(Some(port), Some(file.clone()));
+
+        // No profile yet (telemetry never turned on in game).
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Rejected {
+                had_passphrase: false
+            }
+        );
+        // Old passphrase: a new kind of refusal, reported once.
+        write_pass(&file, "old-pass-word");
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Rejected {
+                had_passphrase: true
+            }
+        );
+        // Several failed retries go by without new events...
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(h.rx.try_recv().is_err());
+        // ...then the regenerated passphrase is picked up.
+        write_pass(&file, "new-pass-word");
+        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
+        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(on_foot()));
+        server.stop();
+    }
+
+    #[test]
+    fn request_header_only_with_a_passphrase() {
+        assert!(request(None).metadata().get("authorization").is_none());
+        let req = request(Some("a-b-c"));
+        assert_eq!(req.metadata().get("authorization").unwrap(), "Bearer a-b-c");
+        // A value that is not a valid header is left out, not a panic.
+        assert!(request(Some("bad\nvalue"))
+            .metadata()
+            .get("authorization")
+            .is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]

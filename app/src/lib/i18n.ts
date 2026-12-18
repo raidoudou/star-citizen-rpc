@@ -84,12 +84,18 @@ export const FR: Dict = {
   "telemetry.schema_missing": "Schéma de télémétrie indisponible.",
   "telemetry.disconnected": "Télémétrie déconnectée, nouvelle tentative en cours.",
   "telemetry.unavailable_build": "Télémétrie indisponible dans ce build du jeu.",
+  "telemetry.no_passphrase":
+    "Le jeu demande une passphrase : active « Game Telemetry » dans Options > FOIP. L'application la lit ensuite toute seule.",
+  "telemetry.bad_passphrase":
+    "Le jeu a refusé la passphrase. Si tu viens de la régénérer, l'application réessaie toute seule dans quelques secondes.",
 
   "tele.title": "Télémétrie du jeu",
   "tele.explain":
     "Pour lire des informations précises (vaisseau, zone, saut quantique), l'application active la télémétrie locale de Star Citizen. Elle modifie uniquement :",
   "tele.change_cfg": "le fichier user.cfg du jeu : quelques lignes ajoutées, copie de sauvegarde conservée. Le serveur de télémétrie écoute seulement sur ta machine (127.0.0.1).",
   "tele.reversible": "Tout est réversible avec le bouton « Désactiver ». Aucun autre fichier du jeu n'est touché.",
+  "tele.ingame":
+    "Depuis la version 5.0, active aussi « Game Telemetry » dans les options du jeu (FOIP, tout en bas). Laisse « Game Telemetry Actions » désactivé et l'accès sur « Local Only » : l'application ne fait que lire. Elle lit la passphrase dans ton profil du jeu, tu n'as rien à copier.",
   "tele.enable": "Activer",
   "tele.disable": "Désactiver",
   "tele.state": "État",
@@ -198,12 +204,18 @@ export const EN: Dict = {
   "telemetry.schema_missing": "Telemetry schema unavailable.",
   "telemetry.disconnected": "Telemetry disconnected, retrying.",
   "telemetry.unavailable_build": "Telemetry is not available in this game build.",
+  "telemetry.no_passphrase":
+    "The game asks for a passphrase: turn on \"Game Telemetry\" in Options > FOIP. The app then reads it by itself.",
+  "telemetry.bad_passphrase":
+    "The game refused the passphrase. If you just regenerated it, the app retries by itself in a few seconds.",
 
   "tele.title": "Game telemetry",
   "tele.explain":
     "To read precise information (ship, zone, quantum jump), the app enables Star Citizen's local telemetry. It only changes:",
   "tele.change_cfg": "the game's user.cfg file: a few lines added, a backup copy is kept. The telemetry server only listens on your own computer (127.0.0.1).",
   "tele.reversible": "Everything is reversible with the \"Disable\" button. No other game file is touched.",
+  "tele.ingame":
+    "Since version 5.0, also turn on \"Game Telemetry\" in the game options (FOIP, at the bottom). Leave \"Game Telemetry Actions\" off and access on \"Local Only\": the app only reads. It reads the passphrase from your game profile, so there is nothing to copy.",
   "tele.enable": "Enable",
   "tele.disable": "Disable",
   "tele.state": "Status",
