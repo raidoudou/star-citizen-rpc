@@ -250,8 +250,8 @@ pub fn build_presence(
         }
     }
 
-    let channel = shown_channel(state, settings);
-    let mut chunks: Vec<String> = channel.iter().cloned().collect();
+    // The channel (PTU...) is only shown at the main menu.
+    let mut chunks: Vec<String> = Vec::new();
     if sim_mode.is_some() {
         // In a simulation the ship goes below the mode, before the map.
         chunks.extend(ship_line.clone());
@@ -362,14 +362,11 @@ pub fn build_presence(
                     (p, place_text, Some(generic), zone)
                 }
                 Some(p) => (p, place_text, None, None),
-                // The logo's tooltip names the channel, as before 5.0.
                 None => (generic, ship_text, None, None),
             }
         }
     };
-    let large_text = large_text
-        .or_else(|| channel.map(|c| format!("Star Citizen {c}")))
-        .or_else(|| place.path().filter(|_| place.chain.len() > 1));
+    let large_text = large_text.or_else(|| place.path().filter(|_| place.chain.len() > 1));
 
     Some(Presence {
         details,
@@ -512,8 +509,7 @@ fn loading_presence(
     data: &DataBundle,
     lang: Lang,
 ) -> Presence {
-    let channel = shown_channel(state, settings);
-    let mut chunks: Vec<String> = channel.iter().cloned().collect();
+    let mut chunks: Vec<String> = Vec::new();
     if settings.show_handle && !profile_button_shown(state, settings) {
         if let Some(h) = &state.handle {
             chunks.push(i18n::citizen_handle(lang, &h.value));
@@ -525,7 +521,7 @@ fn loading_presence(
         start: state.session_start.filter(|_| settings.show_session_time),
         end: None,
         large_image: generic_image(data, "logo"),
-        large_text: channel.map(|c| format!("Star Citizen {c}")),
+        large_text: None,
         small_image: None,
         small_text: None,
         party: None,
@@ -538,7 +534,10 @@ fn shown_channel(state: &PlayerState, settings: &Settings) -> Option<String> {
         .channel
         .as_deref()
         .filter(|c| settings.show_channel.iter().any(|s| s == c))
-        .map(channel_label)
+        .map(|c| match &state.game_version {
+            Some(v) => format!("{} {v}", channel_label(c)),
+            None => channel_label(c),
+        })
 }
 
 fn profile_button_shown(state: &PlayerState, settings: &Settings) -> bool {
@@ -1213,41 +1212,58 @@ mod tests {
     }
 
     #[test]
-    fn channel_tag_only_for_checked_channels() {
-        let on = |channel: &str| PlayerState {
+    fn channel_only_at_the_main_menu() {
+        let on = |channel: &str, mode: GameMode| PlayerState {
             channel: Some(channel.to_string()),
-            mode: sourced(GameMode::Universe),
+            mode: sourced(mode),
             system: sourced("Nyx".to_string()),
             ..running()
         };
         let s = Settings::default_fr();
-        // Default: every channel except LIVE is tagged.
-        let a = build_presence(&on("PTU"), &s, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("PTU · Nyx"));
+        // Main menu: the channel below, and in the logo's tooltip.
+        let a = build_presence(&on("PTU", GameMode::MainMenu), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Main menu"));
+        assert_eq!(a.state.as_deref(), Some("PTU"));
         assert_eq!(a.large_text.as_deref(), Some("Star Citizen PTU"));
-        let a = build_presence(&on("TECH-PREVIEW"), &s, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Tech Preview · Nyx"));
-        let a = build_presence(&on("LIVE"), &s, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Nyx"));
-        assert_eq!(a.large_text, None);
-
+        let a = build_presence(&on("TECH-PREVIEW", GameMode::MainMenu), &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("Tech Preview"));
+        let a = build_presence(&on("LIVE", GameMode::MainMenu), &s, &data()).unwrap();
+        assert_eq!(a.state, None);
         // Only the channels the user checked.
         let live_only = Settings {
             show_channel: vec!["LIVE".into()],
             ..Settings::default_fr()
         };
-        let a = build_presence(&on("LIVE"), &live_only, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("LIVE · Nyx"));
-        let a = build_presence(&on("PTU"), &live_only, &data()).unwrap();
-        assert_eq!(a.details.as_deref(), Some("Nyx"));
+        let a = build_presence(&on("LIVE", GameMode::MainMenu), &live_only, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("LIVE"));
+        let a = build_presence(&on("PTU", GameMode::MainMenu), &live_only, &data()).unwrap();
+        assert_eq!(a.state, None);
+        // The game version follows the channel.
+        let versioned = PlayerState {
+            game_version: Some("5.0.0".into()),
+            ..on("PTU", GameMode::MainMenu)
+        };
+        let a = build_presence(&versioned, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("PTU 5.0.0"));
+        assert_eq!(a.large_text.as_deref(), Some("Star Citizen PTU 5.0.0"));
 
-        // With a known activity the tag goes to the second line.
+        // In the universe and while loading: never.
+        let a = build_presence(&on("PTU", GameMode::Universe), &s, &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Nyx"));
+        assert_eq!(a.large_text, None);
         let flying = PlayerState {
             channel: Some("PTU".into()),
             ..flying_perseus()
         };
         let a = build_presence(&flying, &s, &data()).unwrap();
-        assert_eq!(a.state.as_deref(), Some("PTU · Stanton"));
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
+        let loading = PlayerState {
+            loading_since: Some(t()),
+            ..on("PTU", GameMode::Universe)
+        };
+        let a = build_presence(&loading, &s, &data()).unwrap();
+        assert_eq!(a.state, None);
+        assert_eq!(a.large_text, None);
     }
 
     #[test]
@@ -1461,7 +1477,7 @@ mod tests {
         let a = build_presence(&arena, &s, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Arena Commander"));
         // No universe place nor contract in a simulation; the ship goes below.
-        assert_eq!(a.state.as_deref(), Some("PTU · Pilots a Perseus"));
+        assert_eq!(a.state.as_deref(), Some("Pilots a Perseus"));
         let with_map = PlayerState {
             sim_map: Some("The Good Doctor".into()),
             ..arena.clone()
@@ -1469,14 +1485,14 @@ mod tests {
         let a = build_presence(&with_map, &s, &data()).unwrap();
         assert_eq!(
             a.state.as_deref(),
-            Some("PTU · Pilots a Perseus · The Good Doctor")
+            Some("Pilots a Perseus · The Good Doctor")
         );
         let no_ship = Settings {
             show_ship: false,
             ..Settings::default_fr()
         };
         let a = build_presence(&with_map, &no_ship, &data()).unwrap();
-        assert_eq!(a.state.as_deref(), Some("PTU · The Good Doctor"));
+        assert_eq!(a.state.as_deref(), Some("The Good Doctor"));
         // Driving a ground vehicle in the arena.
         let utv = PlayerState {
             activity: sourced(Activity::InGroundVehicle),
@@ -1486,10 +1502,7 @@ mod tests {
         };
         let a = build_presence(&utv, &s, &data()).unwrap();
         assert_eq!(a.details.as_deref(), Some("Arena Commander"));
-        assert_eq!(
-            a.state.as_deref(),
-            Some("PTU · Drives a UTV · The Good Doctor")
-        );
+        assert_eq!(a.state.as_deref(), Some("Drives a UTV · The Good Doctor"));
         // Death in the arena: after the mode, not instead of it.
         let dead = PlayerState {
             life: Some(crate::state::LifeState {

@@ -61,6 +61,34 @@ pub fn paths_from_dir(channel_dir: &Path) -> Option<GamePaths> {
     paths_from_exe(&exe)
 }
 
+/// Game version (`5.0.0`, `4.10.0`...) of the channel folder holding
+/// `game_log`, read from the `build_manifest.id` the launcher writes there.
+pub fn game_version(game_log: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(game_log.parent()?.join("build_manifest.id")).ok()?;
+    version_from_manifest(&text)
+}
+
+/// `Data.Branch` without its `sc-alpha-` prefix, otherwise the first two
+/// numbers of `Data.Version` (the third is a build number).
+fn version_from_manifest(text: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_str(text).ok()?;
+    let data = json.get("Data")?;
+    let from_branch = data
+        .get("Branch")
+        .and_then(|b| b.as_str())
+        .and_then(|b| b.rsplit('-').next())
+        .filter(|v| {
+            v.split('.')
+                .all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+        });
+    if let Some(v) = from_branch {
+        return Some(v.to_string());
+    }
+    let full = data.get("Version")?.as_str()?;
+    let parts: Vec<&str> = full.split('.').take(2).collect();
+    (parts.len() == 2 && parts.iter().all(|n| n.parse::<u32>().is_ok())).then(|| parts.join("."))
+}
+
 /// Default install root folder (Windows only).
 pub fn default_install_dir() -> Option<PathBuf> {
     cfg!(windows).then(|| PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen"))
@@ -206,6 +234,44 @@ pub fn active_log(game_log: &Path, started: SystemTime) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn version_from_build_manifest() {
+        let manifest = |branch: &str, version: &str| {
+            format!(r#"{{"Data": {{"Branch": "{branch}", "Version": "{version}"}}}}"#)
+        };
+        let v = |b, ver| version_from_manifest(&manifest(b, ver));
+        assert_eq!(
+            v("sc-alpha-5.0.0", "5.0.205.26720").as_deref(),
+            Some("5.0.0")
+        );
+        assert_eq!(
+            v("sc-alpha-4.10.0", "4.10.201.48085").as_deref(),
+            Some("4.10.0")
+        );
+        // Unusual branch: the version number instead.
+        assert_eq!(
+            v("sc-alpha-feature", "4.10.201.48085").as_deref(),
+            Some("4.10")
+        );
+        assert_eq!(v("", "junk"), None);
+        assert_eq!(version_from_manifest("not json"), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("build_manifest.id"),
+            manifest("sc-alpha-5.0.0", ""),
+        )
+        .unwrap();
+        assert_eq!(
+            game_version(&dir.path().join("Game.log")).as_deref(),
+            Some("5.0.0")
+        );
+        assert_eq!(
+            game_version(&dir.path().join("none").join("Game.log")),
+            None
+        );
+    }
 
     const CHANNELS: [&str; 4] = ["LIVE", "PTU", "EPTU", "TECH-PREVIEW"];
 

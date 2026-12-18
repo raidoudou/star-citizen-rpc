@@ -202,6 +202,8 @@ pub struct PlayerState {
     pub game_running: bool,
     pub session_start: Option<SystemTime>,
     pub channel: Option<String>,
+    /// Game version of the channel (`5.0.0`...), from `build_manifest.id`.
+    pub game_version: Option<String>,
     pub mode: Option<Sourced<GameMode>>,
     pub activity: Option<Sourced<Activity>>,
     pub crew_role: Option<Sourced<CrewRole>>,

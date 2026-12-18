@@ -398,6 +398,7 @@ impl Core {
     fn set_paths(&mut self, paths: Option<GamePaths>) {
         let Some(paths) = paths else { return };
         self.state.channel = Some(paths.channel.clone());
+        self.state.game_version = crate::process::game_version(&paths.game_log);
         self.log_health = SourceHealth::Ok;
         if let Some(g) = &mut self.game {
             g.tailer = Some(LogTailer::new(paths.game_log.clone()));
@@ -444,15 +445,17 @@ impl Core {
             Ok(out) => {
                 self.log_health = SourceHealth::Ok;
                 if out.reset {
-                    let (running, start, channel) = (
+                    let (running, start, channel, version) = (
                         self.state.game_running,
                         self.state.session_start,
                         self.state.channel.take(),
+                        self.state.game_version.take(),
                     );
                     self.state.reset_session();
                     self.state.game_running = running;
                     self.state.session_start = start;
                     self.state.channel = channel;
+                    self.state.game_version = version;
                     // The old port is stale along with the old log.
                     self.port = None;
                     if let Some(t) = &self.telemetry {

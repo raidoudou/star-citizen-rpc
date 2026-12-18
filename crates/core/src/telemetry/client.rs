@@ -606,8 +606,14 @@ mod tests {
         let mut h = harness(Some(port));
 
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(on_foot())));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(eva())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(on_foot()))
+        );
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(eva()))
+        );
         server.stop();
     }
 
@@ -616,7 +622,10 @@ mod tests {
         let (server, port) = TestServer::start(0, vec![frame(1)]);
         let mut h = harness(Some(port));
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(on_foot())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(on_foot()))
+        );
 
         server.stop();
         assert!(matches!(
@@ -628,7 +637,10 @@ mod tests {
         assert_eq!(same, port);
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
         // New connection: deduplication starts over.
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(eva())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(eva()))
+        );
         server.stop();
     }
 
@@ -646,7 +658,10 @@ mod tests {
         let (server, port) = TestServer::start_with(0, vec![frame(1)], Some("alpha-bravo-charlie"));
         let mut h = harness_with(Some(port), Some(file));
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(on_foot())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(on_foot()))
+        );
         server.stop();
     }
 
@@ -678,7 +693,10 @@ mod tests {
         // ...then the regenerated passphrase is picked up.
         write_pass(&file, "new-pass-word");
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(on_foot())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(on_foot()))
+        );
         server.stop();
     }
 
@@ -733,7 +751,10 @@ mod tests {
 
         h.port_tx.send(Some(port_a)).unwrap();
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port_a));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(on_foot())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(on_foot()))
+        );
 
         h.port_tx.send(Some(port_b)).unwrap();
         assert!(matches!(
@@ -741,7 +762,10 @@ mod tests {
             TelemetryEvent::Disconnected(_)
         ));
         assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port_b));
-        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Snapshot(Box::new(eva())));
+        assert_eq!(
+            next(&mut h.rx).await,
+            TelemetryEvent::Snapshot(Box::new(eva()))
+        );
 
         // Closing the port sender ends the task.
         let Harness {
