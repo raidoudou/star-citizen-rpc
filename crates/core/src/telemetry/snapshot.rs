@@ -125,6 +125,25 @@ fn whole_seconds(t: SystemTime) -> SystemTime {
         .unwrap_or(t)
 }
 
+/// Whether the message's schema has a field at this path, sent or not.
+fn in_schema(msg: &DynamicMessage, dotted: &str) -> bool {
+    let mut desc = msg.descriptor();
+    let mut parts = dotted.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let Some(field) = desc.get_field_by_name(part) else {
+            return false;
+        };
+        if parts.peek().is_none() {
+            return true;
+        }
+        let Kind::Message(next) = field.kind() else {
+            return false;
+        };
+        desc = next;
+    }
+    false
+}
+
 fn enum_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
     enum_name_at(msg, path_of(path)?)
 }
@@ -295,10 +314,13 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         .filter(|s| s.is_finite() && *s >= 0.0)
         .and_then(|s| Duration::try_from_secs_f64(s.round()).ok())
         .map(|d| whole_seconds(SystemTime::now()) + d);
-    // When the game exposes the jump state (5.0+), it is authoritative: a chosen
-    // destination or a spool is not a jump. Otherwise, the annunciator signature.
-    let in_quantum = match enum_at(msg, &paths.quantum_state) {
-        Some(state) => state.ends_with("_TRAVELING"),
+    // When the schema has the jump state (5.0+), it is authoritative: a chosen
+    // destination or a spool is not a jump. The state counts even when it is not
+    // sent (proto3 default, or no `quantum_travel` block): the destination stays
+    // set after arrival or an aborted jump, so it must not revive the trip.
+    // Without that field in the schema (4.x), the annunciator signature.
+    let in_quantum = match path_of(&paths.quantum_state).filter(|p| in_schema(msg, p)) {
+        Some(state) => text_at(msg, state).is_some_and(|s| s.ends_with("_TRAVELING")),
         None => {
             destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when)
         }
@@ -648,9 +670,17 @@ mod tests {
     const MAJOR_ON: &str = "ANNUNCIATOR_STATE_MAJOR_ON";
     const NOMINAL: &str = "ANNUNCIATOR_STATE_NOMINAL";
 
+    /// Paths of a 4.x game: no jump state.
+    fn paths_4x() -> TelemetryPaths {
+        TelemetryPaths {
+            quantum_state: None,
+            ..paths()
+        }
+    }
+
     #[test]
     fn quantum_signature_means_quantum_travel() {
-        let s = snapshot(&flying_with(MAJOR_ON, false, false), &paths(), false);
+        let s = snapshot(&flying_with(MAJOR_ON, false, false), &paths_4x(), false);
         assert_eq!(
             s.quantum,
             Some(Quantum {
@@ -725,6 +755,17 @@ mod tests {
             );
             assert_eq!(snapshot(&msg, &paths(), false).quantum, None, "{state}");
         }
+        // Arrived or aborted: the state falls back to its default (not sent by
+        // proto3) while the destination and the ETA stay. Not a jump any more.
+        let mut arrived = flying_with(MAJOR_ON, false, false);
+        set_path(&mut arrived, QT_DEST, Value::String("Hurston".into()));
+        set_path(&mut arrived, QT_ETA, Value::F32(12.0));
+        assert_eq!(snapshot(&arrived, &paths(), false).quantum, None);
+        // No `quantum_travel` block at all, on a 5.0 schema: not a jump either.
+        assert_eq!(
+            snapshot(&flying_with(MAJOR_ON, false, false), &paths(), false).quantum,
+            None
+        );
         // In quantum with no ETA or destination: still a jump.
         let msg = with_quantum_travel(flying(), "QUANTUM_TRAVEL_STATE_TRAVELING", None, None);
         assert_eq!(
@@ -736,7 +777,7 @@ mod tests {
     #[test]
     fn boost_is_not_quantum_travel() {
         // Seen in game: boost cuts G-safe, nothing else.
-        let s = snapshot(&flying_with(NOMINAL, true, false), &paths(), false);
+        let s = snapshot(&flying_with(NOMINAL, true, false), &paths_4x(), false);
         assert_eq!(s.quantum, None);
     }
 
@@ -747,7 +788,7 @@ mod tests {
             (MAJOR_ON, false, true),
             (NOMINAL, false, false),
         ] {
-            let s = snapshot(&flying_with(thr, esp, g_safe), &paths(), false);
+            let s = snapshot(&flying_with(thr, esp, g_safe), &paths_4x(), false);
             assert_eq!(s.quantum, None, "{thr} esp={esp} g_safe={g_safe}");
         }
     }
@@ -767,7 +808,7 @@ mod tests {
 
     #[test]
     fn no_conditions_never_means_quantum_travel() {
-        let mut p = paths();
+        let mut p = paths_4x();
         p.quantum_when.clear();
         let s = snapshot(&flying_with(MAJOR_ON, false, false), &p, false);
         assert_eq!(s.quantum, None);

@@ -82,14 +82,14 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; object-fit: cover;
   border-radius: 50%; background: var(--bg); border: 2px solid var(--bg);
 }
-.lines { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .l1 { font-weight: 600; }
 .l2, .l3 { color: var(--muted); }
-.l1, .l2, .l3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l1, .l2, .l3 { overflow-wrap: anywhere; }
 .buttons { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .buttons .btn {
   text-align: center; padding: 5px 8px; border-radius: 6px; background: var(--panel-2);
-  border: 1px solid var(--line); font-weight: 500;
+  border: 1px solid var(--line); font-weight: 500; overflow-wrap: anywhere;
 }
 
 .diag { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
