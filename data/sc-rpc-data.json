@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -35,6 +35,7 @@
     "quantum_destination": "vehicle.state.quantum_travel.destination.display_name",
     "quantum_eta_seconds": "vehicle.state.quantum_travel.eta_seconds",
     "quantum_state": "vehicle.state.quantum_travel.state",
+    "location": "actor.state.location.hierarchy",
     "quantum_when": [
       { "path": "vehicle.state.annunciators.thr", "is": "ANNUNCIATOR_STATE_MAJOR_ON" },
       { "path": "vehicle.state.flight.settings.ifcs_esp.active", "is": "false" },
@@ -422,7 +423,12 @@
       "xian_nox_kue", "xian_scout", "xnaa_santokyai"
     ],
     "manufacturers": ["aegs", "anvl", "argo", "banu", "cnou", "crus", "drak", "espr", "gama", "glsn", "grin", "krig", "misc", "mrai", "orig", "rsi", "tmbl", "xnaa"],
-    "planets": ["arccorp", "crusader", "hurston", "microtech"],
+    "planets": [
+      "aberdeen", "adir", "arccorp", "arial", "bloom", "calliope", "cellin", "clio", "crusader", "daymar",
+      "delamar", "euterpe", "fairo", "fuego", "hurston", "ignis", "ita", "lyria", "magda", "microtech",
+      "monox", "nyx_i", "nyx_ii", "nyx_iii", "pyro_i", "pyro_iv", "pyro_v", "terminus", "vatra", "vuur",
+      "wala", "yela"
+    ],
     "icons": ["logo", "onfoot"]
   }
 }

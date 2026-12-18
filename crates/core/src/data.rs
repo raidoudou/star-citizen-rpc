@@ -131,6 +131,10 @@ pub struct TelemetryPaths {
     /// even when the game sends no death event.
     #[serde(default)]
     pub health: Option<String>,
+    /// The actor's place, from the system down (5.0+): a list of messages
+    /// with a `display_name` (`Nyx System`, `Nyx`, `Nyx I`).
+    #[serde(default)]
+    pub location: Option<String>,
     pub uec_balance: Option<String>,
 }
 
@@ -162,7 +166,7 @@ pub struct Images {
     /// Manufacturer codes (`anvl`), in `manufacturers/`.
     #[serde(default)]
     pub manufacturers: BTreeSet<String>,
-    /// Jurisdictions (`hurston`, `microtech`), in `planets/`.
+    /// Planets and moons (`hurston`, `nyx_i`), in `planets/`.
     #[serde(default)]
     pub planets: BTreeSet<String>,
     /// Generic images (`ship`, `onfoot`, `menu`, `logo`...), in `icons/`.
@@ -287,6 +291,7 @@ impl DataBundle {
             ("landing_gear", &p.landing_gear),
             ("events", &p.events),
             ("health", &p.health),
+            ("location", &p.location),
         ];
         for (field, path) in others {
             if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
@@ -356,7 +361,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 10);
+        assert_eq!(DataBundle::embedded().version, 11);
     }
 
     #[test]

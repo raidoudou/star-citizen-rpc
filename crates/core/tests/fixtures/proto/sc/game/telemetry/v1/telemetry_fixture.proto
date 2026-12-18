@@ -65,6 +65,14 @@ message ActorState {
   ActorCrewRole crew_role = 2;
   string seat_name = 3;
   int64 uec_balance = 4;
+  ActorLocation location = 5;
+}
+
+// 5.0: where the actor is, from the system down.
+message ActorLocation {
+  repeated LocationName hierarchy = 1;
+  LocationName jurisdiction = 2;
+  bool armistice_zone = 3;
 }
 
 enum ActorLocomotionState {

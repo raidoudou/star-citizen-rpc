@@ -137,6 +137,8 @@ pub struct PlayerState {
     /// an armistice zone, so it is restored from here.
     pub last_jurisdiction: Option<String>,
     pub quantum: Option<Sourced<Quantum>>,
+    /// Planet (or other body) the player is at, from telemetry (5.0+).
+    pub body: Option<Sourced<String>>,
     pub region: Option<Sourced<String>>,
     pub handle: Option<Sourced<String>>,
     /// aUEC balance: stays `None` while the `show_uec` option is unticked.
@@ -196,6 +198,7 @@ impl PlayerState {
         clear_if(&mut self.system, source);
         clear_if(&mut self.zone, source);
         clear_if(&mut self.quantum, source);
+        clear_if(&mut self.body, source);
         clear_if(&mut self.region, source);
         clear_if(&mut self.handle, source);
         clear_if(&mut self.uec, source);

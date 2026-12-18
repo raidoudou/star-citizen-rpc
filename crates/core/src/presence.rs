@@ -108,17 +108,27 @@ pub fn build_presence(
         }
     }
     if sim_mode.is_none() {
+        // The planet goes with the system: where the player is, not a zone.
+        let body = state
+            .body
+            .as_ref()
+            .map(|b| b.value.as_str())
+            .filter(|_| settings.show_system);
         if settings.show_system {
             if let Some(s) = &state.system {
                 chunks.push(s.value.clone());
             }
+            chunks.extend(body.map(str::to_string));
         }
         if settings.show_zone {
             // The jurisdiction stays shown in an armistice zone; the city or
             // station, when known, says more than "Armistice zone".
             let zone = state.zone.as_ref().map(|z| &z.value);
-            chunks.extend(jurisdiction(state).map(str::to_string));
+            // Stanton's jurisdictions are its planets: not twice.
+            let same = |n: &str| body.is_some_and(|b| b.eq_ignore_ascii_case(n));
+            chunks.extend(jurisdiction(state).filter(|j| !same(j)).map(str::to_string));
             match (&state.place, zone) {
+                (Some(place), _) if same(place) => {}
                 (Some(place), _) => chunks.push(place.clone()),
                 (None, Some(Zone::Armistice)) => chunks.push(i18n::armistice(lang).to_string()),
                 _ => {}
@@ -189,11 +199,22 @@ pub fn build_presence(
     let ship_image = shown_class
         .map(DataBundle::ship_key)
         .and_then(|k| images?.ship_url(&k));
-    // The planet only where the player is in the universe and shows where.
-    let planet_image = (sim_mode.is_none() && settings.show_zone && !in_menu)
-        .then(|| jurisdiction(state))
-        .flatten()
-        .and_then(|j| images?.url("planets", &image_key(j)));
+    // The planet only where the player is in the universe and shows where:
+    // the body goes with the system, the jurisdiction with the zone.
+    let planet_image = (sim_mode.is_none() && !in_menu)
+        .then(|| {
+            let body = state
+                .body
+                .as_ref()
+                .map(|b| b.value.as_str())
+                .filter(|_| settings.show_system);
+            let zone = jurisdiction(state).filter(|_| settings.show_zone);
+            [body, zone]
+                .into_iter()
+                .flatten()
+                .find_map(|p| images?.url("planets", &image_key(p)))
+        })
+        .flatten();
     let known = ship.as_ref().and_then(|(_, info)| *info);
     let brand_logo = known.and_then(|i| images?.url("manufacturers", &image_key(&i.mfr_code)));
     // The ship photo with its brand logo as the small image; without a
@@ -201,10 +222,16 @@ pub fn build_presence(
     let (large_image, small_image) = match (ship_image, brand_logo) {
         (Some(photo), logo) => (photo, logo),
         (None, Some(logo)) => (logo, None),
-        (None, None) => (
-            planet_image.unwrap_or_else(|| generic_image(data, large_image(state))),
-            None,
-        ),
+        // On foot: the place large and the on-foot icon small; without a
+        // picture of the place, the on-foot icon large.
+        (None, None) => {
+            let generic = generic_image(data, large_image(state));
+            match planet_image {
+                Some(planet) if large_image(state) == "onfoot" => (planet, Some(generic)),
+                Some(planet) => (planet, None),
+                None => (generic, None),
+            }
+        }
     };
     let large_text = known
         .map(|i| format!("{} — {}", i.name, i.manufacturer))
@@ -458,6 +485,52 @@ mod tests {
     }
 
     #[test]
+    fn planet_follows_the_system_and_is_not_repeated() {
+        let state_of = |st: &PlayerState, s: &Settings| {
+            build_presence(st, s, &data())
+                .unwrap()
+                .state
+                .unwrap_or_default()
+        };
+        // Nyx I on 5.0: the jurisdiction says "Ungoverned", only telemetry
+        // names the planet. Shown with the default settings.
+        let mut st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            activity: sourced(Activity::OnFoot),
+            system: sourced("Nyx".to_string()),
+            zone: sourced(Zone::Jurisdiction("Ungoverned".into())),
+            body: sourced("Nyx I".to_string()),
+            ..running()
+        };
+        let defaults = Settings::default_fr();
+        let text = state_of(&st, &defaults);
+        assert!(text.starts_with("Nyx · Nyx I"), "{text}");
+        assert!(!text.contains("Ungoverned"), "{text}");
+
+        let zone = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let text = state_of(&st, &zone);
+        assert!(text.starts_with("Nyx · Nyx I · Ungoverned"), "{text}");
+
+        // Stanton: the jurisdiction is the planet, not repeated.
+        st.system = sourced("Stanton".to_string());
+        st.zone = sourced(Zone::Jurisdiction("Hurston".into()));
+        st.body = sourced("Hurston".to_string());
+        let text = state_of(&st, &zone);
+        assert!(text.starts_with("Stanton · Hurston"), "{text}");
+        assert!(!text.contains("Hurston · Hurston"), "{text}");
+
+        // System hidden: no planet either.
+        let hidden = Settings {
+            show_system: false,
+            ..Settings::default_fr()
+        };
+        assert!(!state_of(&st, &hidden).contains("Hurston"));
+    }
+
+    #[test]
     fn default_settings_match_spec_example() {
         let a = build_presence(&flying_perseus(), &Settings::default_fr(), &data()).unwrap();
         assert_eq!(
@@ -519,16 +592,40 @@ mod tests {
             zone: sourced(Zone::Jurisdiction("Hurston".into())),
             ..running()
         };
+        // The place large, the on-foot icon small.
+        let onfoot = Some(format!("{base}icons/onfoot.png"));
         let a = build_presence(&st, &s, &d).unwrap();
         assert_eq!(a.large_image, format!("{base}planets/hurston.png"));
+        assert_eq!(a.small_image, onfoot);
         st.zone = sourced(Zone::Armistice);
         st.last_jurisdiction = Some("Hurston".into());
         let a = build_presence(&st, &s, &d).unwrap();
         assert_eq!(a.large_image, format!("{base}planets/hurston.png"));
+        assert_eq!(a.small_image, onfoot);
 
-        // Location hidden (the default): the hosted icon, not the planet.
+        // Zone hidden (the default) and no planet from telemetry: the on-foot
+        // icon large, nothing small.
         let a = build_presence(&st, &Settings::default_fr(), &d).unwrap();
         assert_eq!(a.large_image, format!("{base}icons/onfoot.png"));
+        assert_eq!(a.small_image, None);
+
+        // Nyx I on 5.0: the planet from telemetry, with the default settings.
+        let mut st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            activity: sourced(Activity::OnFoot),
+            system: sourced("Nyx".to_string()),
+            body: sourced("Nyx I".to_string()),
+            ..running()
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.large_image, format!("{base}planets/nyx_i.png"));
+        assert_eq!(a.small_image, onfoot);
+
+        // In a station with no picture: the on-foot icon large.
+        st.body = sourced("People's Service Station Delta".to_string());
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.large_image, format!("{base}icons/onfoot.png"));
+        assert_eq!(a.small_image, None);
     }
 
     #[test]

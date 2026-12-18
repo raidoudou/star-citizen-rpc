@@ -39,6 +39,8 @@ pub struct TelemetrySnapshot {
     pub quantum: Option<Quantum>,
     pub flight: Option<FlightPhase>,
     pub signals: Vec<GameSignal>,
+    /// Planet (or other body) the player is at, from the 5.0 location.
+    pub body: Option<String>,
     pub uec_balance: Option<i64>,
 }
 
@@ -214,6 +216,26 @@ fn signals_at(msg: &DynamicMessage, path: &Option<String>) -> Vec<GameSignal> {
         .collect()
 }
 
+/// The body orbiting the star (planet, its moons and stations included):
+/// the first level of the location below the system and the star. Seen in
+/// game on 5.0: `NyxSolarSystem` › `NyxStar` › `Nyx1` (display `Nyx I`).
+fn body_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
+    let list = get_path(msg, path_of(path)?)?;
+    let Value::List(items) = list.as_ref() else {
+        return None;
+    };
+    items.iter().find_map(|item| {
+        let Value::Message(level) = item else {
+            return None;
+        };
+        let id = text_at(level, "id").unwrap_or_default();
+        if id.ends_with("SolarSystem") || id.ends_with("Star") {
+            return None;
+        }
+        text_at(level, "display_name").filter(|n| !n.trim().is_empty())
+    })
+}
+
 /// The seat name refines the role reported by the game.
 fn refine_role(role: CrewRole, seat: Option<&str>) -> CrewRole {
     let seat = seat.unwrap_or_default().to_ascii_lowercase();
@@ -371,6 +393,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         quantum,
         flight,
         signals: signals_at(msg, &paths.events),
+        body: body_at(msg, &paths.location),
         uec_balance,
     }
 }
@@ -414,6 +437,7 @@ mod tests {
             landing_gear: Some("vehicle.state.flight.state.gear".into()),
             events: Some("events.events".into()),
             health: Some("actor.vitals.health".into()),
+            location: Some("actor.state.location.hierarchy".into()),
             uec_balance: Some("actor.state.uec_balance".into()),
         }
     }
@@ -1037,6 +1061,62 @@ mod tests {
         assert!(get_path(&msg, "vehicle.state.class_name").is_none());
         assert!(get_path(&msg, "actor.state.seat_name.x").is_none());
         assert!(get_path(&msg, "actor.state.locomotion").is_some());
+    }
+
+    #[test]
+    fn body_from_the_location_hierarchy() {
+        let pool = pool();
+        let level = |id: &str, name: &str| {
+            let mut l = DynamicMessage::new(
+                pool.get_message_by_name("sc.game.telemetry.v1.LocationName")
+                    .unwrap(),
+            );
+            l.set_field_by_name("id", Value::String(id.into()));
+            l.set_field_by_name("display_name", Value::String(name.into()));
+            Value::Message(l)
+        };
+        let at = |levels: Vec<Value>| {
+            let mut m = build(
+                "ACTOR_LOCOMOTION_STATE_ON_FOOT",
+                "ACTOR_CREW_ROLE_UNSPECIFIED",
+                None,
+                0,
+            );
+            set_path(
+                &mut m,
+                "actor.state.location.hierarchy",
+                Value::List(levels),
+            );
+            snapshot(&m, &paths(), false).body
+        };
+        // What the game sent on Nyx I (5.0 PTU, 2026-12-18).
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx"),
+                level("Nyx1", "Nyx I"),
+            ]),
+            Some("Nyx I".into())
+        );
+        // Deeper levels: the body stays the planet.
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx"),
+                level("Delamar", "Delamar"),
+                level("Levski", "Levski"),
+            ]),
+            Some("Delamar".into())
+        );
+        // In open space, around the star only: no body.
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx")
+            ]),
+            None
+        );
+        assert_eq!(snapshot(&flying(), &paths(), false).body, None);
     }
 
     #[test]

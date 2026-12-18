@@ -460,6 +460,7 @@ impl Core {
                     crate::state::set(&mut s.system, None, Source::Log, now);
                     crate::state::set(&mut s.zone, None, Source::Log, now);
                     crate::state::set(&mut s.quantum, None, Source::Log, now);
+                    crate::state::set(&mut s.body, None, Source::Log, now);
                     crate::state::set(&mut s.region, None, Source::Log, now);
                     crate::state::set(&mut s.flight, None, Source::Log, now);
                     s.last_jurisdiction = None;
@@ -650,6 +651,7 @@ impl Core {
         let quantum = snap.quantum.map(|q| q.continued(prev, SystemTime::now()));
         set(&mut s.quantum, quantum, Source::Telemetry, now);
         set(&mut s.flight, snap.flight, Source::Telemetry, now);
+        set(&mut s.body, snap.body, Source::Telemetry, now);
         match snap.vitals {
             Some(Vitals::Dead) => s.mark_dead(SystemTime::now()),
             // Health back: the player respawned, even without a respawn event.
