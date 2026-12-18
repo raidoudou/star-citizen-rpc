@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, Timestamps};
+use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, Party, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 
 use crate::presence::Presence;
@@ -93,15 +93,22 @@ fn to_activity(p: &Presence) -> Activity<'_> {
     }
     let mut assets = Assets::new().large_image(p.large_image.as_str());
     if let Some(t) = &p.large_text {
-        assets = assets.large_text(t.as_str());
+        assets = assets.large_text(fit(t));
     }
     if let Some(i) = &p.small_image {
         assets = assets.small_image(i.as_str());
     }
     if let Some(t) = &p.small_text {
-        assets = assets.small_text(t.as_str());
+        assets = assets.small_text(fit(t));
     }
     act = act.assets(assets);
+    if let Some((current, max)) = p.party {
+        let size = [
+            i32::try_from(current).unwrap_or(i32::MAX),
+            i32::try_from(max).unwrap_or(i32::MAX),
+        ];
+        act = act.party(Party::new().id("contract").size(size));
+    }
     let buttons: Vec<Button> = limited_buttons(&p.buttons)
         .iter()
         .map(|(l, u)| Button::new(l.as_str(), u.as_str()))
@@ -302,6 +309,7 @@ mod tests {
             large_text: None,
             small_image: None,
             small_text: None,
+            party: None,
             buttons: vec![],
         }
     }

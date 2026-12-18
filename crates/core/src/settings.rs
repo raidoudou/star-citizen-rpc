@@ -42,6 +42,12 @@ pub struct Settings {
     /// Downed or dead.
     pub show_life: bool,
     pub show_contract: bool,
+    /// The tracked contract's title, objectives and deadline (5.0+).
+    pub show_contract_details: bool,
+    /// CrimeStat, when above 0 (5.0+).
+    pub show_crime_stat: bool,
+    /// Master mode, speed, fuel, hull and shields in the ship image's tooltip (5.0+).
+    pub show_vehicle_stats: bool,
     pub show_prison: bool,
     /// Session kills and deaths.
     pub show_kills: bool,
@@ -70,6 +76,9 @@ impl Default for Settings {
             show_flight: true,
             show_life: true,
             show_contract: true,
+            show_contract_details: false,
+            show_crime_stat: false,
+            show_vehicle_stats: true,
             show_prison: true,
             show_kills: false,
             show_channel: ["PTU", "EPTU", "TECH-PREVIEW"].map(String::from).to_vec(),

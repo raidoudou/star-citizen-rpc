@@ -16,11 +16,11 @@ use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
-use crate::state::{GameMode, PlayerState, Source, Zone};
+use crate::state::{DeathCause, GameMode, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
-use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot, Vitals};
+use crate::telemetry::snapshot::{GameSignal, GameState, TelemetrySnapshot, Vitals};
 
 /// Loop period (short in tests).
 #[cfg(not(test))]
@@ -250,6 +250,29 @@ fn sim_map_code(map: &str) -> Option<&str> {
     let rest = map.strip_prefix("EA_")?;
     let code = rest.rsplit_once('_').map_or(rest, |(m, _)| m);
     (!code.is_empty()).then_some(code)
+}
+
+/// Game rules of the loaded level: `SC_*` is the persistent universe, any
+/// other is a simulation mode (Arena Commander, Star Marine...).
+fn apply_game_rules(s: &mut PlayerState, data: &DataBundle, rules: &str) {
+    if rules.starts_with("SC_") {
+        s.sim_map = None;
+    }
+    let previous = s.sim_mode.take();
+    s.sim_mode = if rules.starts_with("SC_") {
+        None
+    } else {
+        Some(
+            data.game_modes
+                .get(rules)
+                .cloned()
+                .unwrap_or_else(|| mode_label(rules)),
+        )
+    };
+    // A new mode starts with a new life.
+    if s.sim_mode != previous {
+        s.life = None;
+    }
 }
 
 fn compile(data: &DataBundle) -> LogRules {
@@ -548,27 +571,7 @@ impl Core {
             LogEvent::ContractEnded { mission } => {
                 s.contracts.remove(&mission);
             }
-            LogEvent::GameRules { rules } => {
-                if rules.starts_with("SC_") {
-                    s.sim_map = None;
-                }
-                let previous = s.sim_mode.take();
-                s.sim_mode = if rules.starts_with("SC_") {
-                    None
-                } else {
-                    Some(
-                        self.data
-                            .game_modes
-                            .get(&rules)
-                            .cloned()
-                            .unwrap_or_else(|| mode_label(&rules)),
-                    )
-                };
-                // A new mode starts with a new life.
-                if s.sim_mode != previous {
-                    s.life = None;
-                }
-            }
+            LogEvent::GameRules { rules } => apply_game_rules(s, &self.data, &rules),
             LogEvent::InventoryLocation { location } => {
                 let lower = location.to_lowercase();
                 s.in_prison = self
@@ -612,7 +615,7 @@ impl Core {
     fn on_telemetry(&mut self, ev: TelemetryEvent) {
         match ev {
             TelemetryEvent::Connected(_) => self.telemetry_health = SourceHealth::Ok,
-            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(snap),
+            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(*snap),
             TelemetryEvent::Disconnected(_) => {
                 self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
                 self.state.clear_source(Source::Telemetry);
@@ -652,6 +655,66 @@ impl Core {
         set(&mut s.quantum, quantum, Source::Telemetry, now);
         set(&mut s.flight, snap.flight, Source::Telemetry, now);
         set(&mut s.body, snap.body, Source::Telemetry, now);
+        set(&mut s.operator, snap.operator, Source::Telemetry, now);
+        set(
+            &mut s.vehicle_status,
+            snap.vehicle_status,
+            Source::Telemetry,
+            now,
+        );
+        set(&mut s.contract, snap.contract, Source::Telemetry, now);
+        set(&mut s.crime_stat, snap.crime_stat, Source::Telemetry, now);
+        if let Some(name) = snap.player_name {
+            set(&mut s.handle, Some(name), Source::Telemetry, now);
+        }
+        // The game's own place: its jurisdiction and armistice zone take
+        // over from the log's notifications.
+        if let Some(loc) = &snap.location {
+            if let Some(j) = &loc.jurisdiction {
+                s.last_jurisdiction = Some(j.clone());
+            }
+            let zone = if loc.armistice {
+                Some(Zone::Armistice)
+            } else {
+                loc.jurisdiction.clone().map(Zone::Jurisdiction)
+            };
+            if zone.is_some() {
+                set(&mut s.zone, zone, Source::Telemetry, now);
+            }
+        }
+        set(&mut s.location, snap.location, Source::Telemetry, now);
+        match snap.game_state {
+            Some(GameState::FrontEnd) => {
+                s.loading_since = None;
+                set(
+                    &mut s.mode,
+                    Some(GameMode::MainMenu),
+                    Source::Telemetry,
+                    now,
+                );
+            }
+            Some(GameState::Loading) => {
+                s.loading_since.get_or_insert_with(SystemTime::now);
+            }
+            Some(GameState::InGame) => {
+                s.loading_since = None;
+                set(
+                    &mut s.mode,
+                    Some(GameMode::Universe),
+                    Source::Telemetry,
+                    now,
+                );
+            }
+            None => {}
+        }
+        // Only the rules' known shapes: anything else is not understood.
+        if let Some(rules) = snap
+            .game_mode
+            .filter(|r| r.starts_with("SC_") || r.starts_with("EA_"))
+        {
+            apply_game_rules(s, &self.data, &rules);
+        }
+        let was_dead = s.is_dead();
         match snap.vitals {
             Some(Vitals::Dead) => s.mark_dead(SystemTime::now()),
             // Health back: the player respawned, even without a respawn event.
@@ -664,6 +727,9 @@ impl Core {
                 GameSignal::Downed => s.mark_downed(SystemTime::now()),
                 GameSignal::Spawned => s.life = None,
             }
+        }
+        if !was_dead && s.is_dead() && snap.out_of_oxygen {
+            s.death_cause = Some(DeathCause::Suffocation);
         }
         if self.settings.show_uec {
             set(&mut s.uec, snap.uec_balance, Source::Telemetry, now);
@@ -959,8 +1025,7 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}{MT}{INCAP}"), settings);
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
-                p.details.as_deref() == Some("Downed")
-                    && p.state.as_deref() == Some("Stanton · microTech")
+                p.details.as_deref() == Some("Downed") && p.state.as_deref() == Some("microTech")
             })
         })
         .await;
@@ -969,15 +1034,9 @@ mod tests {
             std::io::Write::write_all(&mut log, text.as_bytes()).unwrap();
         };
         append(&format!("{SPAWN}{ENTER}{MT}"));
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · Armistice zone")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         append(INV);
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · New Babbage")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "New Babbage")).await;
         f.handle.take().unwrap().shutdown();
     }
 
@@ -1006,7 +1065,7 @@ mod tests {
         .await;
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, MT.as_bytes()).unwrap();
-        wait_for(&mut f.status, |s| state_is(s, "Stanton · microTech")).await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         f.handle.take().unwrap().shutdown();
     }
 
@@ -1020,10 +1079,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let mut f = start(&format!("{JOIN}{STANTON}{MT}"), settings);
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · US East")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech · US East")).await;
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, MENU.as_bytes()).unwrap();
         wait_for(&mut f.status, |s| {

@@ -135,6 +135,57 @@ pub struct TelemetryPaths {
     /// with a `display_name` (`Nyx System`, `Nyx`, `Nyx I`).
     #[serde(default)]
     pub location: Option<String>,
+    /// Display name of the jurisdiction the player is in (5.0+).
+    #[serde(default)]
+    pub jurisdiction: Option<String>,
+    /// Whether the player is in an armistice zone (5.0+).
+    #[serde(default)]
+    pub armistice: Option<String>,
+    /// Front end, loading or in game (5.0+).
+    #[serde(default)]
+    pub game_state: Option<String>,
+    /// Game rules of the session (`SC_Default`, `EA_FreeFlight`...), when sent.
+    #[serde(default)]
+    pub game_mode: Option<String>,
+    /// What the player operates: mining, salvage, combat... (5.0+).
+    #[serde(default)]
+    pub operator_mode: Option<String>,
+    /// Details of the tracked contract: `title`, `objectives_completed`,
+    /// `objectives_total`, `ends_at_unix_ms` (5.0+).
+    #[serde(default)]
+    pub contract: Option<String>,
+    #[serde(default)]
+    pub crime_stat: Option<String>,
+    #[serde(default)]
+    pub player_name: Option<String>,
+    /// The actor's oxygen gauge (`current`, `max`): empty at death, the cause.
+    #[serde(default)]
+    pub oxygen: Option<String>,
+    #[serde(default)]
+    pub master_mode: Option<String>,
+    #[serde(default)]
+    pub vtol: Option<String>,
+    #[serde(default)]
+    pub speed: Option<String>,
+    #[serde(default)]
+    pub radar_altitude: Option<String>,
+    /// Fuel and condition, as fractions from 0 to 1.
+    #[serde(default)]
+    pub hydrogen_fuel: Option<String>,
+    #[serde(default)]
+    pub quantum_fuel: Option<String>,
+    #[serde(default)]
+    pub hull: Option<String>,
+    #[serde(default)]
+    pub shields: Option<String>,
+    /// Annunciators: lit when the ship is hit or a missile comes.
+    #[serde(default)]
+    pub hit_warning: Option<String>,
+    #[serde(default)]
+    pub missile_warning: Option<String>,
+    /// Distance left in a quantum jump, in metres.
+    #[serde(default)]
+    pub quantum_distance: Option<String>,
     pub uec_balance: Option<String>,
 }
 
@@ -172,6 +223,9 @@ pub struct Images {
     /// Generic images (`ship`, `onfoot`, `menu`, `logo`...), in `icons/`.
     #[serde(default)]
     pub icons: BTreeSet<String>,
+    /// Cities and stations (`levski`, `pyro_gateway_nyx`), in `locations/`.
+    #[serde(default)]
+    pub locations: BTreeSet<String>,
 }
 
 impl Images {
@@ -183,6 +237,7 @@ impl Images {
             "manufacturers" => (&self.manufacturers, "png"),
             "planets" => (&self.planets, "png"),
             "icons" => (&self.icons, "png"),
+            "locations" => (&self.locations, "jpg"),
             _ => return None,
         };
         list.contains(key)
@@ -203,9 +258,57 @@ impl Images {
     }
 }
 
+impl Images {
+    /// Picture of a place shown by the game (`Levski`, `HUR-L1 Green Glade
+    /// Station`, `Daymar`): a city or station photo, else a planet or moon.
+    /// A gateway's photo carries its system (`pyro_gateway_nyx`); a numbered
+    /// place falls back to its family (`People's Service Station Delta` →
+    /// `peoples_service_station`).
+    pub fn place_url(&self, name: &str, system: Option<&str>) -> Option<String> {
+        let key = place_key(name);
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(url) = system
+            .map(place_key)
+            .and_then(|s| self.url("locations", &format!("{key}_{s}")))
+        {
+            return Some(url);
+        }
+        if let Some(url) = self.url("planets", &key) {
+            return Some(url);
+        }
+        let mut k = key.as_str();
+        loop {
+            if let Some(url) = self.url("locations", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
+}
+
 /// Image key of a name: lowercase, spaces and dashes as `_`.
 pub fn image_key(name: &str) -> String {
     name.trim().to_lowercase().replace([' ', '-'], "_")
+}
+
+/// Image key of a place name: lowercase, apostrophes dropped, any other
+/// run of characters that is not a letter or digit as one `_`.
+pub fn place_key(name: &str) -> String {
+    let mut out = String::new();
+    for c in name
+        .to_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '’'))
+    {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_end_matches('_').to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,6 +395,26 @@ impl DataBundle {
             ("events", &p.events),
             ("health", &p.health),
             ("location", &p.location),
+            ("jurisdiction", &p.jurisdiction),
+            ("armistice", &p.armistice),
+            ("game_state", &p.game_state),
+            ("game_mode", &p.game_mode),
+            ("operator_mode", &p.operator_mode),
+            ("contract", &p.contract),
+            ("crime_stat", &p.crime_stat),
+            ("player_name", &p.player_name),
+            ("oxygen", &p.oxygen),
+            ("master_mode", &p.master_mode),
+            ("vtol", &p.vtol),
+            ("speed", &p.speed),
+            ("radar_altitude", &p.radar_altitude),
+            ("hydrogen_fuel", &p.hydrogen_fuel),
+            ("quantum_fuel", &p.quantum_fuel),
+            ("hull", &p.hull),
+            ("shields", &p.shields),
+            ("hit_warning", &p.hit_warning),
+            ("missile_warning", &p.missile_warning),
+            ("quantum_distance", &p.quantum_distance),
         ];
         for (field, path) in others {
             if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
@@ -359,9 +482,34 @@ mod tests {
     }
 
     #[test]
+    fn place_pictures() {
+        assert_eq!(
+            place_key("People's Service Station Delta"),
+            "peoples_service_station_delta"
+        );
+        assert_eq!(place_key("Shubin SAL-2 "), "shubin_sal_2");
+        let images = DataBundle::embedded().images.unwrap();
+        let base = images.base_url.clone();
+        let url = |n: &str, s: Option<&str>| images.place_url(n, s);
+        assert_eq!(
+            url("Pyro Gateway", Some("Nyx")),
+            Some(format!("{base}locations/pyro_gateway_nyx.jpg"))
+        );
+        assert_eq!(
+            url("Daymar", Some("Stanton")),
+            Some(format!("{base}planets/daymar.png"))
+        );
+        assert_eq!(
+            url("People's Service Station Delta", None),
+            Some(format!("{base}locations/peoples_service_station.jpg"))
+        );
+        assert_eq!(url("Nowhere", None), None);
+    }
+
+    #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 11);
+        assert_eq!(DataBundle::embedded().version, 12);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! FR/EN presence labels.
 
 use crate::settings::Lang;
-use crate::state::{Activity, CrewRole, FlightPhase, Life};
+use crate::state::{
+    Activity, CrewRole, DeathCause, FlightPhase, Life, MasterMode, OperatorMode, VehicleStatus,
+};
 
 pub fn details_role(lang: Lang, role: CrewRole, ship: &str) -> String {
     match (lang, role) {
@@ -144,11 +146,112 @@ pub fn citizen_handle(lang: Lang, handle: &str) -> String {
     }
 }
 
-pub fn profile_button(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Fr => "Profil RSI",
-        Lang::En => "RSI profile",
+/// Label of the RSI profile button: the handle, within Discord's 32 characters.
+pub fn profile_button(lang: Lang, handle: &str) -> String {
+    let label = citizen_handle(lang, handle);
+    if label.chars().count() <= 32 {
+        label
+    } else {
+        handle.chars().take(32).collect()
     }
+}
+
+pub fn operator(lang: Lang, mode: OperatorMode, ship: Option<&str>) -> String {
+    let (fr, en) = match mode {
+        OperatorMode::Mining => ("Minage", "Mining"),
+        OperatorMode::Salvage => ("Récupération", "Salvaging"),
+        OperatorMode::Scanning => ("Scan", "Scanning"),
+        OperatorMode::Refuel => ("Ravitaillement", "Refueling"),
+        OperatorMode::Combat | OperatorMode::Turret | OperatorMode::Missile => {
+            return in_combat(lang, ship)
+        }
+    };
+    match (lang, ship) {
+        (Lang::Fr, Some(s)) => format!("{fr} avec un {s}"),
+        (Lang::En, Some(s)) => format!("{en} with a {s}"),
+        (Lang::Fr, None) => fr.to_string(),
+        (Lang::En, None) => en.to_string(),
+    }
+}
+
+pub fn in_combat(lang: Lang, ship: Option<&str>) -> String {
+    let base = match lang {
+        Lang::Fr => "En combat",
+        Lang::En => "In combat",
+    };
+    match ship {
+        Some(s) => format!("{base} · {s}"),
+        None => base.to_string(),
+    }
+}
+
+pub fn master_mode(mode: MasterMode) -> &'static str {
+    match mode {
+        MasterMode::Nav => "NAV",
+        MasterMode::Scm => "SCM",
+        MasterMode::Stealth => "Stealth",
+    }
+}
+
+pub fn vtol() -> &'static str {
+    "VTOL"
+}
+
+pub fn death_cause(lang: Lang, cause: DeathCause) -> &'static str {
+    match (lang, cause) {
+        (Lang::Fr, DeathCause::Suffocation) => "Asphyxie",
+        (Lang::En, DeathCause::Suffocation) => "Out of oxygen",
+    }
+}
+
+pub fn crime_stat(level: u32) -> String {
+    format!("CrimeStat {level}")
+}
+
+/// Length of a quantum jump: `12.4 Gm`, `850 Mm`, `95 km`.
+pub fn quantum_trip(lang: Lang, metres: u64) -> String {
+    let m = metres as f64;
+    let length = if m >= 1e9 {
+        format!("{:.1} Gm", m / 1e9)
+    } else if m >= 1e6 {
+        format!("{:.0} Mm", m / 1e6)
+    } else {
+        format!("{:.0} km", m / 1e3)
+    };
+    match lang {
+        Lang::Fr => format!("Saut de {length}"),
+        Lang::En => format!("{length} jump"),
+    }
+}
+
+pub fn altitude(metres: u32) -> String {
+    format!("{metres} m")
+}
+
+/// Readings of the ship for its image's tooltip.
+pub fn vehicle_stats(lang: Lang, v: &VehicleStatus) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(m) = v.master_mode {
+        out.push(master_mode(m).to_string());
+    }
+    if let Some(s) = v.speed.filter(|s| *s > 0) {
+        out.push(format!("{s} m/s"));
+    }
+    let (hull, shields) = match lang {
+        Lang::Fr => ("Coque", "Boucliers"),
+        Lang::En => ("Hull", "Shields"),
+    };
+    for (label, value) in [
+        ("H₂", v.hydrogen),
+        ("QT", v.quantum_fuel),
+        (hull, v.hull),
+        (shields, v.shields),
+    ] {
+        if let Some(p) = value {
+            out.push(format!("{label} {p} %"));
+        }
+    }
+    out
 }
 
 pub fn org_button(lang: Lang) -> &'static str {

@@ -112,6 +112,7 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
             destination: None,
             eta: Some(now + Duration::from_secs(42)),
             since: Some(now),
+            distance_m: Some(12_400_000_000),
         }),
         region: sourced("euw1".to_string()),
         handle: sourced("Citizen".to_string()),
@@ -559,7 +560,8 @@ mod tests {
         s.show_system = true;
         let p = build_presence(&state, &s, &data).expect("demo presence");
         assert!(p.details.unwrap().contains("Perseus"));
-        assert!(p.state.unwrap().contains("Stanton"));
+        // In quantum travel the second line gives the jump's length.
+        assert!(p.state.unwrap().contains("12.4 Gm jump"));
         assert!(p.end.is_some());
 
         s.show_ship = false;
@@ -567,6 +569,7 @@ mod tests {
         s.show_quantum = false;
         let p = build_presence(&state, &s, &data).expect("demo presence");
         assert!(!p.details.unwrap_or_default().contains("Perseus"));
+        assert!(!p.state.unwrap_or_default().contains("Stanton"));
         assert!(p.end.is_none());
     }
 }

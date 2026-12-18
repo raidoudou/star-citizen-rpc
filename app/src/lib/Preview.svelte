@@ -36,12 +36,17 @@
             <span class="art-key">{presence.large_image}</span>
           {/if}
           {#if presence.small_image}
-            <img class="badge-img" src={presence.small_image} alt="" />
+            <img class="badge-img" src={presence.small_image} alt="" title={presence.small_text ?? ""} />
           {/if}
         </div>
         <div class="lines">
           {#if presence.details}<div class="l1">{presence.details}</div>{/if}
-          {#if presence.state}<div class="l2">{presence.state}</div>{/if}
+          {#if presence.state}
+            <div class="l2">
+              {presence.state}{#if presence.party}
+                ({t("preview.party").replace("{0}", String(presence.party[0])).replace("{1}", String(presence.party[1]))}){/if}
+            </div>
+          {/if}
           {#if timer}<div class="l3">{timer}</div>{/if}
         </div>
       </div>

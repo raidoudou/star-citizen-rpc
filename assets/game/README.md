@@ -18,7 +18,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 |---|---|---|
 | `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`) | large image, in that ship |
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
-| `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | not used yet: prepared for the 5.0 telemetry locations |
+| `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | the place where the player is (5.0 telemetry): large image on foot, small image in a vehicle. A numbered place without its own picture takes its family's (`peoples_service_station_delta` → `peoples_service_station.jpg`) |
 | `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer (the large image when the ship has no photo); Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
 | `icons/` | generic key (`onfoot`, `logo`) | large image when there is no ship photo, manufacturer logo or planet image: `onfoot` on foot, `logo` (the Star Citizen logo) in every other case, menu included |
 

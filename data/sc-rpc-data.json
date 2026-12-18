@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -46,6 +46,26 @@
     "landing_gear": "vehicle.state.flight.state.gear",
     "events": "events.events",
     "health": "actor.vitals.health",
+    "jurisdiction": "actor.state.location.jurisdiction.display_name",
+    "armistice": "actor.state.location.armistice_zone",
+    "game_state": "game.state",
+    "game_mode": "game.game_mode",
+    "operator_mode": "actor.state.operator_mode",
+    "contract": "actor.state.tracked_contract.details",
+    "crime_stat": "actor.state.crime_stat",
+    "player_name": "actor.state.player_name",
+    "oxygen": "actor.vitals.oxygen",
+    "master_mode": "vehicle.state.master_mode.mode",
+    "vtol": "vehicle.state.flight.state.vtol",
+    "speed": "vehicle.state.flight.instruments.speed",
+    "radar_altitude": "vehicle.state.flight.instruments.radar_altitude",
+    "hydrogen_fuel": "vehicle.state.flight.instruments.hydrogen_fuel",
+    "quantum_fuel": "vehicle.state.flight.instruments.quantum_fuel",
+    "hull": "vehicle.state.health",
+    "shields": "vehicle.state.shields.level",
+    "hit_warning": "vehicle.state.annunciators.hit",
+    "missile_warning": "vehicle.state.annunciators.misl",
+    "quantum_distance": "vehicle.state.quantum_travel.remaining_distance_m",
     "uec_balance": "actor.state.uec_balance"
   },
   "game_modes": {
@@ -429,6 +449,7 @@
       "monox", "nyx_i", "nyx_ii", "nyx_iii", "pyro_i", "pyro_iv", "pyro_v", "terminus", "vatra", "vuur",
       "wala", "yela"
     ],
-    "icons": ["logo", "onfoot"]
+    "icons": ["logo", "onfoot"],
+    "locations": ["arc_l1_wide_forest_station", "arc_l2_lively_pathway_station", "arc_l3_modern_express_station", "arc_l4_faint_glen_station", "arc_l5_yellow_core_station", "area18", "baijini_point", "checkmate_station", "cru_l1_ambitious_dream_station", "cru_l4_shallow_fields_station", "cru_l5_beautiful_glen_station", "dudley_and_daughters", "endgame", "everus_harbor", "gaslight", "grim_hex", "hur_l1_green_glade_station", "hur_l2_faithful_dream_station", "hur_l3_thundering_express_station", "hur_l4_melodic_fields_station", "hur_l5_high_course_station", "levski", "lorville", "megumi_refueling", "mic_l1_shallow_frontier_station", "mic_l2_long_forest_station", "mic_l3_endless_odyssey_station", "mic_l4_red_crossroads_station", "mic_l5_modern_icarus_station", "new_babbage", "nyx_gateway_pyro", "orbituary", "orison", "patch_city", "peoples_service_station", "port_tressler", "pyro_gateway_nyx", "pyro_gateway_stanton", "rab_alpha", "rats_nest", "rods_fuel_n_supplies", "ruin_station", "seraphim_station", "stanton_gateway_nyx", "stanton_gateway_pyro", "starlight_service_station", "terra_gateway_stanton"]
   }
 }
