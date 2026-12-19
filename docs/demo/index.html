@@ -3,7 +3,8 @@
   Demo of the Discord presence, rendered with HyperFrames:
     npx hyperframes render docs/demo -o docs/demo/renders/presence.mp4
   The texts are the app's own presence lines (crates/core/src/i18n.rs) and the
-  images are the ones it hosts on GitHub.
+  images are the ones it hosts on GitHub. The card copies Discord's profile
+  popout (dark theme).
 -->
 <html lang="en">
   <head>
@@ -17,112 +18,173 @@
         width: 1280px;
         height: 720px;
         overflow: hidden;
-        background: radial-gradient(circle at 50% 35%, #1b2340 0%, #12151f 70%);
-        font-family: "Segoe UI", system-ui, sans-serif;
-        color: #e6eaf5;
+        background: radial-gradient(circle at 50% 30%, #1d2238 0%, #0e1018 75%);
+        font-family: "Noto Sans", sans-serif;
+        color: #f2f3f5;
       }
       .clip { position: absolute; inset: 0; }
 
       /* Title */
       #title { position: absolute; inset: 0; display: grid; place-items: center; }
       #title .inner { text-align: center; }
-      #title img { width: 128px; height: 128px; display: block; margin: 0 auto 28px; }
-      #title h1 { margin: 0; font-size: 56px; font-weight: 700; letter-spacing: -0.5px; }
-      #title p { margin: 12px 0 0; font-size: 26px; color: #8d97b3; }
-      #title .url { margin-top: 18px; font-size: 22px; color: #6ea8ff; opacity: 0; }
+      #title img { width: 128px; height: 128px; display: block; margin: 0 auto 26px; }
+      #title h1 { margin: 0; font-size: 58px; font-weight: 800; letter-spacing: -0.5px; }
+      #title p { margin: 12px 0 0; font-size: 24px; color: #949ba4; }
+      #title .url { margin-top: 20px; font-size: 24px; color: #00a8fc; opacity: 0; }
 
-      /* Profile card */
-      #stage { position: absolute; inset: 0; display: grid; place-items: center; }
+      /* Discord profile popout */
+      #stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; }
       #card {
-        width: 760px;
-        background: #1a1f2e;
-        border: 1px solid #2c3349;
-        border-radius: 20px;
-        padding: 28px 32px 30px;
-        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+        position: relative;
+        width: 600px;
+        background: #232428;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
         opacity: 0;
       }
-      .who { display: flex; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid #2c3349; }
-      .avatar { width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #6ea8ff, #F2A93B); }
-      .name { font-size: 28px; font-weight: 700; }
-      .label { margin: 20px 0 14px; font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #8d97b3; }
-      .activity { display: flex; gap: 22px; align-items: center; height: 120px; }
-      .art { position: relative; width: 120px; height: 120px; flex: none; }
+      .banner { height: 96px; background: #2f3d6b; }
+      .avatar-wrap {
+        position: absolute; left: 22px; top: 46px; width: 92px; height: 92px;
+        border-radius: 50%; background: #232428; padding: 6px; box-sizing: content-box;
+      }
+      .avatar { width: 92px; height: 92px; border-radius: 50%; background: #5865f2; }
+      .dot {
+        position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 50%;
+        background: #23a55a; border: 6px solid #232428;
+      }
+      .body { padding: 56px 22px 22px; }
+      .name { font-size: 24px; font-weight: 700; }
+      .user { margin-top: 2px; font-size: 16px; color: #b5bac1; }
+      .panel { margin-top: 18px; background: #111214; border-radius: 10px; padding: 16px; }
+      .label { font-size: 13px; font-weight: 700; letter-spacing: 0.4px; color: #b5bac1; text-transform: uppercase; }
+      .activity { display: flex; gap: 16px; align-items: center; margin-top: 12px; height: 104px; }
+      .art { position: relative; width: 104px; height: 104px; flex: none; }
       .art img.big {
-        position: absolute; inset: 0; width: 120px; height: 120px;
-        border-radius: 14px; object-fit: cover; opacity: 0;
+        position: absolute; inset: 0; width: 104px; height: 104px;
+        border-radius: 10px; object-fit: cover; opacity: 0;
       }
       .art img.badge {
-        position: absolute; right: -8px; bottom: -8px; width: 40px; height: 40px;
-        border-radius: 50%; border: 4px solid #1a1f2e; background: #1a1f2e; opacity: 0;
+        position: absolute; right: -9px; bottom: -9px; width: 38px; height: 38px;
+        border-radius: 50%; border: 5px solid #111214; background: #111214; object-fit: cover; opacity: 0;
       }
-      .lines { position: relative; flex: 1; height: 120px; }
-      .game { font-size: 24px; font-weight: 700; }
-      .state { position: absolute; left: 0; right: 0; top: 34px; opacity: 0; }
-      .l1 { font-size: 22px; }
-      .l2 { margin-top: 4px; font-size: 20px; color: #b8c0d8; }
-      .l3 { margin-top: 4px; font-size: 20px; color: #8d97b3; font-variant-numeric: tabular-nums; }
-      .buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
+      .lines { position: relative; flex: 1; height: 104px; }
+      .game { font-size: 18px; font-weight: 700; }
+      .state { position: absolute; left: 0; right: 0; top: 26px; opacity: 0; }
+      .l1, .l2 { font-size: 16px; line-height: 23px; color: #dbdee1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .l3 { margin-top: 3px; font-size: 16px; font-weight: 600; color: #23a55a; font-variant-numeric: tabular-nums; }
+      .buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
       .btn {
-        text-align: center; padding: 12px; border-radius: 8px;
-        background: #2a3148; font-size: 20px; font-weight: 600;
+        position: relative; height: 38px; border-radius: 8px; background: #4e5058;
+        font-size: 16px; font-weight: 600;
       }
+      .btn span { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; }
+      .btn span.on { opacity: 1; }
+
+      /* Image tooltip, as Discord shows it on hover */
+      .tip {
+        position: absolute; padding: 8px 12px; border-radius: 6px;
+        background: #18191c; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); font-size: 16px; font-weight: 600;
+        white-space: nowrap; opacity: 0; transform: translateX(-50%);
+      }
+      .tip::after {
+        content: ""; position: absolute; left: 50%; bottom: 100%; margin-left: -6px;
+        border: 6px solid transparent; border-bottom-color: #18191c;
+      }
+
+      /* Caption under the card */
+      #captions { position: relative; height: 34px; width: 900px; }
+      .cap { position: absolute; inset: 0; text-align: center; font-size: 24px; color: #949ba4; opacity: 0; }
+      .cap b { color: #f2f3f5; font-weight: 700; }
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="presence" data-start="0" data-duration="16" data-width="1280" data-height="720">
-      <section id="scene" class="clip" data-start="0" data-duration="16" data-track-index="1">
+    <div id="root" data-composition-id="presence" data-start="0" data-duration="24" data-width="1280" data-height="720">
+      <section id="scene" class="clip" data-start="0" data-duration="24" data-track-index="1">
         <div id="title">
           <div class="inner">
             <img src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/app/src-tauri/icons/icon.png" alt="" />
             <h1>SC Rich Presence</h1>
-            <p>Your Star Citizen session, in your Discord status</p>
+            <p>Your Star Citizen session, live in your Discord status</p>
             <div class="url">github.com/raidoudou/star-citizen-rpc</div>
           </div>
         </div>
 
         <div id="stage">
-        <div id="card">
-          <div class="who"><div class="avatar"></div><div class="name">Nova</div></div>
-          <div class="label">PLAYING A GAME</div>
-          <div class="activity">
-            <div class="art">
-              <img class="big" id="img-a" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/icons/logo.png" alt="" />
-              <img class="big" id="img-b" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/planets/hurston.png" alt="" />
-              <img class="big" id="img-c" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/ships/rsi_perseus.jpg" alt="" />
+          <div id="card">
+            <div class="banner"></div>
+            <div class="avatar-wrap"><div class="avatar"></div><div class="dot"></div></div>
+            <div class="body">
+              <div class="name">Nova</div>
+              <div class="user">nova_sc</div>
+              <div class="panel">
+                <div class="label">Playing</div>
+                <div class="activity">
+                  <div class="art">
+                    <img class="big" id="img-menu" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/icons/logo.png" alt="" />
+                    <img class="big" id="img-levski" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/locations/levski.jpg" alt="" />
+                    <img class="big" id="img-corsair" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/ships/drak_corsair.jpg" alt="" />
+                    <img class="big" id="img-prospector" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/ships/misc_prospector.jpg" alt="" />
+                    <img class="badge" id="b-onfoot" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/icons/onfoot.png" alt="" />
+                    <img class="badge" id="b-pa" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/jurisdictions/peoples_alliance.png" alt="" />
+                    <img class="badge" id="b-nyx" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/planets/nyx_i.png" alt="" />
+                    <img class="badge" id="b-aberdeen" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/planets/aberdeen.png" alt="" />
+                  </div>
+                  <div class="lines">
+                    <div class="game">Star Citizen</div>
+                    <div class="state" id="st-menu">
+                      <div class="l1">Main menu</div>
+                      <div class="l2">LIVE 5.0</div>
+                      <div class="l3"><span id="t-menu">01:12</span> elapsed</div>
+                    </div>
+                    <div class="state" id="st-levski">
+                      <div class="l1">On foot · On a contract</div>
+                      <div class="l2">Levski</div>
+                      <div class="l3"><span id="t-levski">24:05</span> elapsed</div>
+                    </div>
+                    <div class="state" id="st-quantum">
+                      <div class="l1">Pilots a Corsair · Quantum travel to Pyro Gateway</div>
+                      <div class="l2">12.4 Gm jump</div>
+                      <div class="l3"><span id="t-quantum">01:48</span> left</div>
+                    </div>
+                    <div class="state" id="st-landing">
+                      <div class="l1">Lands a Corsair in VTOL mode</div>
+                      <div class="l2">Nyx I · <span id="alt">850</span> m</div>
+                      <div class="l3"><span id="t-landing">41:37</span> elapsed</div>
+                    </div>
+                    <div class="state" id="st-mining">
+                      <div class="l1">Mining with a Prospector</div>
+                      <div class="l2">Aberdeen · K3/D1</div>
+                      <div class="l3"><span id="t-mining">1:02:19</span> elapsed</div>
+                    </div>
+                    <div class="state" id="st-dead">
+                      <div class="l1">Dead · Out of oxygen</div>
+                      <div class="l2">Aberdeen · K3/D2</div>
+                      <div class="l3"><span id="t-dead">00:04</span> elapsed</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="buttons">
+                  <div class="btn">
+                    <span id="btn-plain" class="on">Citizen: Nova</span>
+                    <span id="btn-uec">Nova · 2,450,310 aUEC</span>
+                  </div>
+                  <div class="btn"><span class="on">SC Rich Presence on GitHub</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
 
-              <img class="badge" id="badge-c" src="https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/manufacturers/rsi.png" alt="" />
-            </div>
-            <div class="lines">
-              <div class="game">Star Citizen</div>
-              <div class="state" id="st-a">
-                <div class="l1">Main menu</div>
-                <div class="l2">LIVE · Citizen: Nova</div>
-                <div class="l3"><span id="t-a">02:14</span> elapsed</div>
-              </div>
-              <div class="state" id="st-b">
-                <div class="l1">On foot · On a contract</div>
-                <div class="l2">LIVE · Stanton · Hurston · Armistice zone</div>
-                <div class="l3"><span id="t-b">18:40</span> elapsed</div>
-              </div>
-              <div class="state" id="st-c">
-                <div class="l1">Pilots a Perseus · Quantum travel</div>
-                <div class="l2">LIVE · Stanton · Citizen: Nova · K/D 4/1</div>
-                <div class="l3"><span id="t-c">00:21</span> elapsed</div>
-              </div>
-              <div class="state" id="st-d">
-                <div class="l1">Arena Commander · Dead</div>
-                <div class="l2">LIVE · K/D 7/3</div>
-                <div class="l3"><span id="t-d">06:02</span> elapsed</div>
-              </div>
-            </div>
-          </div>
-          <div class="buttons">
-            <div class="btn">RSI profile</div>
-            <div class="btn">SC Rich Presence on GitHub</div>
+          <div id="captions">
+            <div class="cap" id="c-menu"><b>Main menu</b> · the channel and the game version</div>
+            <div class="cap" id="c-levski"><b>On foot</b> · a photo of the place, the contract you're on</div>
+            <div class="cap" id="c-quantum"><b>Quantum travel</b> · destination, distance and countdown</div>
+            <div class="cap" id="c-landing"><b>Landing</b> · VTOL and the altitude, as you come down</div>
+            <div class="cap" id="c-mining"><b>Your ship's job</b> · mining, salvage, refueling, kills and deaths</div>
+            <div class="cap" id="c-dead"><b>And when it goes wrong</b> · it says that too</div>
           </div>
         </div>
-        </div>
+        <div class="tip" id="tip">People's Alliance · Armistice zone</div>
       </section>
     </div>
 
@@ -130,10 +192,20 @@
       window.__timelines = window.__timelines || {};
       const tl = gsap.timeline({ paused: true });
 
+      // The tooltip sits under the small image it belongs to.
+      {
+        const root = document.getElementById("root").getBoundingClientRect();
+        const badge = document.getElementById("b-pa").getBoundingClientRect();
+        const tip = document.getElementById("tip");
+        tip.style.left = `${badge.left - root.left + badge.width / 2}px`;
+        tip.style.top = `${badge.bottom - root.top + 10}px`;
+      }
+
       const pad = (n) => String(n).padStart(2, "0");
       const mmss = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
-      // A clock driven by the timeline (seekable, so the render stays deterministic).
-      function clock(id, from, at, length, step, format) {
+      const hmmss = (s) => `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+      // A counter driven by the timeline (seekable, so the render stays deterministic).
+      function counter(id, from, at, length, step, format) {
         const el = document.getElementById(id);
         const p = { v: 0 };
         tl.fromTo(p, { v: 0 }, {
@@ -151,32 +223,64 @@
       // Card in.
       tl.fromTo("#card", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 2.2);
 
-      // States: each ~3 s, image crossfade and text slide.
+      // Situations: about 3.2 s each, image crossfade and text slide.
+      const STEP = 3.25;
       const states = [
-        { s: "#st-a", i: "#img-a", at: 2.35 },
-        { s: "#st-b", i: "#img-b", at: 5.4 },
-        { s: "#st-c", i: "#img-c", at: 8.4, badge: "#badge-c" },
-        { s: "#st-d", i: "#img-a", at: 11.4 },
+        { k: "menu", img: "#img-menu" },
+        { k: "levski", img: "#img-levski", badge: "#b-onfoot" },
+        { k: "quantum", img: "#img-corsair", badge: "#b-pa", tip: true },
+        { k: "landing", img: "#img-corsair", badge: "#b-nyx", uec: true },
+        { k: "mining", img: "#img-prospector", badge: "#b-aberdeen", uec: true },
+        { k: "dead", img: "#img-prospector", badge: "#b-aberdeen", uec: true },
       ];
-      states.forEach((st, k) => {
-        tl.fromTo(st.s, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, ease: "power2.out" }, st.at);
-        tl.fromTo(st.i, { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" }, st.at);
-        if (st.badge) tl.fromTo(st.badge, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, st.at + 0.15);
-        const out = k < states.length - 1 ? states[k + 1].at - 0.05 : 14.4;
-        tl.to(st.s, { opacity: 0, y: -14, duration: 0.3, ease: "power2.in" }, out - 0.25);
-        tl.to(st.i, { opacity: 0, duration: 0.3, ease: "power2.in" }, out - 0.25);
-        if (st.badge) tl.to(st.badge, { opacity: 0, duration: 0.25 }, out - 0.25);
+      const START = 2.4;
+      const END = START + STEP * states.length;
+      states.forEach((st, i) => {
+        const at = START + i * STEP;
+        const out = at + STEP - 0.3;
+        const prev = states[i - 1];
+        const next = states[i + 1];
+        tl.fromTo(`#st-${st.k}`, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: "power2.out" }, at);
+        tl.fromTo(`#c-${st.k}`, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.35, ease: "power2.out" }, at + 0.1);
+        tl.to(`#st-${st.k}`, { opacity: 0, y: -12, duration: 0.28, ease: "power2.in" }, out);
+        tl.to(`#c-${st.k}`, { opacity: 0, duration: 0.25, ease: "power2.in" }, out);
+        // An image or badge shared with the previous situation stays put.
+        if (!prev || prev.img !== st.img) {
+          tl.fromTo(st.img, { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" }, at);
+        }
+        if (!next || next.img !== st.img) {
+          tl.to(st.img, { opacity: 0, duration: 0.28, ease: "power2.in" }, out);
+        }
+        if (st.badge && (!prev || prev.badge !== st.badge)) {
+          tl.fromTo(st.badge, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, at + 0.15);
+        }
+        if (st.badge && (!next || next.badge !== st.badge)) {
+          tl.to(st.badge, { opacity: 0, duration: 0.25 }, out);
+        }
+        if (st.tip) {
+          tl.fromTo("#tip", { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.25 }, at + 1.0);
+          tl.to("#tip", { opacity: 0, duration: 0.2 }, out - 0.2);
+        }
+        // The balance moves into the citizen button when it fits.
+        if (st.uec && !(prev && prev.uec)) {
+          tl.to("#btn-plain", { opacity: 0, duration: 0.25 }, at + 0.2);
+          tl.fromTo("#btn-uec", { opacity: 0 }, { opacity: 1, duration: 0.3 }, at + 0.35);
+        }
       });
 
-      clock("t-a", 134, 2.35, 3, 1, mmss);
-      clock("t-b", 1120, 5.4, 3, 1, mmss);
-      clock("t-c", 21, 8.4, 3, 1, mmss);
-      clock("t-d", 362, 11.4, 3, 1, mmss);
+      const at = (k) => START + states.findIndex((s) => s.k === k) * STEP;
+      counter("t-menu", 72, at("menu"), 3, 1, mmss);
+      counter("t-levski", 1445, at("levski"), 3, 1, mmss);
+      counter("t-quantum", 108, at("quantum"), 3, -1, mmss);
+      counter("t-landing", 2497, at("landing"), 3, 1, mmss);
+      counter("alt", 850, at("landing"), 3, -50, (v) => String(v));
+      counter("t-mining", 3739, at("mining"), 3, 1, hmmss);
+      counter("t-dead", 4, at("dead"), 3, 1, mmss);
 
       // Card out, title back with the link: the GIF loops on the title.
-      tl.to("#card", { opacity: 0, y: -30, duration: 0.45, ease: "power2.in" }, 14.4);
-      tl.fromTo("#title", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", immediateRender: false }, 14.8);
-      tl.fromTo("#title .url", { opacity: 0 }, { opacity: 1, duration: 0.4, immediateRender: false }, 15.0);
+      tl.to(["#card", "#captions"], { opacity: 0, y: -30, duration: 0.45, ease: "power2.in" }, END);
+      tl.fromTo("#title", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", immediateRender: false }, END + 0.4);
+      tl.fromTo("#title .url", { opacity: 0 }, { opacity: 1, duration: 0.4, immediateRender: false }, END + 0.6);
 
       window.__timelines.presence = tl;
     </script>
