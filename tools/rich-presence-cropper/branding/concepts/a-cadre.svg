@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- A "Cadre": four crop marks around a solid square. Corner arms 20 thick, 72 long; 20 gap to the square. -->
+  <path fill="#000" d="M24 24H96V44H44V96H24Z M232 24H160V44H212V96H232Z M24 232H96V212H44V160H24Z M232 232H160V212H212V160H232Z M64 64H192V192H64Z"/>
+</svg>

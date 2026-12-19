@@ -1,4 +1,4 @@
-# Image Cropper
+# Rich Presence Cropper
 
 A small desktop tool for cropping a batch of images into squares, one image at a time. It exports every crop at the same size, ready to use.
 

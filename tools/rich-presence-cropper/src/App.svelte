@@ -223,7 +223,7 @@
 
 <main>
   <header>
-    <h1>Image Cropper</h1>
+    <h1>Rich Presence Cropper</h1>
     {#if items.length}
       <span class="count">
         {#if view === "crop"}Image {index + 1} / {items.length}{:else}{items.length} images{/if}

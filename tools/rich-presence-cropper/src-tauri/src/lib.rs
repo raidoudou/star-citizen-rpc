@@ -15,7 +15,7 @@ fn export_crop(req: crop::ExportRequest) -> Result<crop::ExportResult, String> {
     crop::export(&req)
 }
 
-/// Images or folders given on the command line (`image-cropper.exe <dossier>`, "Ouvrir avec").
+/// Images or folders given on the command line (`rich-presence-cropper.exe <dossier>`, "Ouvrir avec").
 #[tauri::command]
 fn startup_paths() -> Vec<String> {
     std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect()
@@ -33,5 +33,5 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![expand_paths, export_crop, open_folder, startup_paths])
         .run(tauri::generate_context!())
-        .expect("error while running Image Cropper");
+        .expect("error while running Rich Presence Cropper");
 }

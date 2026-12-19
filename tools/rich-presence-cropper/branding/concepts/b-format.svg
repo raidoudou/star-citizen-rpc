@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- B "Format": a wide frame (outline wings, 12 thick) with a solid square popping out of it. 10 gap between them. -->
+  <path fill="#000" d="M46 72H8V184H46V172H20V84H46Z M210 72H248V184H210V172H236V84H210Z M56 56H200V200H56Z"/>
+</svg>

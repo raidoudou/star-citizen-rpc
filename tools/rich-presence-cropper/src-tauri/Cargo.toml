@@ -1,5 +1,5 @@
 [package]
-name = "image-cropper"
+name = "rich-presence-cropper"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
@@ -9,7 +9,7 @@ description = "Crop a batch of images to squares, one by one, and export them at
 [workspace]
 
 [lib]
-name = "image_cropper_lib"
+name = "rich_presence_cropper_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

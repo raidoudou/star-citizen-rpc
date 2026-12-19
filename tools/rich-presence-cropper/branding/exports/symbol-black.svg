@@ -1,0 +1,5 @@
+<svg fill="#000000" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Rich Presence Cropper</title>
+  
+  <!-- A wide frame cut down to its square: outline wings 14 thick, 10 gap, solid 144 square popping 16 above and below. -->
+  <path fill="#000000" d="M46 72H8V184H46V170H22V86H46Z M210 72H248V184H210V170H234V86H210Z M56 56H200V200H56Z"/>
+</svg>
