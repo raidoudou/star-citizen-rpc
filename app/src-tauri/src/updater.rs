@@ -3,18 +3,24 @@
 //! A silent check at startup, then every 6 hours while the app runs: on
 //! failure (network, key not configured...) it only logs. The user can also
 //! check from the settings. When an update exists, the `update-available`
-//! event (version) is emitted; the UI offers "Install / Later".
+//! event (version) is emitted; the UI offers "Install / Later". Depending on
+//! the `update_mode` setting, a background check may also install it on its
+//! own: right away, or once Star Citizen is closed.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
+use sc_rpc_core::settings::UpdateMode;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::app_state::AppState;
 use crate::commands::CmdError;
 
 /// Time between two background checks.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Time between two looks at the game while an install waits for it to close.
+const GAME_POLL: Duration = Duration::from_secs(30);
 
 /// Update found, waiting for the user's decision.
 #[derive(Default)]
@@ -38,11 +44,47 @@ async fn find(app: &AppHandle) -> Result<Option<String>, tauri_plugin_updater::E
     Ok(Some(version))
 }
 
+fn update_mode(app: &AppHandle) -> UpdateMode {
+    app.try_state::<AppState>()
+        .map(|s| s.settings().update_mode)
+        .unwrap_or_default()
+}
+
+/// Star Citizen is running (no game is reported while paused: nothing
+/// would be cut then).
+fn game_running(app: &AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .is_some_and(|s| s.status().game.is_some())
+}
+
+/// Installs the update just found when the setting says so. With
+/// "when the game is closed", waits for it; switching back to "ask"
+/// meanwhile cancels.
+async fn auto_install(app: &AppHandle) {
+    loop {
+        match update_mode(app) {
+            UpdateMode::Ask => return,
+            UpdateMode::Immediate => break,
+            UpdateMode::WhenGameClosed if !game_running(app) => break,
+            UpdateMode::WhenGameClosed => tokio::time::sleep(GAME_POLL).await,
+        }
+    }
+    let Some(state) = app.try_state::<PendingUpdate>() else {
+        return;
+    };
+    // Already taken: the user clicked "Install" meanwhile.
+    if let Err(e) = install(app, &state).await {
+        eprintln!("automatic update failed: {e:?}");
+    }
+}
+
 /// Background checks, now then every [`CHECK_EVERY`]; never fails.
 pub async fn check_periodically(app: AppHandle) {
     loop {
-        if let Err(e) = find(&app).await {
-            eprintln!("update check failed: {e}");
+        match find(&app).await {
+            Ok(Some(_)) => auto_install(&app).await,
+            Ok(None) => {}
+            Err(e) => eprintln!("update check failed: {e}"),
         }
         tokio::time::sleep(CHECK_EVERY).await;
     }
@@ -63,12 +105,8 @@ pub fn pending_update(state: State<'_, PendingUpdate>) -> Option<String> {
     g.as_ref().map(|u| u.version.clone())
 }
 
-/// Downloads, installs, then restarts the app.
-#[tauri::command]
-pub async fn install_update(
-    app: AppHandle,
-    state: State<'_, PendingUpdate>,
-) -> Result<(), CmdError> {
+/// Downloads and installs the pending update, then restarts the app.
+async fn install(app: &AppHandle, state: &PendingUpdate) -> Result<(), CmdError> {
     let update = state
         .0
         .lock()
@@ -80,4 +118,13 @@ pub async fn install_update(
         .await
         .map_err(|e| CmdError::with("update.install_failed", e))?;
     app.restart();
+}
+
+/// "Install" clicked in the UI.
+#[tauri::command]
+pub async fn install_update(
+    app: AppHandle,
+    state: State<'_, PendingUpdate>,
+) -> Result<(), CmdError> {
+    install(&app, &state).await
 }

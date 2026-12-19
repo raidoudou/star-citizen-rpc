@@ -51,7 +51,7 @@ One-time setup, done by the repository owner. Never commit the private key.
    - `TAURI_SIGNING_PRIVATE_KEY`: content of the private key file;
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
    - `SCRPC_DISCORD_APP_ID`: the Discord application ID.
-4. Release the app: push a tag `v<version>` (matching `version` in `tauri.conf.json`). The `Release` workflow builds Windows and Linux installers and publishes the release with `latest.json`.
+4. Releasing the app is automatic: every merge into `main` that changes `app/`, `crates/`, `data/` or the Cargo files runs `Auto release`. It raises the patch version (`0.2.0` → `0.2.1`), pushes the release commit and the `v<version>` tag, then runs `Release`, which builds the Windows and Linux installers and publishes them with `latest.json`. For a minor or major version, set it in the PR (`tauri.conf.json`, `app/src-tauri/Cargo.toml`, `app/package.json`): a version with no tag yet is released as is. Pushing a `v<version>` tag by hand still works. Installed apps check for updates at startup and every 6 hours, then ask, or install on their own if the user chose so in the settings.
 5. Release data: push a tag `data-v<N>`.
 
 The README's presence animation (`docs/presence.gif`) is rendered with [HyperFrames](https://github.com/heygen-com/hyperframes) from `docs/demo/index.html` (FFmpeg required):

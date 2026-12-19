@@ -1,0 +1,76 @@
+name: Auto release
+
+# Every merge into main that changes the app or its data ships a new version:
+# the patch number goes up (0.2.0 -> 0.2.1), the release commit and its tag
+# are pushed, then the Release workflow builds and publishes it. Installed
+# apps find it with their next update check.
+# To ship a minor or major version, set it in the PR (tauri.conf.json,
+# app/src-tauri/Cargo.toml, app/package.json): a version without a tag yet
+# is released as is, without a bump.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "crates/**"
+      - "data/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time; a merge during a release waits for it.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Bump, commit and tag
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(jq -r '.version' app/src-tauri/tauri.conf.json)
+          if git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
+            IFS=. read -r major minor patch <<<"$current"
+            next="$major.$minor.$((patch + 1))"
+          else
+            next="$current"
+          fi
+          echo "Releasing v$next (was $current)"
+
+          # First "version" of each file, edited in place to keep its layout.
+          sed -i "0,/\"version\": \".*\"/s//\"version\": \"$next\"/" app/src-tauri/tauri.conf.json app/package.json
+          sed -i "0,/^version = \".*\"/s//version = \"$next\"/" app/src-tauri/Cargo.toml
+          # The app's entry in Cargo.lock: the version line right after its name.
+          sed -i "/^name = \"sc-rpc-app\"$/{n;s/^version = \".*\"/version = \"$next\"/}" Cargo.lock
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit -am "chore(release): v$next [skip ci]"
+            git push origin HEAD:main
+          fi
+          git tag "v$next"
+          git push origin "v$next"
+          echo "tag=v$next" >>"$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+    secrets: inherit
