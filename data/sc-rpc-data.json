@@ -392,7 +392,7 @@
     "apse2": { "fr": "Asie-Pacifique", "en": "Asia-Pacific" }
   },
   "images": {
-    "base_url": "https://raw.githubusercontent.com/raidoudou/star-citizen-rpc/main/assets/game/",
+    "base_url": "https://cdn.jsdelivr.net/gh/raidoudou/star-citizen-rpc@main/assets/game/",
     "ships": [
       "aegs_avenger_stalker", "aegs_avenger_titan", "aegs_avenger_titan_renegade", "aegs_avenger_warlock", "aegs_eclipse", "aegs_gladius",
       "aegs_gladius_pir", "aegs_gladius_valiant", "aegs_hammerhead_gs", "aegs_idris_m", "aegs_idris_p", "aegs_idris_p_collector_military",
