@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>SC Rich Presence · A Transpondeur</title>
+  <!-- v2: horizon lowered so it no longer touches the ring, ship at a clean 15°, horizon drawn inside the canvas. -->
+  <defs>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="228"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="#1B2656"/>
+    <path d="M0 916 A920 920 0 0 1 1024 916 V1024 H0 Z" fill="#0D1433"/>
+    <path d="M0 916 A920 920 0 0 1 1024 916" fill="none" stroke="#7FAEFF" stroke-width="20"/>
+    <circle cx="512" cy="426" r="244" fill="none" stroke="#F2A93B" stroke-width="44"/>
+    <path transform="translate(512 436) rotate(15)"
+          d="M0 -170 L132 112 L46 76 L0 112 L-46 76 L-132 112 Z"
+          fill="#E6EAF5" stroke="#E6EAF5" stroke-width="16" stroke-linejoin="round"/>
+  </g>
+</svg>

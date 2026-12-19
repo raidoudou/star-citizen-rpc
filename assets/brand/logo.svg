@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- SC Rich Presence: a ship above a planet's horizon, its transponder ping showing it to others.
+       Night #1B2656, planet #0D1433, atmosphere #7FAEFF, ship #E6EAF5, ping #F2A93B. -->
+  <defs>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="228"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="#1B2656"/>
+    <circle cx="512" cy="440" r="250" fill="none" stroke="#F2A93B" stroke-width="38"/>
+    <circle cx="512" cy="1610" r="900" fill="#0D1433" stroke="#7FAEFF" stroke-width="16"/>
+    <path transform="translate(512 450) rotate(18)"
+          d="M0 -170 L132 112 L46 76 L0 112 L-46 76 L-132 112 Z"
+          fill="#E6EAF5" stroke="#E6EAF5" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+</svg>
