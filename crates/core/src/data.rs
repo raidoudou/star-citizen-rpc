@@ -62,6 +62,15 @@ pub enum LogEventKind {
     LocalHealed,
     /// The game starts no telemetry server: this build does not offer it.
     TelemetryUnavailable,
+    /// The player boards a ship: the game joins them to its channel
+    /// (`Drake Corsair : <owner>`).
+    ShipChannelJoined,
+    /// The player leaves the ship, and its channel.
+    ShipChannelLeft,
+    /// An event type of a newer app: its rules are skipped, so a newer data
+    /// bundle stays usable.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Named groups an event's pattern must contain.
@@ -78,7 +87,9 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
         LogEventKind::GameRules => &["rules"],
         LogEventKind::InventoryLocation => &["location"],
-        LogEventKind::LoadingScreenOpened
+        LogEventKind::ShipChannelJoined | LogEventKind::ShipChannelLeft => &["ship"],
+        LogEventKind::Unknown
+        | LogEventKind::LoadingScreenOpened
         | LogEventKind::ArmisticeEnter
         | LogEventKind::ArmisticeLeave
         | LogEventKind::QuantumArrived
@@ -226,6 +237,9 @@ pub struct Images {
     /// Cities and stations (`levski`, `pyro_gateway_nyx`), in `locations/`.
     #[serde(default)]
     pub locations: BTreeSet<String>,
+    /// Jurisdiction logos (`peoples_alliance`, `hurston`), in `jurisdictions/`.
+    #[serde(default)]
+    pub jurisdictions: BTreeSet<String>,
 }
 
 impl Images {
@@ -238,6 +252,7 @@ impl Images {
             "planets" => (&self.planets, "png"),
             "icons" => (&self.icons, "png"),
             "locations" => (&self.locations, "jpg"),
+            "jurisdictions" => (&self.jurisdictions, "png"),
             _ => return None,
         };
         list.contains(key)
@@ -281,6 +296,23 @@ impl Images {
         let mut k = key.as_str();
         loop {
             if let Some(url) = self.url("locations", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
+
+    /// Logo of a jurisdiction as the game names it, the company's last
+    /// words dropped until one is found (`Hurston Dynamics` → `hurston`).
+    /// None for Ungoverned space, which has no logo.
+    pub fn jurisdiction_url(&self, name: &str) -> Option<String> {
+        let key = place_key(name);
+        let mut k = key.as_str();
+        loop {
+            if k.is_empty() {
+                return None;
+            }
+            if let Some(url) = self.url("jurisdictions", k) {
                 return Some(url);
             }
             k = &k[..k.rfind('_')?];
@@ -452,6 +484,27 @@ impl DataBundle {
         (parts.join(" "), None)
     }
 
+    /// Class of the ship a channel is named after (`Drake Corsair` →
+    /// `DRAK_Corsair`): its name, after its manufacturer's first word or
+    /// code. Variants sharing a name give their shortest class.
+    pub fn ship_by_channel(&self, channel: &str) -> Option<&str> {
+        self.ships
+            .iter()
+            .filter(|(_, info)| {
+                channel
+                    .strip_suffix(info.name.as_str())
+                    .and_then(|p| p.strip_suffix(' '))
+                    .is_some_and(|maker| {
+                        let first = info.manufacturer.split(' ').next().unwrap_or_default();
+                        maker.eq_ignore_ascii_case(first)
+                            || maker.eq_ignore_ascii_case(&info.mfr_code)
+                            || maker.eq_ignore_ascii_case(&info.manufacturer)
+                    })
+            })
+            .map(|(class, _)| class.as_str())
+            .min_by_key(|class| (class.len(), *class))
+    }
+
     /// Image key of a ship from its in-game class: entity suffix removed,
     /// lowercase (`ANVL_Carrack_000000000123` → `anvl_carrack`).
     pub fn ship_key(class_name: &str) -> String {
@@ -504,6 +557,46 @@ mod tests {
             Some(format!("{base}locations/peoples_service_station.jpg"))
         );
         assert_eq!(url("Nowhere", None), None);
+    }
+
+    #[test]
+    fn jurisdiction_logos() {
+        let images = DataBundle::embedded().images.unwrap();
+        let base = images.base_url.clone();
+        let url = |n: &str| images.jurisdiction_url(n);
+        let logo = |k: &str| Some(format!("{base}jurisdictions/{k}.png"));
+        assert_eq!(url("People's Alliance"), logo("peoples_alliance"));
+        assert_eq!(url("Hurston Dynamics"), logo("hurston"));
+        assert_eq!(url("Crusader Industries"), logo("crusader"));
+        assert_eq!(url("microTech"), logo("microtech"));
+        assert_eq!(url("ArcCorp"), logo("arccorp"));
+        assert_eq!(
+            url("United Empire of Earth"),
+            logo("united_empire_of_earth")
+        );
+        assert_eq!(url("Ungoverned"), None);
+        assert_eq!(url("Green Imperial"), None);
+        assert_eq!(url(""), None);
+    }
+
+    #[test]
+    fn listed_images_exist() {
+        let images = DataBundle::embedded().images.unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game");
+        let folders = [
+            ("ships", &images.ships, "jpg"),
+            ("manufacturers", &images.manufacturers, "png"),
+            ("planets", &images.planets, "png"),
+            ("icons", &images.icons, "png"),
+            ("locations", &images.locations, "jpg"),
+            ("jurisdictions", &images.jurisdictions, "png"),
+        ];
+        for (folder, keys, ext) in folders {
+            for k in keys {
+                let f = dir.join(folder).join(format!("{k}.{ext}"));
+                assert!(f.is_file(), "missing {}", f.display());
+            }
+        }
     }
 
     #[test]
@@ -628,6 +721,21 @@ mod tests {
     fn required_groups_per_event() {
         assert_eq!(required_groups(LogEventKind::JoinPu), &["shard"]);
         assert!(required_groups(LogEventKind::QuantumArrived).is_empty());
+    }
+
+    #[test]
+    fn ship_from_its_channel_name() {
+        let d = DataBundle::embedded();
+        assert_eq!(d.ship_by_channel("Drake Corsair"), Some("DRAK_Corsair"));
+        assert_eq!(
+            d.ship_by_channel("Drake Cutlass Black"),
+            Some("DRAK_Cutlass_Black")
+        );
+        // Wrong maker, unknown ship, or a channel of another kind.
+        assert_eq!(d.ship_by_channel("Anvil Corsair"), None);
+        assert_eq!(d.ship_by_channel("Drake Nonexistent"), None);
+        assert_eq!(d.ship_by_channel("Corsair"), None);
+        assert_eq!(d.ship_by_channel("Party"), None);
     }
 
     #[test]

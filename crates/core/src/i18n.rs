@@ -68,6 +68,16 @@ pub fn kills_deaths(kills: u32, deaths: u32) -> String {
     format!("K{kills}/D{deaths}")
 }
 
+/// The pilot is landing the ship (`Lands a Corsair in VTOL mode`).
+pub fn details_lands(lang: Lang, ship: &str, vtol: bool) -> String {
+    match (lang, vtol) {
+        (Lang::Fr, false) => format!("Pose un {ship}"),
+        (Lang::Fr, true) => format!("Pose un {ship} en mode VTOL"),
+        (Lang::En, false) => format!("Lands a {ship}"),
+        (Lang::En, true) => format!("Lands a {ship} in VTOL mode"),
+    }
+}
+
 pub fn details_aboard(lang: Lang, ship: &str) -> String {
     match lang {
         Lang::Fr => format!("À bord d'un {ship}"),
@@ -146,14 +156,24 @@ pub fn citizen_handle(lang: Lang, handle: &str) -> String {
     }
 }
 
+/// Discord's limit on a button label.
+const BUTTON_MAX: usize = 32;
+
 /// Label of the RSI profile button: the handle, within Discord's 32 characters.
 pub fn profile_button(lang: Lang, handle: &str) -> String {
     let label = citizen_handle(lang, handle);
-    if label.chars().count() <= 32 {
+    if label.chars().count() <= BUTTON_MAX {
         label
     } else {
-        handle.chars().take(32).collect()
+        handle.chars().take(BUTTON_MAX).collect()
     }
+}
+
+/// Profile button carrying the balance (`raidstone · 1,234,567 aUEC`), if it
+/// fits in Discord's 32 characters.
+pub fn profile_button_with_uec(handle: &str, uec: &str) -> Option<String> {
+    let label = format!("{handle} · {uec}");
+    (label.chars().count() <= BUTTON_MAX).then_some(label)
 }
 
 pub fn operator(lang: Lang, mode: OperatorMode, ship: Option<&str>) -> String {

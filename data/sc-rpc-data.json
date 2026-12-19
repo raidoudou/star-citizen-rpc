@@ -22,6 +22,8 @@
     { "id": "actor_dead", "event": "actor_dead", "pattern": "<\\[ActorState\\] Dead> .*Actor '(?P<victim>[^']+)'" },
     { "id": "local_respawning", "event": "local_respawning", "pattern": "Added notification \"Standby, Local Emergency Services Are En Route" },
     { "id": "local_spawned", "event": "local_spawned", "pattern": "\\[CSessionManager::OnClientSpawned\\] Spawned!" },
+    { "id": "ship_channel_joined", "event": "ship_channel_joined", "pattern": "Added notification \"You have joined channel '(?P<ship>[^':]+?) : [^']+'" },
+    { "id": "ship_channel_left", "event": "ship_channel_left", "pattern": "Added notification \"You have left the channel '(?P<ship>[^':]+?) : [^']+'" },
     { "id": "local_healed", "event": "local_healed", "pattern": "Added notification \"Medical Bed: The bed has restored your health" },
     { "id": "telemetry_unavailable", "event": "telemetry_unavailable", "pattern": "<GRPC Server> No services configured" }
   ],
@@ -450,6 +452,7 @@
       "wala", "yela"
     ],
     "icons": ["logo", "onfoot"],
-    "locations": ["arc_l1_wide_forest_station", "arc_l2_lively_pathway_station", "arc_l3_modern_express_station", "arc_l4_faint_glen_station", "arc_l5_yellow_core_station", "area18", "baijini_point", "checkmate_station", "cru_l1_ambitious_dream_station", "cru_l4_shallow_fields_station", "cru_l5_beautiful_glen_station", "dudley_and_daughters", "endgame", "everus_harbor", "gaslight", "grim_hex", "hur_l1_green_glade_station", "hur_l2_faithful_dream_station", "hur_l3_thundering_express_station", "hur_l4_melodic_fields_station", "hur_l5_high_course_station", "levski", "lorville", "megumi_refueling", "mic_l1_shallow_frontier_station", "mic_l2_long_forest_station", "mic_l3_endless_odyssey_station", "mic_l4_red_crossroads_station", "mic_l5_modern_icarus_station", "new_babbage", "nyx_gateway_pyro", "orbituary", "orison", "patch_city", "peoples_service_station", "port_tressler", "pyro_gateway_nyx", "pyro_gateway_stanton", "rab_alpha", "rats_nest", "rods_fuel_n_supplies", "ruin_station", "seraphim_station", "stanton_gateway_nyx", "stanton_gateway_pyro", "starlight_service_station", "terra_gateway_stanton"]
+    "locations": ["arc_l1_wide_forest_station", "arc_l2_lively_pathway_station", "arc_l3_modern_express_station", "arc_l4_faint_glen_station", "arc_l5_yellow_core_station", "area18", "baijini_point", "checkmate_station", "cru_l1_ambitious_dream_station", "cru_l4_shallow_fields_station", "cru_l5_beautiful_glen_station", "dudley_and_daughters", "endgame", "everus_harbor", "gaslight", "grim_hex", "hur_l1_green_glade_station", "hur_l2_faithful_dream_station", "hur_l3_thundering_express_station", "hur_l4_melodic_fields_station", "hur_l5_high_course_station", "levski", "lorville", "megumi_refueling", "mic_l1_shallow_frontier_station", "mic_l2_long_forest_station", "mic_l3_endless_odyssey_station", "mic_l4_red_crossroads_station", "mic_l5_modern_icarus_station", "new_babbage", "nyx_gateway_pyro", "orbituary", "orison", "patch_city", "peoples_service_station", "port_tressler", "pyro_gateway_nyx", "pyro_gateway_stanton", "rab_alpha", "rats_nest", "rods_fuel_n_supplies", "ruin_station", "seraphim_station", "stanton_gateway_nyx", "stanton_gateway_pyro", "starlight_service_station", "terra_gateway_stanton"],
+    "jurisdictions": ["arccorp", "crusader", "hurston", "microtech", "peoples_alliance", "united_empire_of_earth"]
   }
 }

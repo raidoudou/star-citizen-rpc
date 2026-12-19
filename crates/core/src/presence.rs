@@ -42,6 +42,9 @@ struct Place {
     image: Option<String>,
     /// Armistice zone and jurisdiction, for the on-foot badge's tooltip.
     zone: Vec<String>,
+    /// Logo of the jurisdiction and its tooltip (`People's Alliance · Armistice
+    /// zone`), shown small when there is no picture of the place.
+    jurisdiction_logo: Option<(String, String)>,
     /// The last level is a jurisdiction that names no planet (no picture).
     vague_last: bool,
 }
@@ -84,12 +87,18 @@ pub fn build_presence(
         return Some(menu_presence(state, settings, data, lang));
     }
 
-    let class = state.vehicle_class.as_ref().map(|c| c.value.as_str());
+    let activity = state.activity.as_ref().map(|a| a.value);
+    // Off a seat, telemetry sends no vehicle: the ship's channel tells it.
+    let walking = matches!(activity, None | Some(Activity::OnFoot));
+    let class = state
+        .vehicle_class
+        .as_ref()
+        .map(|c| c.value.as_str())
+        .or_else(|| state.aboard.as_deref().filter(|_| walking));
     let shown_class = class.filter(|_| settings.show_ship);
     let ship = shown_class.map(|c| data.ship_display(c));
     let ship_name = ship.as_ref().map(|(name, _)| name.as_str());
     let role = state.crew_role.as_ref().map(|r| r.value);
-    let activity = state.activity.as_ref().map(|a| a.value);
     let vehicle = state.vehicle_status.as_ref().map(|v| &v.value);
 
     // Arena Commander, Star Marine...: no place of the universe applies.
@@ -132,17 +141,18 @@ pub fn build_presence(
     let landing = settings.show_flight
         && flying
         && state.flight.as_ref().map(|f| f.value) == Some(FlightPhase::Landing);
-    let operator = state
-        .operator
-        .as_ref()
-        .map(|o| o.value)
-        .filter(|_| settings.show_activity);
-    let fighting = settings.show_activity
-        && (vehicle.is_some_and(|v| v.under_fire)
-            || matches!(
-                operator,
-                Some(OperatorMode::Combat | OperatorMode::Turret | OperatorMode::Missile)
-            ));
+    // Weapons, missiles or a turret ready is no fight: only the work modes
+    // (mining, salvage...) say something. The seat's crew role and the
+    // flight line stay instead.
+    let operator = state.operator.as_ref().map(|o| o.value).filter(|o| {
+        settings.show_activity
+            && !matches!(
+                o,
+                OperatorMode::Combat | OperatorMode::Turret | OperatorMode::Missile
+            )
+    });
+    // A fight is the ship being hit or locked by a missile.
+    let fighting = settings.show_activity && vehicle.is_some_and(|v| v.under_fire);
 
     // The second line: the place, unless the situation has better to say.
     let mut where_line = place.line();
@@ -176,12 +186,23 @@ pub fn build_presence(
         let vtol = vehicle
             .is_some_and(|v| v.vtol)
             .then(|| i18n::vtol().to_string());
-        extras.extend(vehicle.and_then(|v| v.altitude).map(i18n::altitude));
-        Some(join([
-            lead.clone(),
-            Some(i18n::flight_phase(lang, FlightPhase::Landing).to_string()),
-            vtol,
-        ]))
+        extras.extend(
+            vehicle
+                .and_then(|v| v.altitude)
+                .filter(|m| *m > 0)
+                .map(i18n::altitude),
+        );
+        match (ship_name, role) {
+            // At the controls: "Lands a Corsair (in VTOL mode)".
+            (Some(name), Some(CrewRole::Pilot)) if settings.show_role => {
+                Some(i18n::details_lands(lang, name, vtol.is_some()))
+            }
+            _ => Some(join([
+                lead.clone(),
+                Some(i18n::flight_phase(lang, FlightPhase::Landing).to_string()),
+                vtol,
+            ])),
+        }
     } else if fighting {
         Some(i18n::in_combat(lang, ship_name))
     } else if let Some(op) = operator {
@@ -282,11 +303,9 @@ pub fn build_presence(
     if settings.show_kills && (state.kills > 0 || state.deaths > 0) {
         chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
-    // The persistent-universe balance means nothing in Arena Commander or Star Marine.
-    if settings.show_uec && state.sim_mode.is_none() {
-        if let Some(u) = &state.uec {
-            chunks.push(i18n::uec(lang, u.value));
-        }
+    // The balance goes in the profile button when it fits there.
+    if !uec_in_button(state, settings, lang) {
+        chunks.extend(uec_text(state, settings, lang));
     }
 
     // Only "in the PU" is known: the place says more on the first line.
@@ -343,17 +362,22 @@ pub fn build_presence(
     });
     let place_image = place.image.clone();
     let place_text = place.path();
+    // No picture of the place: the jurisdiction's logo, else the brand's.
     let (large_image, large_text, small_image, small_text) = match (ship_photo, brand_logo) {
-        (Some(photo), logo) => match place_image {
-            Some(p) => (photo, ship_text, Some(p), place_text),
-            None => (
+        (Some(photo), logo) => match (place_image, place.jurisdiction_logo.clone()) {
+            (Some(p), _) => (photo, ship_text, Some(p), place_text),
+            (None, Some((j, text))) => (photo, ship_text, Some(j), Some(text)),
+            (None, None) => (
                 photo,
                 ship_text,
                 logo,
                 known.map(|i| i.manufacturer.clone()),
             ),
         },
-        (None, Some(logo)) => (logo, ship_text, place_image, place_text),
+        (None, Some(logo)) => match (place_image, place.jurisdiction_logo.clone()) {
+            (None, Some((j, text))) => (logo, ship_text, Some(j), Some(text)),
+            (p, _) => (logo, ship_text, p, place_text),
+        },
         (None, None) => {
             let icon = generic_key(state);
             let generic = generic_image(data, icon);
@@ -466,10 +490,20 @@ fn place_of(state: &PlayerState, settings: &Settings, data: &DataBundle, lang: L
     if let Some(j) = juris.filter(|j| !chain.iter().any(|c| c.eq_ignore_ascii_case(j))) {
         zone.push(j.to_string());
     }
+    let jurisdiction_logo = juris
+        .and_then(|j| Some((images?.jurisdiction_url(j)?, j)))
+        .map(|(url, j)| {
+            let text = match armistice {
+                true => format!("{j} · {}", i18n::armistice(lang)),
+                false => j.to_string(),
+            };
+            (url, text)
+        });
     Place {
         chain,
         image,
         zone,
+        jurisdiction_logo,
         vague_last,
     }
 }
@@ -545,15 +579,42 @@ fn profile_button_shown(state: &PlayerState, settings: &Settings) -> bool {
     settings.show_profile_button && state.handle.is_some()
 }
 
+/// The aUEC balance, if shown: the persistent-universe balance means nothing
+/// in Arena Commander or Star Marine.
+fn uec_text(state: &PlayerState, settings: &Settings, lang: Lang) -> Option<String> {
+    let u = state
+        .uec
+        .as_ref()
+        .filter(|_| settings.show_uec && state.sim_mode.is_none())?;
+    Some(i18n::uec(lang, u.value))
+}
+
+/// The profile button's label, with the balance when it fits.
+fn profile_label(state: &PlayerState, settings: &Settings, lang: Lang) -> Option<String> {
+    let h = state
+        .handle
+        .as_ref()
+        .filter(|_| settings.show_profile_button)?;
+    Some(
+        uec_text(state, settings, lang)
+            .and_then(|u| i18n::profile_button_with_uec(&h.value, &u))
+            .unwrap_or_else(|| i18n::profile_button(lang, &h.value)),
+    )
+}
+
+/// Whether the balance already sits in the profile button.
+fn uec_in_button(state: &PlayerState, settings: &Settings, lang: Lang) -> bool {
+    uec_text(state, settings, lang)
+        .is_some_and(|u| profile_label(state, settings, lang).is_some_and(|l| l.ends_with(&u)))
+}
+
 fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String, String)> {
     let mut buttons = Vec::new();
-    if settings.show_profile_button {
-        if let Some(h) = &state.handle {
-            buttons.push((
-                i18n::profile_button(lang, &h.value),
-                format!("https://robertsspaceindustries.com/citizens/{}", h.value),
-            ));
-        }
+    if let (Some(label), Some(h)) = (profile_label(state, settings, lang), &state.handle) {
+        buttons.push((
+            label,
+            format!("https://robertsspaceindustries.com/citizens/{}", h.value),
+        ));
     }
     // Without an org, the second button leads to the app.
     match settings
@@ -856,6 +917,46 @@ mod tests {
         assert_eq!(a.small_image, None);
     }
 
+    #[test]
+    fn in_space_the_jurisdiction_logo_stands_for_the_place() {
+        let base = data().images.unwrap().base_url;
+        // Near a Delamar station: telemetry names only the system.
+        let mut st = PlayerState {
+            vehicle_class: sourced("DRAK_Corsair_123456789".to_string()),
+            activity: sourced(Activity::Flying),
+            ..at(&["Nyx"], Some("People's Alliance"), true)
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.large_image, format!("{base}ships/drak_corsair.jpg"));
+        assert_eq!(
+            a.small_image,
+            Some(format!("{base}jurisdictions/peoples_alliance.png"))
+        );
+        assert_eq!(
+            a.small_text.as_deref(),
+            Some("People's Alliance · Armistice zone")
+        );
+
+        // Ungoverned space has no logo: the brand's.
+        st.location = sourced(Location {
+            chain: vec!["Nyx".into()],
+            jurisdiction: Some("Ungoverned".into()),
+            armistice: false,
+        });
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.small_image, Some(format!("{base}manufacturers/drak.png")));
+        assert_eq!(a.small_text.as_deref(), Some("Drake Interplanetary"));
+
+        // A place with a picture keeps it.
+        st.location = sourced(Location {
+            chain: vec!["Nyx".into(), "Delamar".into(), "Levski".into()],
+            jurisdiction: Some("People's Alliance".into()),
+            armistice: true,
+        });
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.small_image, Some(format!("{base}locations/levski.jpg")));
+    }
+
     fn at(chain: &[&str], jurisdiction: Option<&str>, armistice: bool) -> PlayerState {
         PlayerState {
             mode: sourced(GameMode::Universe),
@@ -984,18 +1085,19 @@ mod tests {
             ..Location::default()
         });
         let a = build_presence(&st, &s, &data()).unwrap();
-        assert_eq!(
-            a.details.as_deref(),
-            Some("Pilots a Perseus · Landing · VTOL")
-        );
+        assert_eq!(a.details.as_deref(), Some("Lands a Perseus in VTOL mode"));
         assert_eq!(a.state.as_deref(), Some("Lorville · 300 m"));
 
         // Jobs and combat.
         let mut st = piloting(VehicleStatus::default());
         st.operator = sourced(OperatorMode::Mining);
         assert_eq!(details(&st, &s), "Mining with a Perseus");
-        st.operator = sourced(OperatorMode::Combat);
-        assert_eq!(details(&st, &s), "In combat · Perseus");
+        // Weapons or missiles ready is no fight: the flight line stays.
+        let calm = details(&piloting(VehicleStatus::default()), &s);
+        for mode in [OperatorMode::Combat, OperatorMode::Missile] {
+            st.operator = sourced(mode);
+            assert_eq!(details(&st, &s), calm);
+        }
         let st = piloting(VehicleStatus {
             under_fire: true,
             ..VehicleStatus::default()
@@ -1098,6 +1200,77 @@ mod tests {
         assert!(!a.state.unwrap_or_default().contains("raidstone"));
         let long = "x".repeat(30);
         assert_eq!(i18n::profile_button(Lang::En, &long), long);
+
+        // The balance goes in the button, and leaves the second line.
+        let rich = PlayerState {
+            uec: sourced(15_001_986i64),
+            system: sourced("Stanton".to_string()),
+            mode: sourced(GameMode::Universe),
+            ..st
+        };
+        let s = Settings {
+            show_uec: true,
+            ..s
+        };
+        let a = build_presence(&rich, &s, &data()).unwrap();
+        assert_eq!(a.buttons[0].0, "raidstone · 15,001,986 aUEC");
+        assert!(!a.state.unwrap_or_default().contains("aUEC"));
+        // A handle too long for both: the balance stays on the second line.
+        let long_handle = PlayerState {
+            handle: sourced("a_rather_long_handle".to_string()),
+            ..rich.clone()
+        };
+        let a = build_presence(&long_handle, &s, &data()).unwrap();
+        assert_eq!(a.buttons[0].0, "Citizen: a_rather_long_handle");
+        assert!(a.state.unwrap().ends_with("15,001,986 aUEC"));
+        // Too long even for "Citizen: ": the bare handle, balance below.
+        let longest = PlayerState {
+            handle: sourced("an_even_much_longer_handle".to_string()),
+            ..rich.clone()
+        };
+        let a = build_presence(&longest, &s, &data()).unwrap();
+        assert_eq!(a.buttons[0].0, "an_even_much_longer_handle");
+        assert!(a.state.unwrap().ends_with("15,001,986 aUEC"));
+        // Without the button, the balance stays on the second line too.
+        let no_button = Settings {
+            show_profile_button: false,
+            ..s
+        };
+        let a = build_presence(&rich, &no_button, &data()).unwrap();
+        assert!(a.state.unwrap().ends_with("15,001,986 aUEC"));
+    }
+
+    #[test]
+    fn standing_aboard_a_ship_shows_it() {
+        let st = PlayerState {
+            mode: sourced(GameMode::Universe),
+            activity: sourced(Activity::OnFoot),
+            system: sourced("Nyx".to_string()),
+            aboard: Some("DRAK_Corsair".into()),
+            ..running()
+        };
+        let a = build_presence(&st, &Settings::default_fr(), &data()).unwrap();
+        assert_eq!(a.details.as_deref(), Some("Aboard a Corsair"));
+        let base = data().images.unwrap().base_url;
+        assert_eq!(a.large_image, format!("{base}ships/drak_corsair.jpg"));
+        assert_eq!(
+            a.large_text.as_deref(),
+            Some("Corsair — Drake Interplanetary")
+        );
+        // In EVA the ship is no longer around the player.
+        let eva = PlayerState {
+            activity: sourced(Activity::Eva),
+            ..st.clone()
+        };
+        let a = build_presence(&eva, &Settings::default_fr(), &data()).unwrap();
+        assert_ne!(a.details.as_deref(), Some("Aboard a Corsair"));
+        // Ship hidden in the settings: not shown either.
+        let no_ship = Settings {
+            show_ship: false,
+            ..Settings::default_fr()
+        };
+        let a = build_presence(&st, &no_ship, &data()).unwrap();
+        assert_ne!(a.details.as_deref(), Some("Aboard a Corsair"));
     }
 
     #[test]
@@ -1378,8 +1551,14 @@ mod tests {
         );
         assert_eq!(
             details(&cruising(Some(FlightPhase::Landing)), &s),
-            "Pilots a Perseus · Landing"
+            "Lands a Perseus"
         );
+        // Another seat while landing: the role, then the phase.
+        let copilot = PlayerState {
+            crew_role: sourced(CrewRole::Copilot),
+            ..cruising(Some(FlightPhase::Landing))
+        };
+        assert_eq!(details(&copilot, &s), "Co-pilot of a Perseus · Landing");
         assert_eq!(details(&cruising(None), &s), "Pilots a Perseus");
         let landed = PlayerState {
             activity: sourced(Activity::Landed),
@@ -1580,6 +1759,12 @@ mod tests {
             details(&with_role(CrewRole::Turret), &s),
             "Manning a turret on a Perseus"
         );
+        // The turret's operator mode is no combat: the role stays.
+        let in_turret = PlayerState {
+            operator: sourced(OperatorMode::Turret),
+            ..with_role(CrewRole::Turret)
+        };
+        assert_eq!(details(&in_turret, &s), "Manning a turret on a Perseus");
         assert_eq!(
             details(&with_role(CrewRole::Copilot), &s),
             "Co-pilot of a Perseus"

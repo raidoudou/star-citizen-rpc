@@ -204,6 +204,9 @@ pub struct PlayerState {
     pub channel: Option<String>,
     /// Game version of the channel (`5.0.0`...), from `build_manifest.id`.
     pub game_version: Option<String>,
+    /// Class of the ship the player is aboard (`DRAK_Corsair`), from its
+    /// channel: known even off a seat, where telemetry sends no vehicle.
+    pub aboard: Option<String>,
     pub mode: Option<Sourced<GameMode>>,
     pub activity: Option<Sourced<Activity>>,
     pub crew_role: Option<Sourced<CrewRole>>,

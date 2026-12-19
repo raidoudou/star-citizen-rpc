@@ -502,6 +502,7 @@ impl Core {
                     s.place = None;
                     s.sim_mode = None;
                     s.sim_map = None;
+                    s.aboard = None;
                 } else if let Some(code) = sim_map_code(&map) {
                     s.sim_map = Some(
                         self.data
@@ -603,6 +604,20 @@ impl Core {
                 // Respawn: new life, and the game will report the location again.
                 s.life = None;
                 s.place = None;
+                s.aboard = None;
+            }
+            // Only a channel named after a known ship: other channels
+            // could share the shape.
+            LogEvent::ShipChannelJoined { ship } => {
+                if let Some(class) = self.data.ship_by_channel(&ship) {
+                    s.aboard = Some(class.to_string());
+                }
+            }
+            LogEvent::ShipChannelLeft { ship } => {
+                let left = self.data.ship_by_channel(&ship);
+                if left.is_none() || s.aboard.as_deref() == left {
+                    s.aboard = None;
+                }
             }
             LogEvent::LocalHealed => {
                 if s.life.is_some_and(|l| l.kind == crate::state::Life::Downed) {
