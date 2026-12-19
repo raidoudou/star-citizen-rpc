@@ -76,7 +76,7 @@ aside {
 .source { display: flex; flex-direction: column; gap: 2px; }
 .source .file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview {
-  position: relative; overflow: hidden; align-self: center; border-radius: 6px; background: #0b0d14;
+  position: relative; flex: none; overflow: hidden; align-self: center; border-radius: 6px; background: #0b0d14;
   border: 1px solid var(--line);
 }
 .preview.round { border-radius: 50%; }

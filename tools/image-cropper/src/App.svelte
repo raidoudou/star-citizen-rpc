@@ -270,6 +270,7 @@
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
         </div>
 
+        <span class="muted small">Aperçu du résultat</span>
         <div class="preview" class:round={circle} style:width="{PREVIEW}px" style:height="{PREVIEW}px">
           {#if item.crop && natural}
             <img
