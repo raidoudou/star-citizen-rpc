@@ -16,6 +16,9 @@ const MAX_SENDS: usize = 5;
 const WINDOW: Duration = Duration::from_secs(20);
 /// Minimum delay between two connection attempts.
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+/// A lost Discord (restarted, closed) only shows when a send fails: past this
+/// delay without a send, the current activity is sent again to find out.
+const KEEPALIVE: Duration = Duration::from_secs(30);
 
 /// Transport to Discord (object-safe; implementations must be `Send`).
 pub trait DiscordTransport {
@@ -149,6 +152,8 @@ pub struct Publisher<T: DiscordTransport> {
     pending: bool,
     sends: VecDeque<Instant>,
     last_connect_attempt: Option<Instant>,
+    /// Last time Discord answered (connection or send).
+    last_ok: Option<Instant>,
 }
 
 impl<T: DiscordTransport> Publisher<T> {
@@ -161,6 +166,7 @@ impl<T: DiscordTransport> Publisher<T> {
             pending: false,
             sends: VecDeque::new(),
             last_connect_attempt: None,
+            last_ok: None,
         }
     }
 
@@ -181,6 +187,13 @@ impl<T: DiscordTransport> Publisher<T> {
     }
 
     fn flush(&mut self, now: Instant) {
+        let keepalive = self.connected
+            && self
+                .last_ok
+                .is_some_and(|t| now.saturating_duration_since(t) >= KEEPALIVE);
+        if keepalive {
+            self.pending = true;
+        }
         if !self.pending {
             return;
         }
@@ -195,10 +208,11 @@ impl<T: DiscordTransport> Publisher<T> {
                 return;
             }
             self.connected = true;
+            self.last_ok = Some(now);
             // After a (re)connection, Discord has no activity.
             self.last_sent = None;
         }
-        if self.desired == self.last_sent {
+        if self.desired == self.last_sent && !keepalive {
             self.pending = false;
             return;
         }
@@ -219,6 +233,7 @@ impl<T: DiscordTransport> Publisher<T> {
         match result {
             Ok(()) => {
                 self.sends.push_back(now);
+                self.last_ok = Some(now);
                 self.last_sent = self.desired.clone();
                 self.pending = false;
             }
@@ -396,6 +411,27 @@ mod tests {
         p.last_connect_attempt = None;
         p.update(Some(pres("b")), t0 + Duration::from_secs(7));
         assert_eq!(p.transport.sends(), vec![set("a"), set("b"), set("b")]);
+    }
+
+    #[test]
+    fn keepalive_finds_a_restarted_discord() {
+        let t0 = Instant::now();
+        let mut p = Publisher::new(FakeTransport::new());
+        p.update(Some(pres("a")), t0);
+        // Same activity for a while: nothing sent.
+        p.update(Some(pres("a")), t0 + Duration::from_secs(29));
+        assert_eq!(p.transport.sends(), vec![set("a")]);
+        // 30 s without a send: the activity goes again.
+        p.update(Some(pres("a")), t0 + Duration::from_secs(30));
+        assert_eq!(p.transport.sends(), vec![set("a"), set("a")]);
+        // Discord restarted meanwhile: the keepalive fails, then the app
+        // reconnects and sets the activity on the new Discord.
+        p.transport.fail_next_send = true;
+        p.tick(t0 + Duration::from_secs(60));
+        assert!(!p.connected());
+        p.tick(t0 + Duration::from_secs(65));
+        assert!(p.connected());
+        assert_eq!(p.transport.sends(), vec![set("a"), set("a"), set("a")]);
     }
 
     #[test]
