@@ -1134,7 +1134,7 @@ mod tests {
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
                 p.details.as_deref() == Some("In prison · On a contract")
-                    && p.state.as_deref() == Some("Stanton · K/D 1/1")
+                    && p.state.as_deref() == Some("Stanton · K1/D1")
             })
         })
         .await;
@@ -1146,7 +1146,7 @@ mod tests {
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
                 p.details.as_deref() == Some("Arena Commander · Free Flight")
-                    && p.state.as_deref() == Some("The Good Doctor · K/D 1/1")
+                    && p.state.as_deref() == Some("The Good Doctor · K1/D1")
             })
         })
         .await;

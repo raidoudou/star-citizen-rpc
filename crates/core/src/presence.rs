@@ -278,7 +278,8 @@ pub fn build_presence(
             chunks.push(i18n::citizen_handle(lang, &h.value));
         }
     }
-    if settings.show_kills {
+    // Nothing to show before the first kill or death.
+    if settings.show_kills && (state.kills > 0 || state.deaths > 0) {
         chunks.push(i18n::kills_deaths(state.kills, state.deaths));
     }
     // The persistent-universe balance means nothing in Arena Commander or Star Marine.
@@ -1150,7 +1151,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let a = build_presence(&st, &s, &data()).unwrap();
-        assert!(!a.state.unwrap_or_default().contains("K/D"));
+        assert!(!a.state.unwrap_or_default().contains("K2/D1"));
     }
 
     #[test]
@@ -1554,7 +1555,21 @@ mod tests {
             ..Settings::default_fr()
         };
         let a = build_presence(&st, &s, &data()).unwrap();
-        assert_eq!(a.state.as_deref(), Some("Stanton · K/D 3/1"));
+        assert_eq!(a.state.as_deref(), Some("Stanton · K3/D1"));
+        // Left out at 0/0, shown again from the first death.
+        let clean = PlayerState {
+            kills: 0,
+            deaths: 0,
+            ..st.clone()
+        };
+        let a = build_presence(&clean, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("Stanton"));
+        let died = PlayerState {
+            deaths: 1,
+            ..clean
+        };
+        let a = build_presence(&died, &s, &data()).unwrap();
+        assert_eq!(a.state.as_deref(), Some("Stanton · K0/D1"));
     }
 
     #[test]

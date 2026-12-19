@@ -65,7 +65,7 @@ pub fn on_contract(lang: Lang) -> &'static str {
 }
 
 pub fn kills_deaths(kills: u32, deaths: u32) -> String {
-    format!("K/D {kills}/{deaths}")
+    format!("K{kills}/D{deaths}")
 }
 
 pub fn details_aboard(lang: Lang, ship: &str) -> String {
