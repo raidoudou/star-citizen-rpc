@@ -644,10 +644,15 @@ mod tests {
         server.stop();
     }
 
+    /// Writes the profile in one step: `fs::write` truncates first, and a
+    /// client rereading the empty file in between would report a refusal
+    /// without passphrase.
     fn write_pass(file: &std::path::Path, pass: &str) {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let xml = format!(r#"<Attr name="GameTelemetryPassphrase" value="{pass}"/>"#);
-        std::fs::write(file, xml).unwrap();
+        let tmp = file.with_extension("tmp");
+        std::fs::write(&tmp, xml).unwrap();
+        std::fs::rename(&tmp, file).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
