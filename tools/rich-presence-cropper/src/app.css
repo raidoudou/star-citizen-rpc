@@ -90,7 +90,8 @@ legend { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 0; m
 .out code { word-break: break-all; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .actions .primary { grid-column: 1 / -1; padding: 9px 12px; }
-.finish { align-self: center; }
+.row-links { display: flex; justify-content: space-between; }
+button.link.danger { color: var(--bad); }
 .outdir { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .outdir .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 1; min-width: 0; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }

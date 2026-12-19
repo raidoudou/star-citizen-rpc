@@ -39,6 +39,7 @@
   let toast = $state<string | null>(null);
   let dragging = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
+  let trashedCount = $state(0);
 
   let item = $derived(items[index] as Item | undefined);
   let stem = $derived(item ? fileStem(item.name, item.temp) : "");
@@ -78,6 +79,7 @@
         return;
       }
       items = batch.files.map((path) => ({ path, crop: null, name: "", temp: tempMode, status: "todo" }));
+      trashedCount = 0;
       outDir = batch.outDir;
       await go(0);
     } catch (e) {
@@ -146,6 +148,25 @@
     await go(index + 1);
   }
 
+  async function remove() {
+    const it = item;
+    if (!it || busy) return;
+    busy = true;
+    error = null;
+    try {
+      await invoke("trash_file", { path: it.path });
+      items.splice(index, 1);
+      trashedCount++;
+      flash(`Mise à la corbeille : ${fileName(it.path)}`);
+      if (!items.length) view = "done";
+      else await go(index);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function toggleTemp() {
     const it = item;
     if (!it) return;
@@ -186,6 +207,7 @@
     const k = e.key.toLowerCase();
     if (e.key === "ArrowLeft") go(index - 1);
     else if (e.key === "ArrowRight" || k === "s") skip();
+    else if (e.key === "Delete") remove();
     else if (e.key === "+" || e.key === "=") zoom(1 / 1.06);
     else if (e.key === "-") zoom(1.06);
     else if (k === "c") circle = !circle;
@@ -329,7 +351,10 @@
             {index === items.length - 1 ? "Valider et terminer" : "Valider"} ⏎
           </button>
         </div>
-        <button class="link finish" onclick={() => (view = "done")}>Terminer maintenant</button>
+        <div class="row-links">
+          <button class="link danger" onclick={remove} disabled={busy} title="Met l'image source à la corbeille et passe à la suivante (Suppr)">Supprimer l'image</button>
+          <button class="link" onclick={() => (view = "done")}>Terminer maintenant</button>
+        </div>
 
         <div class="outdir small">
           <span class="muted">Sortie :</span>
@@ -342,6 +367,7 @@
           <dt>Molette, + −</dt><dd>agrandir ou réduire le cadre</dd>
           <dt>Glisser</dt><dd>déplacer, ou tirer un coin</dd>
           <dt>← / → ou S</dt><dd>précédente / passer</dd>
+          <dt>Suppr</dt><dd>mettre la source à la corbeille</dd>
           <dt>N · T · C · R</dt><dd>nom · description · rond · tout le cadre</dd>
           <dt>Échap</dt><dd>terminer</dd>
         </dl>
@@ -353,6 +379,7 @@
       <p>
         {savedCount} image{savedCount > 1 ? "s" : ""} enregistrée{savedCount > 1 ? "s" : ""}
         {#if skippedCount}· {skippedCount} passée{skippedCount > 1 ? "s" : ""}{/if}
+        {#if trashedCount}· {trashedCount} mise{trashedCount > 1 ? "s" : ""} à la corbeille{/if}
         {#if items.length - savedCount - skippedCount}· {items.length - savedCount - skippedCount} pas encore vue{items.length - savedCount - skippedCount > 1 ? "s" : ""}{/if}
       </p>
       <p class="muted small">Dans <code>{outDir}</code></p>
