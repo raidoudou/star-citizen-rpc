@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -307,6 +307,7 @@
     "ORIG_85X": { "name": "85X Limited", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
     "ORIG_890Jump": { "name": "890 Jump", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
     "ORIG_m50": { "name": "M50 Interceptor", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
+    "ORIG_m60": { "name": "M60", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
     "ORIG_m80": { "name": "M80", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
     "ORIG_X1": { "name": "X1", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
     "ORIG_X1_Force": { "name": "X1 Force", "manufacturer": "Origin Jumpworks", "mfr_code": "orig" },
@@ -430,7 +431,7 @@
       "mrai_guardian_mx", "mrai_guardian_qi", "mrai_pulse", "mrai_pulse_lx", "orig_100i", "orig_125a",
       "orig_135c", "orig_300i", "orig_315p", "orig_325a", "orig_350r", "orig_400i",
       "orig_600i", "orig_600i_executive_edition", "orig_600i_touring", "orig_85x", "orig_890jump", "orig_m50",
-      "orig_m80", "orig_x1", "orig_x1_force", "orig_x1_velocity", "rsi_apollo_medivac", "rsi_apollo_triage",
+      "orig_m60", "orig_m80", "orig_x1", "orig_x1_force", "orig_x1_velocity", "rsi_apollo_medivac", "rsi_apollo_triage",
       "rsi_apollo_triage_collector_stealth", "rsi_aurora_gs_cl", "rsi_aurora_gs_es", "rsi_aurora_gs_ln", "rsi_aurora_gs_lx", "rsi_aurora_gs_mr",
       "rsi_aurora_gs_se", "rsi_aurora_mk2", "rsi_constellation_andromeda_gs", "rsi_constellation_aquila_gs", "rsi_constellation_mk5_centaurus", "rsi_constellation_phoenix",
       "rsi_constellation_phoenix_gs", "rsi_constellation_taurus", "rsi_constellation_taurus_gs", "rsi_constellation_taurus_gs_military", "rsi_galaxy", "rsi_hermes",
