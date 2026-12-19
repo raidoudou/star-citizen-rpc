@@ -207,6 +207,15 @@ pub struct PlayerState {
     /// Class of the ship the player is aboard (`DRAK_Corsair`), from its
     /// channel: known even off a seat, where telemetry sends no vehicle.
     pub aboard: Option<String>,
+    /// Ship whose channel the player is in: it stays joined while near it,
+    /// even after walking out.
+    pub ship_channel: Option<String>,
+    /// Telemetry place on leaving the seat, still inside the ship: on foot,
+    /// another place means the player walked out (the log says nothing).
+    pub aboard_place: Option<Vec<String>>,
+    /// The next on-foot place is inside the ship (just off a seat, or the
+    /// channel just joined), to keep as `aboard_place`.
+    pub take_aboard_place: bool,
     pub mode: Option<Sourced<GameMode>>,
     pub activity: Option<Sourced<Activity>>,
     pub crew_role: Option<Sourced<CrewRole>>,

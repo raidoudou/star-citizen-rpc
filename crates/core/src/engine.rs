@@ -16,7 +16,7 @@ use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
-use crate::state::{DeathCause, GameMode, PlayerState, Source, Zone};
+use crate::state::{Activity, DeathCause, GameMode, Location, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
@@ -275,6 +275,45 @@ fn apply_game_rules(s: &mut PlayerState, data: &DataBundle, rules: &str) {
     }
 }
 
+/// Aboard a ship off a seat. The ship's channel stays joined near it, and
+/// walking out writes nothing to the log; but telemetry's place changes
+/// (inside: the system alone; outside: down to the planet). The place on
+/// leaving the seat stands for "inside"; on foot elsewhere, the player is out,
+/// and back in when it comes back.
+fn track_aboard(s: &mut PlayerState, activity: Option<Activity>, loc: Option<&Location>) {
+    let Some(ship) = s.ship_channel.clone() else {
+        return;
+    };
+    match activity {
+        Some(Activity::OnFoot) => {
+            let Some(chain) = loc.map(|l| &l.chain) else {
+                return;
+            };
+            if s.take_aboard_place {
+                s.take_aboard_place = false;
+                s.aboard_place = Some(chain.clone());
+            }
+            // Unknown inside (a channel read from an older log): not claimed.
+            s.aboard = s
+                .aboard_place
+                .as_ref()
+                .is_some_and(|inside| inside == chain)
+                .then_some(ship);
+        }
+        // Out in space.
+        Some(Activity::Eva) => s.aboard = None,
+        // At a seat: the next place on foot is inside.
+        Some(_) => {
+            s.aboard = Some(ship);
+            s.take_aboard_place = true;
+        }
+        None => {}
+    }
+}
+
+/// A log event this recent happened now, not in an older part of the log.
+const FRESH_EVENT: Duration = Duration::from_secs(30);
+
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
 }
@@ -503,6 +542,9 @@ impl Core {
                     s.sim_mode = None;
                     s.sim_map = None;
                     s.aboard = None;
+                    s.ship_channel = None;
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
                 } else if let Some(code) = sim_map_code(&map) {
                     s.sim_map = Some(
                         self.data
@@ -605,18 +647,33 @@ impl Core {
                 s.life = None;
                 s.place = None;
                 s.aboard = None;
+                s.ship_channel = None;
+                s.aboard_place = None;
+                s.take_aboard_place = false;
             }
             // Only a channel named after a known ship: other channels
             // could share the shape.
             LogEvent::ShipChannelJoined { ship } => {
                 if let Some(class) = self.data.ship_by_channel(&ship) {
                     s.aboard = Some(class.to_string());
+                    s.ship_channel = Some(class.to_string());
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
+                    // Read again from an older log, it says nothing of where
+                    // the player is now.
+                    let fresh = SystemTime::now()
+                        .duration_since(at)
+                        .map_or(true, |d| d < FRESH_EVENT);
+                    s.take_aboard_place = fresh;
                 }
             }
             LogEvent::ShipChannelLeft { ship } => {
                 let left = self.data.ship_by_channel(&ship);
-                if left.is_none() || s.aboard.as_deref() == left {
+                if left.is_none() || s.ship_channel.as_deref() == left {
                     s.aboard = None;
+                    s.ship_channel = None;
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
                 }
             }
             LogEvent::LocalHealed => {
@@ -707,6 +764,7 @@ impl Core {
                 set(&mut s.zone, zone, Source::Telemetry, now);
             }
         }
+        track_aboard(s, snap.activity, snap.location.as_ref());
         set(&mut s.location, snap.location, Source::Telemetry, now);
         match snap.game_state {
             Some(GameState::FrontEnd) => {
@@ -869,6 +927,70 @@ mod tests {
     use super::*;
     use std::fs;
     use std::sync::{Arc, Mutex};
+
+    fn place(chain: &[&str]) -> Location {
+        Location {
+            chain: chain.iter().map(|s| s.to_string()).collect(),
+            jurisdiction: None,
+            armistice: false,
+        }
+    }
+
+    #[test]
+    fn walking_out_of_a_landed_ship_ends_aboard() {
+        let corsair = || Some("DRAK_Corsair".to_string());
+        let inside = place(&["Nyx System"]);
+        let outside = place(&["Nyx System", "Nyx", "Nyx I"]);
+        let mut s = PlayerState {
+            ship_channel: corsair(),
+            aboard: corsair(),
+            ..PlayerState::default()
+        };
+        // At the controls, then up and walking inside the ship.
+        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+        // Out on Nyx I: the channel stays, the place changes.
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        assert_eq!(s.aboard, None);
+        // Back inside.
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+        // Out in space.
+        track_aboard(&mut s, Some(Activity::Eva), Some(&inside));
+        assert_eq!(s.aboard, None);
+    }
+
+    #[test]
+    fn an_old_ship_channel_is_not_claimed_until_a_seat() {
+        let corsair = || Some("DRAK_Corsair".to_string());
+        // Channel read again from an older part of the log: where is the player?
+        let mut s = PlayerState {
+            ship_channel: corsair(),
+            aboard: corsair(),
+            ..PlayerState::default()
+        };
+        let outside = place(&["Nyx System", "Nyx", "Nyx I"]);
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        assert_eq!(s.aboard, None);
+        // A seat settles it.
+        let inside = place(&["Nyx System"]);
+        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+    }
+
+    #[test]
+    fn no_ship_channel_no_aboard() {
+        let mut s = PlayerState::default();
+        track_aboard(
+            &mut s,
+            Some(Activity::Landed),
+            Some(&place(&["Nyx System"])),
+        );
+        assert_eq!(s.aboard, None);
+    }
 
     type ProbeCell = Arc<Mutex<Option<(PathBuf, SystemTime)>>>;
 

@@ -476,7 +476,15 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
             None
         }
     });
-    let vehicle_kind = vehicle_kind.or(seat_vehicle.as_ref().map(|_| VehicleKind::Ground));
+    // Ground vehicles have drivers: a pilot's seat is a ship's, whose
+    // vehicle frame comes a moment later ("Drives a Corsair" meanwhile).
+    let pilot_seat = seat
+        .as_deref()
+        .is_some_and(|s| s.to_ascii_lowercase().contains("pilot"));
+    let vehicle_kind = vehicle_kind.or(seat_vehicle
+        .as_ref()
+        .filter(|_| !pilot_seat)
+        .map(|_| VehicleKind::Ground));
     let vehicle_class = vehicle_class.or(seat_vehicle);
     let landed = bool_at(msg, &paths.is_landed).unwrap_or(false);
 
@@ -1172,6 +1180,13 @@ mod tests {
             seated("TMBL_Cyclone_MT_Seat_Turret_200000000001").crew_role,
             Some(CrewRole::Turret)
         );
+        // A ship's pilot seat before its vehicle frame (Corsair, 2026-12-19):
+        // the ship and the post, but not taken for a ground vehicle.
+        let s = seated("DRAK_Corsair_Seat_Pilot_902046063249");
+        assert_eq!(s.vehicle_class.as_deref(), Some("DRAK_Corsair"));
+        assert_eq!(s.vehicle_kind, None);
+        assert_eq!(s.crew_role, Some(CrewRole::Pilot));
+        assert_ne!(s.activity, Some(Activity::InGroundVehicle));
         // A seat name that names no vehicle: nothing is made up.
         let s = seated("Bench_01");
         assert_eq!(s.activity, None);
