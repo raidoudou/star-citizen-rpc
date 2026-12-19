@@ -1591,19 +1591,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "image-cropper"
-version = "0.1.0"
-dependencies = [
- "image",
- "serde",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tempfile",
-]
-
-[[package]]
 name = "image-webp"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2649,6 +2636,19 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rich-presence-cropper"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tempfile",
 ]
 
 [[package]]
