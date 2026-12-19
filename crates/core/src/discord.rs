@@ -14,11 +14,21 @@ use crate::presence::Presence;
 const MAX_SENDS: usize = 5;
 /// Length of the sliding window.
 const WINDOW: Duration = Duration::from_secs(20);
+/// Sends are spread evenly over the window (20 s / 5) rather than in a burst
+/// followed by a long wait.
+const MIN_GAP: Duration = Duration::from_secs(4);
 /// Minimum delay between two connection attempts.
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 /// A lost Discord (restarted, closed) only shows when a send fails: past this
 /// delay without a send, the current activity is sent again to find out.
-const KEEPALIVE: Duration = Duration::from_secs(30);
+const KEEPALIVE: Duration = Duration::from_secs(60);
+/// A change of the images' tooltips alone (speed, fuel...) waits this long
+/// after the last send: they move on every frame in flight, and every send
+/// makes Discord fetch the images again, which it soon throttles ("?").
+const TOOLTIP_INTERVAL: Duration = Duration::from_secs(60);
+/// A change of numbers alone on the card (altitude, balance, K/D) waits this
+/// long after the last send, for the same reason.
+const NUMBERS_INTERVAL: Duration = Duration::from_secs(15);
 
 /// Transport to Discord (object-safe; implementations must be `Send`).
 pub trait DiscordTransport {
@@ -154,6 +164,37 @@ pub struct Publisher<T: DiscordTransport> {
     last_connect_attempt: Option<Instant>,
     /// Last time Discord answered (connection or send).
     last_ok: Option<Instant>,
+    /// Last successful send.
+    last_send: Option<Instant>,
+}
+
+/// Same card except for the images' tooltips.
+fn same_but_tooltips(a: &Presence, b: &Presence) -> bool {
+    let strip = |p: &Presence| Presence {
+        large_text: None,
+        small_text: None,
+        ..p.clone()
+    };
+    strip(a) == strip(b)
+}
+
+/// Same card except for the digits in its texts: same images, timer and
+/// wording (`1250 m` → `1200 m`, `K1/D0` → `K2/D0`).
+fn same_but_numbers(a: &Presence, b: &Presence) -> bool {
+    let no_digits = |s: &String| s.replace(|c: char| c.is_ascii_digit(), "");
+    let strip = |p: &Presence| Presence {
+        details: p.details.as_ref().map(no_digits),
+        state: p.state.as_ref().map(no_digits),
+        large_text: p.large_text.as_ref().map(no_digits),
+        small_text: p.small_text.as_ref().map(no_digits),
+        buttons: p
+            .buttons
+            .iter()
+            .map(|(l, u)| (no_digits(l), u.clone()))
+            .collect(),
+        ..p.clone()
+    };
+    strip(a) == strip(b)
 }
 
 impl<T: DiscordTransport> Publisher<T> {
@@ -167,6 +208,7 @@ impl<T: DiscordTransport> Publisher<T> {
             sends: VecDeque::new(),
             last_connect_attempt: None,
             last_ok: None,
+            last_send: None,
         }
     }
 
@@ -216,6 +258,20 @@ impl<T: DiscordTransport> Publisher<T> {
             self.pending = false;
             return;
         }
+        // Only a tooltip or a number moved: it waits (still pending) until
+        // long enough after the last send.
+        let hold = match (&self.desired, &self.last_sent) {
+            (Some(d), Some(l)) if same_but_tooltips(d, l) => Some(TOOLTIP_INTERVAL),
+            (Some(d), Some(l)) if same_but_numbers(d, l) => Some(NUMBERS_INTERVAL),
+            _ => None,
+        };
+        let held = hold.is_some_and(|wait| {
+            self.last_send
+                .is_some_and(|t| now.saturating_duration_since(t) < wait)
+        });
+        if held && !keepalive {
+            return;
+        }
         while let Some(&t) = self.sends.front() {
             if now.saturating_duration_since(t) >= WINDOW {
                 self.sends.pop_front();
@@ -223,7 +279,12 @@ impl<T: DiscordTransport> Publisher<T> {
                 break;
             }
         }
-        if self.sends.len() >= MAX_SENDS {
+        // Clearing (game closed) does not wait.
+        let too_soon = self.desired.is_some()
+            && self
+                .last_send
+                .is_some_and(|t| now.saturating_duration_since(t) < MIN_GAP);
+        if self.sends.len() >= MAX_SENDS || too_soon {
             return;
         }
         let result = match &self.desired {
@@ -234,6 +295,7 @@ impl<T: DiscordTransport> Publisher<T> {
             Ok(()) => {
                 self.sends.push_back(now);
                 self.last_ok = Some(now);
+                self.last_send = Some(now);
                 self.last_sent = self.desired.clone();
                 self.pending = false;
             }
@@ -329,6 +391,11 @@ mod tests {
         }
     }
 
+    /// A distinct wording per index (digits alone would be a number change).
+    fn word(i: u64) -> String {
+        ((b'a' + i as u8) as char).to_string()
+    }
+
     fn set(d: &str) -> Call {
         Call::Set(d.to_string())
     }
@@ -344,26 +411,25 @@ mod tests {
     }
 
     #[test]
-    fn rate_limits_to_5_per_20s_and_coalesces() {
+    fn sends_are_spread_4s_apart_and_coalesce() {
         let t0 = Instant::now();
         let mut p = Publisher::new(FakeTransport::new());
+        // A burst of changes: the first goes, the rest wait.
         for i in 0..8 {
-            p.update(
-                Some(pres(&i.to_string())),
-                t0 + Duration::from_millis(i * 100),
-            );
+            p.update(Some(pres(&word(i))), t0 + Duration::from_millis(i * 100));
         }
-        let expected: Vec<Call> = (0..5).map(|i| set(&i.to_string())).collect();
-        assert_eq!(p.transport.sends(), expected);
-        p.tick(t0 + Duration::from_secs(10));
-        assert_eq!(p.transport.sends().len(), 5);
-        // The window of the 1st send (t0) expires at t0+20 s.
-        p.tick(t0 + Duration::from_secs(20));
-        let sends = p.transport.sends();
-        assert_eq!(sends.len(), 6);
-        assert_eq!(sends[5], set("7"));
-        p.tick(t0 + Duration::from_secs(21));
-        assert_eq!(p.transport.sends().len(), 6);
+        assert_eq!(p.transport.sends(), vec![set("a")]);
+        p.tick(t0 + Duration::from_millis(3_900));
+        assert_eq!(p.transport.sends().len(), 1);
+        // 4 s later, only the latest one.
+        p.tick(t0 + Duration::from_secs(4));
+        assert_eq!(p.transport.sends(), vec![set("a"), set(&word(7))]);
+        // Changing all the time: one send every 4 s, 5 per 20 s.
+        for s in 5..=24 {
+            p.update(Some(pres(&word(s % 20))), t0 + Duration::from_secs(s));
+        }
+        let times: Vec<u64> = p.sends.iter().map(|t| (*t - t0).as_secs()).collect();
+        assert_eq!(times, vec![8, 12, 16, 20, 24]);
     }
 
     #[test]
@@ -371,8 +437,8 @@ mod tests {
         let t0 = Instant::now();
         let mut p = Publisher::new(FakeTransport::new());
         p.update(Some(pres("a")), t0);
-        p.update(None, t0 + Duration::from_secs(1));
-        p.update(None, t0 + Duration::from_secs(2));
+        p.update(None, t0 + Duration::from_secs(4));
+        p.update(None, t0 + Duration::from_secs(8));
         assert_eq!(p.transport.sends(), vec![set("a"), Call::Clear]);
     }
 
@@ -400,16 +466,16 @@ mod tests {
         let mut p = Publisher::new(FakeTransport::new());
         p.update(Some(pres("a")), t0);
         p.transport.fail_next_send = true;
-        p.update(Some(pres("b")), t0 + Duration::from_secs(1));
+        p.update(Some(pres("b")), t0 + Duration::from_secs(4));
         assert!(!p.connected());
-        p.tick(t0 + Duration::from_secs(6));
+        p.tick(t0 + Duration::from_secs(9));
         assert!(p.connected());
         assert_eq!(p.transport.sends(), vec![set("a"), set("b")]);
         // Reconnection with the same value as the last one sent: resent.
         p.transport.connect_ok = true;
         p.connected = false;
         p.last_connect_attempt = None;
-        p.update(Some(pres("b")), t0 + Duration::from_secs(7));
+        p.update(Some(pres("b")), t0 + Duration::from_secs(13));
         assert_eq!(p.transport.sends(), vec![set("a"), set("b"), set("b")]);
     }
 
@@ -419,19 +485,80 @@ mod tests {
         let mut p = Publisher::new(FakeTransport::new());
         p.update(Some(pres("a")), t0);
         // Same activity for a while: nothing sent.
-        p.update(Some(pres("a")), t0 + Duration::from_secs(29));
+        p.update(Some(pres("a")), t0 + Duration::from_secs(59));
         assert_eq!(p.transport.sends(), vec![set("a")]);
-        // 30 s without a send: the activity goes again.
-        p.update(Some(pres("a")), t0 + Duration::from_secs(30));
+        // A minute without a send: the activity goes again.
+        p.update(Some(pres("a")), t0 + Duration::from_secs(60));
         assert_eq!(p.transport.sends(), vec![set("a"), set("a")]);
         // Discord restarted meanwhile: the keepalive fails, then the app
         // reconnects and sets the activity on the new Discord.
         p.transport.fail_next_send = true;
-        p.tick(t0 + Duration::from_secs(60));
+        p.tick(t0 + Duration::from_secs(120));
         assert!(!p.connected());
-        p.tick(t0 + Duration::from_secs(65));
+        p.tick(t0 + Duration::from_secs(125));
         assert!(p.connected());
         assert_eq!(p.transport.sends(), vec![set("a"), set("a"), set("a")]);
+    }
+
+    #[test]
+    fn tooltip_changes_alone_wait_a_minute() {
+        let t0 = Instant::now();
+        let with_tip = |d: &str, tip: &str| Presence {
+            large_text: Some(tip.to_string()),
+            ..pres(d)
+        };
+        let mut p = Publisher::new(FakeTransport::new());
+        p.update(Some(with_tip("a", "120 m/s")), t0);
+        // The speed moves every second: held back.
+        for s in 1..60 {
+            p.update(
+                Some(with_tip("a", &format!("{} m/s", 120 + s))),
+                t0 + Duration::from_secs(s),
+            );
+        }
+        assert_eq!(p.transport.sends(), vec![set("a")]);
+        // A visible change goes at once, with the latest tooltip.
+        p.update(Some(with_tip("b", "200 m/s")), t0 + Duration::from_secs(61));
+        assert_eq!(p.transport.sends(), vec![set("a"), set("b")]);
+        // A held tooltip goes out once the minute has passed.
+        p.update(Some(with_tip("b", "210 m/s")), t0 + Duration::from_secs(62));
+        assert_eq!(p.transport.sends().len(), 2);
+        p.tick(t0 + Duration::from_secs(121));
+        assert_eq!(p.transport.sends().len(), 3);
+        assert_eq!(p.last_sent.unwrap().large_text.as_deref(), Some("210 m/s"));
+    }
+
+    #[test]
+    fn number_changes_alone_wait_15_seconds() {
+        let t0 = Instant::now();
+        let landing = |m: u32| Presence {
+            state: Some(format!("Nyx · {m} m")),
+            ..pres("Lands a Corsair")
+        };
+        let mut p = Publisher::new(FakeTransport::new());
+        p.update(Some(landing(900)), t0);
+        // The altitude drops every few seconds: held back.
+        for (s, m) in [(3, 850), (6, 800), (9, 750), (12, 700)] {
+            p.update(Some(landing(m)), t0 + Duration::from_secs(s));
+        }
+        assert_eq!(p.transport.sends().len(), 1);
+        // 15 s after the last send, the latest altitude goes.
+        p.tick(t0 + Duration::from_secs(15));
+        assert_eq!(p.transport.sends().len(), 2);
+        assert_eq!(
+            p.last_sent.as_ref().unwrap().state.as_deref(),
+            Some("Nyx · 700 m")
+        );
+        // A change of wording goes as soon as 4 s have passed.
+        p.update(Some(pres("Pilots a Corsair")), t0 + Duration::from_secs(19));
+        assert_eq!(p.transport.sends().len(), 3);
+        // So does a new image, even with the same texts.
+        let other = Presence {
+            small_image: Some("x".into()),
+            ..pres("Pilots a Corsair")
+        };
+        p.update(Some(other), t0 + Duration::from_secs(23));
+        assert_eq!(p.transport.sends().len(), 4);
     }
 
     #[test]
