@@ -28,6 +28,8 @@ export interface Settings {
   org_url: string | null;
   autostart: boolean;
   game_dir: string | null;
+  /** What the app does with an update it finds. */
+  update_mode: "ask" | "when_game_closed" | "immediate";
 }
 
 export type Health = "Ok" | { Waiting: string } | { Off: string };

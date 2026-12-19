@@ -139,6 +139,18 @@
         {app.updateCheck === "checking" ? t("update.checking") : t("update.check")}
       </button>
     </div>
+    <label class="field">
+      <span>{t("update.mode")}</span>
+      <select
+        value={s.update_mode}
+        onchange={(e) => update({ update_mode: e.currentTarget.value as Settings["update_mode"] })}
+      >
+        <option value="ask">{t("update.mode_ask")}</option>
+        <option value="when_game_closed">{t("update.mode_when_game_closed")}</option>
+        <option value="immediate">{t("update.mode_immediate")}</option>
+      </select>
+      <small class="muted">{t("update.mode_hint")}</small>
+    </label>
     {#if app.updateCheck === "up_to_date"}
       <small class="muted" role="status">{t("update.up_to_date")}</small>
     {:else if app.updateCheck === "found" && app.update}

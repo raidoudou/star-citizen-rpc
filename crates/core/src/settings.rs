@@ -22,6 +22,19 @@ impl Lang {
     }
 }
 
+/// What the app does when it finds an update.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMode {
+    /// Offers "Install / Later".
+    #[default]
+    Ask,
+    /// Installs on its own once Star Citizen is closed.
+    WhenGameClosed,
+    /// Installs on its own as soon as it is found.
+    Immediate,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -56,6 +69,7 @@ pub struct Settings {
     pub org_url: Option<String>,
     pub autostart: bool,
     pub game_dir: Option<PathBuf>,
+    pub update_mode: UpdateMode,
 }
 
 impl Default for Settings {
@@ -85,6 +99,7 @@ impl Default for Settings {
             org_url: None,
             autostart: false,
             game_dir: None,
+            update_mode: UpdateMode::Ask,
         }
     }
 }
@@ -112,5 +127,25 @@ impl Settings {
         }
         let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
         std::fs::write(path, json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_mode_defaults_to_ask_and_round_trips() {
+        // Settings saved before the option existed.
+        let old: Settings = serde_json::from_str(r#"{"lang":"fr"}"#).unwrap();
+        assert_eq!(old.update_mode, UpdateMode::Ask);
+
+        let s = Settings {
+            update_mode: UpdateMode::WhenGameClosed,
+            ..Settings::default_fr()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""update_mode":"when_game_closed""#));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
     }
 }
