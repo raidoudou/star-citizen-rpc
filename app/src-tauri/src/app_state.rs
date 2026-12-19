@@ -475,6 +475,16 @@ mod tests {
     fn stale_generation_status_is_dropped() {
         let (state, _, emitted) = make(false);
         state.start();
+        // The relay task publishes the engine's first status on its own:
+        // wait for it, otherwise it can land after the statuses below.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while lock(&emitted).is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "relay never published"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
         let gen = lock(&state.inner).generation;
         let before = lock(&emitted).len();
 
