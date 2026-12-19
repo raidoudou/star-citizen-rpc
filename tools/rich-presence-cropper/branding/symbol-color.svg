@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Rich Presence Cropper</title>
+  <!-- On dark backgrounds: the cut-away sides muted, the kept square in the accent. -->
+  <path fill="#8d97b3" d="M46 72H8V184H46V170H22V86H46Z M210 72H248V184H210V170H234V86H210Z"/>
+  <path fill="#6ea8ff" d="M56 56H200V200H56Z"/>
+</svg>

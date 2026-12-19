@@ -16,10 +16,11 @@ use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
-use crate::state::{GameMode, PlayerState, Source, Zone};
+use crate::state::{Activity, DeathCause, GameMode, Location, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
+use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
-use crate::telemetry::snapshot::{GameSignal, TelemetrySnapshot, Vitals};
+use crate::telemetry::snapshot::{GameSignal, GameState, TelemetrySnapshot, Vitals};
 
 /// Loop period (short in tests).
 #[cfg(not(test))]
@@ -36,6 +37,8 @@ pub const HEALTH_KEYS: &[&str] = &[
     "telemetry.schema_missing",
     "telemetry.disconnected",
     "telemetry.unavailable_build",
+    "telemetry.no_passphrase",
+    "telemetry.bad_passphrase",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -249,6 +252,68 @@ fn sim_map_code(map: &str) -> Option<&str> {
     (!code.is_empty()).then_some(code)
 }
 
+/// Game rules of the loaded level: `SC_*` is the persistent universe, any
+/// other is a simulation mode (Arena Commander, Star Marine...).
+fn apply_game_rules(s: &mut PlayerState, data: &DataBundle, rules: &str) {
+    if rules.starts_with("SC_") {
+        s.sim_map = None;
+    }
+    let previous = s.sim_mode.take();
+    s.sim_mode = if rules.starts_with("SC_") {
+        None
+    } else {
+        Some(
+            data.game_modes
+                .get(rules)
+                .cloned()
+                .unwrap_or_else(|| mode_label(rules)),
+        )
+    };
+    // A new mode starts with a new life.
+    if s.sim_mode != previous {
+        s.life = None;
+    }
+}
+
+/// Aboard a ship off a seat. The ship's channel stays joined near it, and
+/// walking out writes nothing to the log; but telemetry's place changes
+/// (inside: the system alone; outside: down to the planet). The place on
+/// leaving the seat stands for "inside"; on foot elsewhere, the player is out,
+/// and back in when it comes back.
+fn track_aboard(s: &mut PlayerState, activity: Option<Activity>, loc: Option<&Location>) {
+    let Some(ship) = s.ship_channel.clone() else {
+        return;
+    };
+    match activity {
+        Some(Activity::OnFoot) => {
+            let Some(chain) = loc.map(|l| &l.chain) else {
+                return;
+            };
+            if s.take_aboard_place {
+                s.take_aboard_place = false;
+                s.aboard_place = Some(chain.clone());
+            }
+            // Unknown inside (a channel read from an older log): not claimed.
+            s.aboard = s
+                .aboard_place
+                .as_ref()
+                .is_some_and(|inside| inside == chain)
+                .then_some(ship);
+        }
+        // Out in space.
+        Some(Activity::Eva) => s.aboard = None,
+        // At a seat: the next place on foot is inside.
+        Some(_) => {
+            s.aboard = Some(ship);
+            s.take_aboard_place = true;
+        }
+        None => {}
+    }
+}
+
+/// A log event this recent happened now, not in an older part of the log.
+const FRESH_EVENT: Duration = Duration::from_secs(30);
+
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
 }
@@ -372,6 +437,7 @@ impl Core {
     fn set_paths(&mut self, paths: Option<GamePaths>) {
         let Some(paths) = paths else { return };
         self.state.channel = Some(paths.channel.clone());
+        self.state.game_version = crate::process::game_version(&paths.game_log);
         self.log_health = SourceHealth::Ok;
         if let Some(g) = &mut self.game {
             g.tailer = Some(LogTailer::new(paths.game_log.clone()));
@@ -418,15 +484,17 @@ impl Core {
             Ok(out) => {
                 self.log_health = SourceHealth::Ok;
                 if out.reset {
-                    let (running, start, channel) = (
+                    let (running, start, channel, version) = (
                         self.state.game_running,
                         self.state.session_start,
                         self.state.channel.take(),
+                        self.state.game_version.take(),
                     );
                     self.state.reset_session();
                     self.state.game_running = running;
                     self.state.session_start = start;
                     self.state.channel = channel;
+                    self.state.game_version = version;
                     // The old port is stale along with the old log.
                     self.port = None;
                     if let Some(t) = &self.telemetry {
@@ -436,7 +504,13 @@ impl Core {
                 }
                 for line in &out.lines {
                     if let Some(ev) = self.rules.match_line(line) {
-                        self.on_log_event(ev);
+                        // When it happened, not when it was read: the whole log
+                        // is read again after an app restart.
+                        let now = SystemTime::now();
+                        let at = crate::log::line_time(line)
+                            .unwrap_or(now)
+                            .clamp(started.min(now), now);
+                        self.on_log_event(ev, at);
                     }
                 }
             }
@@ -444,11 +518,12 @@ impl Core {
         }
     }
 
-    fn on_log_event(&mut self, ev: LogEvent) {
+    /// `at`: when the event happened (time of its log line).
+    fn on_log_event(&mut self, ev: LogEvent, at: SystemTime) {
         let now = Instant::now();
         let s = &mut self.state;
         match ev {
-            LogEvent::LoadingScreenOpened => s.loading_since = Some(SystemTime::now()),
+            LogEvent::LoadingScreenOpened => s.loading_since = Some(at),
             LogEvent::LoadingScreenClosed { map } => {
                 s.loading_since = None;
                 if map.starts_with("Frontend") {
@@ -457,6 +532,7 @@ impl Core {
                     crate::state::set(&mut s.system, None, Source::Log, now);
                     crate::state::set(&mut s.zone, None, Source::Log, now);
                     crate::state::set(&mut s.quantum, None, Source::Log, now);
+                    crate::state::set(&mut s.body, None, Source::Log, now);
                     crate::state::set(&mut s.region, None, Source::Log, now);
                     crate::state::set(&mut s.flight, None, Source::Log, now);
                     s.last_jurisdiction = None;
@@ -465,6 +541,10 @@ impl Core {
                     s.place = None;
                     s.sim_mode = None;
                     s.sim_map = None;
+                    s.aboard = None;
+                    s.ship_channel = None;
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
                 } else if let Some(code) = sim_map_code(&map) {
                     s.sim_map = Some(
                         self.data
@@ -525,15 +605,15 @@ impl Core {
                     return;
                 };
                 if victim == me {
-                    s.mark_dead(SystemTime::now());
+                    s.mark_dead(at);
                 } else if killer == me {
                     s.kills += 1;
                 }
             }
-            LogEvent::LocalDeath => s.mark_dead(SystemTime::now()),
+            LogEvent::LocalDeath => s.mark_dead(at),
             LogEvent::ActorDead { victim } => {
                 if s.handle.as_ref().is_some_and(|h| h.value == victim) {
-                    s.mark_dead(SystemTime::now());
+                    s.mark_dead(at);
                 }
             }
             LogEvent::ContractAccepted { mission } => {
@@ -544,27 +624,7 @@ impl Core {
             LogEvent::ContractEnded { mission } => {
                 s.contracts.remove(&mission);
             }
-            LogEvent::GameRules { rules } => {
-                if rules.starts_with("SC_") {
-                    s.sim_map = None;
-                }
-                let previous = s.sim_mode.take();
-                s.sim_mode = if rules.starts_with("SC_") {
-                    None
-                } else {
-                    Some(
-                        self.data
-                            .game_modes
-                            .get(&rules)
-                            .cloned()
-                            .unwrap_or_else(|| mode_label(&rules)),
-                    )
-                };
-                // A new mode starts with a new life.
-                if s.sim_mode != previous {
-                    s.life = None;
-                }
-            }
+            LogEvent::GameRules { rules } => apply_game_rules(s, &self.data, &rules),
             LogEvent::InventoryLocation { location } => {
                 let lower = location.to_lowercase();
                 s.in_prison = self
@@ -580,12 +640,41 @@ impl Core {
                         .unwrap_or_else(|| place_label(&location))
                 });
             }
-            LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
-            LogEvent::LocalRespawning => s.mark_respawning(SystemTime::now()),
+            LogEvent::LocalDowned => s.mark_downed(at),
+            LogEvent::LocalRespawning => s.mark_respawning(at),
             LogEvent::LocalSpawned => {
                 // Respawn: new life, and the game will report the location again.
                 s.life = None;
                 s.place = None;
+                s.aboard = None;
+                s.ship_channel = None;
+                s.aboard_place = None;
+                s.take_aboard_place = false;
+            }
+            // Only a channel named after a known ship: other channels
+            // could share the shape.
+            LogEvent::ShipChannelJoined { ship } => {
+                if let Some(class) = self.data.ship_by_channel(&ship) {
+                    s.aboard = Some(class.to_string());
+                    s.ship_channel = Some(class.to_string());
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
+                    // Read again from an older log, it says nothing of where
+                    // the player is now.
+                    let fresh = SystemTime::now()
+                        .duration_since(at)
+                        .map_or(true, |d| d < FRESH_EVENT);
+                    s.take_aboard_place = fresh;
+                }
+            }
+            LogEvent::ShipChannelLeft { ship } => {
+                let left = self.data.ship_by_channel(&ship);
+                if left.is_none() || s.ship_channel.as_deref() == left {
+                    s.aboard = None;
+                    s.ship_channel = None;
+                    s.aboard_place = None;
+                    s.take_aboard_place = false;
+                }
             }
             LogEvent::LocalHealed => {
                 if s.life.is_some_and(|l| l.kind == crate::state::Life::Downed) {
@@ -608,9 +697,18 @@ impl Core {
     fn on_telemetry(&mut self, ev: TelemetryEvent) {
         match ev {
             TelemetryEvent::Connected(_) => self.telemetry_health = SourceHealth::Ok,
-            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(snap),
+            TelemetryEvent::Snapshot(snap) => self.apply_snapshot(*snap),
             TelemetryEvent::Disconnected(_) => {
                 self.telemetry_health = SourceHealth::Waiting("telemetry.disconnected".into());
+                self.state.clear_source(Source::Telemetry);
+            }
+            TelemetryEvent::Rejected { had_passphrase } => {
+                let key = if had_passphrase {
+                    "telemetry.bad_passphrase"
+                } else {
+                    "telemetry.no_passphrase"
+                };
+                self.telemetry_health = SourceHealth::Waiting(key.into());
                 self.state.clear_source(Source::Telemetry);
             }
         }
@@ -638,6 +736,68 @@ impl Core {
         let quantum = snap.quantum.map(|q| q.continued(prev, SystemTime::now()));
         set(&mut s.quantum, quantum, Source::Telemetry, now);
         set(&mut s.flight, snap.flight, Source::Telemetry, now);
+        set(&mut s.body, snap.body, Source::Telemetry, now);
+        set(&mut s.operator, snap.operator, Source::Telemetry, now);
+        set(
+            &mut s.vehicle_status,
+            snap.vehicle_status,
+            Source::Telemetry,
+            now,
+        );
+        set(&mut s.contract, snap.contract, Source::Telemetry, now);
+        set(&mut s.crime_stat, snap.crime_stat, Source::Telemetry, now);
+        if let Some(name) = snap.player_name {
+            set(&mut s.handle, Some(name), Source::Telemetry, now);
+        }
+        // The game's own place: its jurisdiction and armistice zone take
+        // over from the log's notifications.
+        if let Some(loc) = &snap.location {
+            if let Some(j) = &loc.jurisdiction {
+                s.last_jurisdiction = Some(j.clone());
+            }
+            let zone = if loc.armistice {
+                Some(Zone::Armistice)
+            } else {
+                loc.jurisdiction.clone().map(Zone::Jurisdiction)
+            };
+            if zone.is_some() {
+                set(&mut s.zone, zone, Source::Telemetry, now);
+            }
+        }
+        track_aboard(s, snap.activity, snap.location.as_ref());
+        set(&mut s.location, snap.location, Source::Telemetry, now);
+        match snap.game_state {
+            Some(GameState::FrontEnd) => {
+                s.loading_since = None;
+                set(
+                    &mut s.mode,
+                    Some(GameMode::MainMenu),
+                    Source::Telemetry,
+                    now,
+                );
+            }
+            Some(GameState::Loading) => {
+                s.loading_since.get_or_insert_with(SystemTime::now);
+            }
+            Some(GameState::InGame) => {
+                s.loading_since = None;
+                set(
+                    &mut s.mode,
+                    Some(GameMode::Universe),
+                    Source::Telemetry,
+                    now,
+                );
+            }
+            None => {}
+        }
+        // Only the rules' known shapes: anything else is not understood.
+        if let Some(rules) = snap
+            .game_mode
+            .filter(|r| r.starts_with("SC_") || r.starts_with("EA_"))
+        {
+            apply_game_rules(s, &self.data, &rules);
+        }
+        let was_dead = s.is_dead();
         match snap.vitals {
             Some(Vitals::Dead) => s.mark_dead(SystemTime::now()),
             // Health back: the player respawned, even without a respawn event.
@@ -650,6 +810,9 @@ impl Core {
                 GameSignal::Downed => s.mark_downed(SystemTime::now()),
                 GameSignal::Spawned => s.life = None,
             }
+        }
+        if !was_dead && s.is_dead() && snap.out_of_oxygen {
+            s.death_cause = Some(DeathCause::Suffocation);
         }
         if self.settings.show_uec {
             set(&mut s.uec, snap.uec_balance, Source::Telemetry, now);
@@ -676,6 +839,7 @@ impl Core {
             pool,
             self.data.telemetry_paths.clone(),
             self.read_uec_tx.subscribe(),
+            Some(passphrase::profile_attributes(&paths.user_cfg)),
             ev_tx,
         );
         self.telemetry = Some(Telemetry { task, port_tx });
@@ -763,6 +927,70 @@ mod tests {
     use super::*;
     use std::fs;
     use std::sync::{Arc, Mutex};
+
+    fn place(chain: &[&str]) -> Location {
+        Location {
+            chain: chain.iter().map(|s| s.to_string()).collect(),
+            jurisdiction: None,
+            armistice: false,
+        }
+    }
+
+    #[test]
+    fn walking_out_of_a_landed_ship_ends_aboard() {
+        let corsair = || Some("DRAK_Corsair".to_string());
+        let inside = place(&["Nyx System"]);
+        let outside = place(&["Nyx System", "Nyx", "Nyx I"]);
+        let mut s = PlayerState {
+            ship_channel: corsair(),
+            aboard: corsair(),
+            ..PlayerState::default()
+        };
+        // At the controls, then up and walking inside the ship.
+        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+        // Out on Nyx I: the channel stays, the place changes.
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        assert_eq!(s.aboard, None);
+        // Back inside.
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+        // Out in space.
+        track_aboard(&mut s, Some(Activity::Eva), Some(&inside));
+        assert_eq!(s.aboard, None);
+    }
+
+    #[test]
+    fn an_old_ship_channel_is_not_claimed_until_a_seat() {
+        let corsair = || Some("DRAK_Corsair".to_string());
+        // Channel read again from an older part of the log: where is the player?
+        let mut s = PlayerState {
+            ship_channel: corsair(),
+            aboard: corsair(),
+            ..PlayerState::default()
+        };
+        let outside = place(&["Nyx System", "Nyx", "Nyx I"]);
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        assert_eq!(s.aboard, None);
+        // A seat settles it.
+        let inside = place(&["Nyx System"]);
+        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        assert_eq!(s.aboard, corsair());
+    }
+
+    #[test]
+    fn no_ship_channel_no_aboard() {
+        let mut s = PlayerState::default();
+        track_aboard(
+            &mut s,
+            Some(Activity::Landed),
+            Some(&place(&["Nyx System"])),
+        );
+        assert_eq!(s.aboard, None);
+    }
 
     type ProbeCell = Arc<Mutex<Option<(PathBuf, SystemTime)>>>;
 
@@ -944,8 +1172,7 @@ mod tests {
         let mut f = start(&format!("{JOIN}{STANTON}{MT}{INCAP}"), settings);
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
-                p.details.as_deref() == Some("Downed")
-                    && p.state.as_deref() == Some("Stanton · microTech")
+                p.details.as_deref() == Some("Downed") && p.state.as_deref() == Some("microTech")
             })
         })
         .await;
@@ -954,15 +1181,32 @@ mod tests {
             std::io::Write::write_all(&mut log, text.as_bytes()).unwrap();
         };
         append(&format!("{SPAWN}{ENTER}{MT}"));
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · Armistice zone")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         append(INV);
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · New Babbage")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "New Babbage")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    /// App restarted long after a downed: the log is read again, but the
+    /// downed is dated by its line, so it has long expired.
+    #[tokio::test]
+    async fn old_downed_read_again_has_expired() {
+        const MT: &str = "<2026-12-08T15:02:26.875Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [25] to queue.\n";
+        const INCAP: &str = "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue.\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let started = crate::log::line_time("<2026-12-08T15:00:00.000Z>").unwrap();
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}{MT}{INCAP}"),
+            settings,
+            started,
+            None,
+        );
+        let st = wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
+        // The session timer runs from the game's start, not the app's.
+        assert_eq!(st.presence.unwrap().start, Some(started));
         f.handle.take().unwrap().shutdown();
     }
 
@@ -991,7 +1235,7 @@ mod tests {
         .await;
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, MT.as_bytes()).unwrap();
-        wait_for(&mut f.status, |s| state_is(s, "Stanton · microTech")).await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         f.handle.take().unwrap().shutdown();
     }
 
@@ -1005,10 +1249,7 @@ mod tests {
             ..Settings::default_fr()
         };
         let mut f = start(&format!("{JOIN}{STANTON}{MT}"), settings);
-        wait_for(&mut f.status, |s| {
-            state_is(s, "Stanton · microTech · US East")
-        })
-        .await;
+        wait_for(&mut f.status, |s| state_is(s, "microTech · US East")).await;
         let mut log = fs::OpenOptions::new().append(true).open(&f.log).unwrap();
         std::io::Write::write_all(&mut log, MENU.as_bytes()).unwrap();
         wait_for(&mut f.status, |s| {
@@ -1060,7 +1301,7 @@ mod tests {
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
                 p.details.as_deref() == Some("In prison · On a contract")
-                    && p.state.as_deref() == Some("Stanton · K/D 1/1")
+                    && p.state.as_deref() == Some("Stanton · K1/D1")
             })
         })
         .await;
@@ -1072,7 +1313,7 @@ mod tests {
         wait_for(&mut f.status, |s| {
             s.presence.as_ref().is_some_and(|p| {
                 p.details.as_deref() == Some("Arena Commander · Free Flight")
-                    && p.state.as_deref() == Some("The Good Doctor · K/D 1/1")
+                    && p.state.as_deref() == Some("The Good Doctor · K1/D1")
             })
         })
         .await;

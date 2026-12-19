@@ -2,13 +2,10 @@
 
 *[English version](README.md)*
 
-> [!WARNING]
-> **Accès anticipé.** L'application fonctionne, mais attends-toi à quelques imperfections. La télémétrie du jeu n'est pas disponible dans les builds récents : pour l'instant, l'application s'appuie surtout sur `Game.log`. Voir [Ce qu'elle affiche](#ce-quelle-affiche) pour ce que ça implique. Bugs et idées sont les bienvenus dans les [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
-
-Une application communautaire et open source (MIT) qui affiche ce que tu fais dans Star Citizen dans ton statut Discord.
+Une application gratuite et open source (MIT) qui affiche ta session Star Citizen dans ton statut Discord : où tu es, ce que tu pilotes et ce que tu fais, mis à jour pendant que tu joues. Elle est faite par un joueur, pour les joueurs, et elle est encore jeune : bugs et idées sont les bienvenus dans les [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
 
 <p align="center">
-  <img src="docs/presence.gif" alt="Une carte de profil Discord dont le statut Star Citizen change : menu principal, à pied sur Hurston, aux commandes d'un Perseus en saut quantique, mort en Arena Commander" width="640">
+  <img src="docs/presence.gif" alt="Une carte de profil Discord dont le statut Star Citizen change : menu principal, à pied à Levski, aux commandes d'un Corsair en saut quantique avec compte à rebours, atterrissage sur Nyx I en mode VTOL, minage à Aberdeen, puis mort par manque d'oxygène" width="640">
 </p>
 
 <p align="center">
@@ -26,25 +23,31 @@ Une application communautaire et open source (MIT) qui affiche ce que tu fais da
 >
 > L'application lit le fichier `Game.log` et la télémétrie locale que le jeu expose. Le seul fichier du jeu qu'elle modifie est `user.cfg`, pour activer cette télémétrie. Elle ne lit pas la mémoire du jeu, n'injecte rien et n'installe aucun hook. Utilisation à tes risques.
 
-## Ce qu'elle affiche
+## Ce que voient tes amis
 
-Avec `Game.log` seul, ce qui fonctionne aujourd'hui :
+Depuis Star Citizen 5.0, le jeu partage beaucoup d'informations sur ta session par sa télémétrie locale, et l'application en utilise presque tout.
 
-- le système stellaire, la zone (zone d'armistice ou juridiction) et la région du serveur ;
-- le menu principal, les modes Arena Commander et Star Marine, et la durée de session ;
-- si tu es à terre ou mort, ton contrat en cours et si tu es en prison ;
-- ton pseudo RSI, et en option tes kills et morts de la session.
+D'abord, où tu es : le système, la planète ou la lune, la ville ou la station, avec une photo du lieu quand il y en a une. Dans l'espace, où le jeu ne nomme pas de lieu, la petite image affiche le logo de la juridiction où tu te trouves (People's Alliance, UEE, Hurston, Crusader, ArcCorp ou microTech), et la marque du vaisseau en zone non gouvernée.
 
-Avec la télémétrie du jeu, dès qu'un build la propose de nouveau (voir [Télémétrie](#télémétrie-optionnelle)) :
+Ensuite, ce que tu fais :
 
-- si tu es en vol, à pied ou en EVA ;
-- ton vaisseau et ton rôle à bord ;
-- la phase de vol (espace, atmosphère, atterrissage, posé) et le saut quantique. Le jeu 5.0 ajoute la destination et un compte à rebours à la télémétrie : l'application les lit, mais ils n'ont pas encore pu être testés en jeu ;
-- en option, ton solde d'aUEC.
+- à pied, en EVA, en vol, posé, au volant d'un véhicule, ou debout dans ton vaisseau ;
+- ton vaisseau, avec sa photo, et ton poste à bord : pilote, copilote, artilleur, tourelle ou équipage ;
+- le saut quantique, avec la destination, la longueur du saut et un compte à rebours jusqu'à l'arrivée ;
+- l'atterrissage, avec le mode VTOL et ton altitude pendant la descente ;
+- le travail de ton vaisseau : minage, récupération, scan ou ravitaillement ;
+- « En combat » quand ton vaisseau est touché ou verrouillé par un missile (sortir les armes ne suffit pas) ;
+- à terre ou mort, depuis quand, et la cause quand le jeu la donne, comme le manque d'oxygène ;
+- ton contrat suivi avec ses objectifs et son échéance, ton CrimeStat, et la prison ;
+- le menu principal avec le canal et la version du jeu (`LIVE 5.0`, `PTU 5.0`), ainsi qu'Arena Commander et Star Marine.
 
-La présence peut aussi afficher deux boutons : ton profil RSI (en option) et la page de ton organisation. Sans lien d'organisation, le second bouton mène à la page GitHub du projet.
+Si tu le veux, la carte peut aussi afficher tes kills et tes morts de la session (`K3/D1`) et ton solde d'aUEC. Survole les images sur Discord pour en voir plus : le chemin complet du lieu et, pour ton vaisseau, son mode, sa vitesse, son carburant, sa coque et ses boucliers.
 
-Chaque information s'active ou se désactive dans l'onglet **Réglages**, avec un aperçu du résultat.
+Deux boutons s'affichent sous la carte : ton profil RSI, qui porte ton solde d'aUEC quand il tient dedans, et la page de ton organisation. Sans lien d'organisation, le second bouton mène ici.
+
+Sans télémétrie (désactivée, ou un build plus ancien du jeu), l'application se rabat sur `Game.log`. Tu gardes le système et la zone, la région du serveur, le menu principal et les modes de jeu, à terre ou mort, ton contrat, la prison, ton pseudo, et tes kills et tes morts.
+
+Chaque information a son propre interrupteur dans l'onglet **Réglages**, avec un aperçu de la carte en direct.
 
 <p align="center">
   <img src="docs/screenshot-app.fr.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">
@@ -58,16 +61,22 @@ Chaque information s'active ou se désactive dans l'onglet **Réglages**, avec u
 
 L'application cherche les mises à jour au démarrage, puis toutes les 6 heures, et propose de les installer. Tu peux aussi vérifier à tout moment dans **Réglages**, section **Mises à jour**.
 
-## Télémétrie (optionnelle)
+## Activer la télémétrie
 
-Sans télémétrie, l'application ne lit que `Game.log`, et tu obtiens la liste ci-dessus sans la partie télémétrie.
+L'application fonctionne avec `Game.log` seul, mais l'essentiel de ce qui précède vient de la télémétrie : ça vaut bien deux minutes.
 
-Pour avoir le reste, ouvre l'onglet **Télémétrie** et clique sur **Activer**. L'application ajoute quatre clés à `user.cfg` : `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, donc seule ta machine peut s'y connecter), `grpc.client.server.port` et `server.game.telemetry.enabled`. Chaque version du jeu ignore les clés qu'elle ne connaît pas. Relance ensuite le jeu. L'application lit le port réel dans `Game.log`.
+Ouvre l'onglet **Télémétrie** et clique sur **Activer**. L'application ajoute quatre clés à `user.cfg` : `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, donc seule ta machine peut s'y connecter), `grpc.client.server.port` et `server.game.telemetry.enabled`. Chaque version du jeu ignore les clés qu'elle ne connaît pas. Relance ensuite le jeu. L'application lit le port réel dans `Game.log`.
+
+Dans les options du jeu, active aussi **Game Telemetry** (section FOIP, tout en bas). Le jeu crée alors une passphrase et la garde dans ton profil (`user\client\0\Profiles\default\attributes.xml`). L'application la lit à chaque connexion : tu n'as rien à copier, et une passphrase régénérée est prise en compte toute seule. Laisse **Game Telemetry Actions** désactivé et **Local Services Access** sur **Local Only** : l'application ne fait que lire, et ne déclenche jamais d'action en jeu.
 
 **Désactiver** retire ces lignes ou remet leurs valeurs d'origine. Tes autres modifications de `user.cfg` restent intactes.
 
 > [!NOTE]
-> Les builds récents du jeu ne démarrent aucun serveur de télémétrie, même activée : l'onglet **Diagnostic** affiche alors « Télémétrie indisponible dans ce build du jeu ». L'application se rabat sur `Game.log` et réutilise la télémétrie d'elle-même dès qu'un build la propose.
+> Si un build du jeu ne démarre aucun serveur de télémétrie, l'onglet **Diagnostic** affiche « Télémétrie indisponible dans ce build du jeu ». L'application utilise alors `Game.log` et repasse d'elle-même sur la télémétrie dès que le jeu la propose.
+
+## Pourquoi la carte peut avoir quelques secondes de retard
+
+Discord accepte 5 mises à jour toutes les 20 secondes, et chacune l'oblige à recharger les images de la carte. Trop d'envois d'affilée, et il affiche un « ? » à leur place pendant un moment. L'application envoie donc au plus une mise à jour toutes les 4 secondes, toujours avec l'état le plus récent. Quand seul un nombre change (altitude, solde, kills), elle attend 15 secondes, et une minute entière quand seule une infobulle change. Le Discord de tes amis peut ajouter quelques secondes par-dessus.
 
 ## Désinstallation
 
@@ -89,7 +98,7 @@ Si tu as déjà désinstallé, voici tout ce qui peut rester :
 
 - L'application n'affiche ni ne conserve jamais le shard ou l'adresse du serveur.
 - Le solde d'aUEC n'apparaît que si tu coches son option, désactivée par défaut. Garde en tête que ton profil Discord est public.
-- L'application ne communique qu'avec le client Discord local et avec GitHub, pour ses mises à jour et ses données (règles du log, vaisseaux, liste d'images). Discord charge aussi les images de la présence depuis GitHub.
+- L'application ne communique qu'avec le client Discord local et avec GitHub, pour ses mises à jour et ses données (règles du log, vaisseaux, liste d'images). Discord charge les images de la carte depuis ce dépôt, via le CDN jsDelivr.
 
 ## Linux
 
@@ -97,10 +106,10 @@ Windows est la plateforme principale ; Linux est pris en charge au mieux (AppIma
 
 ## Contribuer
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md) (en anglais) pour corriger une règle du log, ajouter un vaisseau ou lancer les tests.
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) (en anglais) pour corriger une règle du log, ajouter un vaisseau ou lancer les tests. Un vaisseau absent de la carte, ou une photo que tu préfères, c'est une bonne première contribution.
 
 ## Licence
 
 Le code et les fichiers propres au projet sont sous licence [MIT](LICENSE).
 
-La licence ne couvre pas le contenu Star Citizen : les images de [`assets/game/`](assets/game/README.md) (vaisseaux, planètes, logos de constructeurs, logo Star Citizen et une capture en jeu) et les logos de `assets/fankit/` appartiennent à Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd. ou à leurs propriétaires respectifs, et sont utilisés dans le cadre du Fankit Agreement. Les images issues du [Star Citizen Wiki](https://starcitizen.tools) sont aussi sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), tout comme leurs versions adaptées ici ; chacune est créditée dans [assets/game/CREDITS.md](assets/game/CREDITS.md). Les noms de Star Citizen, des vaisseaux et le reste du contenu du jeu leur appartiennent aussi.
+La licence ne couvre pas le contenu Star Citizen : les images de [`assets/game/`](assets/game/README.md) (vaisseaux, lieux, planètes, logos de constructeurs et de juridictions, logo Star Citizen et une capture en jeu) et les logos de `assets/fankit/` appartiennent à Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd. ou à leurs propriétaires respectifs, et sont utilisés dans le cadre du Fankit Agreement. Les images issues du [Star Citizen Wiki](https://starcitizen.tools) sont aussi sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), tout comme leurs versions adaptées ici ; chacune est créditée dans [assets/game/CREDITS.md](assets/game/CREDITS.md). Les noms de Star Citizen, des vaisseaux et le reste du contenu du jeu leur appartiennent aussi.

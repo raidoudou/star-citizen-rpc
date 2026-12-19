@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Rich Presence Cropper</title>
+  <!-- App icon for 16-32 px: the small-size cut, larger on the tile, wings lightened to stay visible. -->
+  <rect width="256" height="256" rx="48" fill="#12151f"/>
+  <g transform="translate(19.2 19.2) scale(0.85)">
+    <path fill="#b4bdd6" d="M48 76H8V180H48V156H32V100H48Z M208 76H248V180H208V156H224V100H208Z"/>
+    <path fill="#6ea8ff" d="M64 64H192V192H64Z"/>
+  </g>
+</svg>

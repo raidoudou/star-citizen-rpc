@@ -19,7 +19,10 @@
     "show_flight",
     "show_life",
     "show_contract",
+    "show_contract_details",
     "show_prison",
+    "show_crime_stat",
+    "show_vehicle_stats",
     "show_session_time",
     "show_region",
     "show_handle",
@@ -34,6 +37,9 @@
     "show_role",
     "show_quantum",
     "show_flight",
+    "show_contract_details",
+    "show_crime_stat",
+    "show_vehicle_stats",
     "show_uec",
   ]);
 

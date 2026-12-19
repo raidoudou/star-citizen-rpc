@@ -28,6 +28,8 @@ pub enum LogEvent {
     LocalSpawned,
     LocalHealed,
     TelemetryUnavailable,
+    ShipChannelJoined { ship: String },
+    ShipChannelLeft { ship: String },
 }
 
 #[derive(Debug)]
@@ -61,6 +63,7 @@ impl LogRules {
         let (kind, caps) = self
             .rules
             .iter()
+            .filter(|(kind, _)| *kind != LogEventKind::Unknown)
             .find_map(|(kind, re)| re.captures(line).map(|c| (*kind, c)))?;
         let group = |name: &str| caps.name(name).map(|m| m.as_str().to_string());
         Some(match kind {
@@ -107,6 +110,13 @@ impl LogRules {
             LogEventKind::LocalSpawned => LogEvent::LocalSpawned,
             LogEventKind::LocalHealed => LogEvent::LocalHealed,
             LogEventKind::TelemetryUnavailable => LogEvent::TelemetryUnavailable,
+            LogEventKind::ShipChannelJoined => LogEvent::ShipChannelJoined {
+                ship: group("ship")?,
+            },
+            LogEventKind::ShipChannelLeft => LogEvent::ShipChannelLeft {
+                ship: group("ship")?,
+            },
+            LogEventKind::Unknown => return None,
         })
     }
 }
@@ -225,12 +235,17 @@ mod tests {
                 ActorDead { victim: "raidstone".into() },
             ),
             (
-                "<2026-12-08T15:39:45.591Z> [Notice] <Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_926072558587 - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name 'Body_ItemPort'".into(),
-                LocalRespawning,
-            ),
-            (
                 "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!".into(),
                 LocalSpawned,
+            ),
+            // Lines captured in game (5.0 PTU, 2026-12-19): boarding and leaving a ship.
+            (
+                "<2026-12-19T00:54:50.026Z> [Notice] <SHUDEvent_OnNotification> Added notification \"You have joined channel 'Drake Corsair : raidstone'.".into(),
+                ShipChannelJoined { ship: "Drake Corsair".into() },
+            ),
+            (
+                "<2026-12-19T01:00:23.757Z> [Notice] <SHUDEvent_OnNotification> Added notification \"You have left the channel 'Drake Corsair : raidstone'.".into(),
+                ShipChannelLeft { ship: "Drake Corsair".into() },
             ),
             (
                 "<2026-12-08T15:12:25.099Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Medical Bed: The bed has restored your health and reset your BDL. Use the Treatment tab to heal injuries (depending on tier), and the Medication tab for dosage.\" [35] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]".into(),
@@ -266,6 +281,19 @@ mod tests {
             None
         );
         assert_eq!(r.match_line(""), None);
+        // A rule of an event type this app does not know is skipped.
+        let defs: Vec<RuleDef> = serde_json::from_str(
+            r#"[{"id": "future", "event": "something_new", "pattern": "hi"}]"#,
+        )
+        .unwrap();
+        let future = LogRules::compile(&defs).unwrap();
+        assert_eq!(future.match_line("hi"), None);
+        // Corpse cleanup: the game logs it for anyone's corpse nearby (5.0
+        // PTU: other players'), never saying whose, so it is no death.
+        assert_eq!(
+            r.match_line("<2026-12-19T00:22:35.673Z> [Notice] <Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_902296993506 - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name 'Body_ItemPort', Class GUID: 'dbaa8a7d-755f-4104-8b24-7b58fd1e76f6', KeptId: '902296993506' [Team_CoreGameplayFeatures][Unknown]"),
+            None
+        );
     }
 
     #[test]

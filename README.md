@@ -2,13 +2,10 @@
 
 *[Version française](README.fr.md)*
 
-> [!WARNING]
-> **Early access.** The app works, but expect rough edges. The game's telemetry is currently not available in recent builds, so for now the app mostly relies on `Game.log`: see [What it shows](#what-it-shows) for what that means. Bugs and ideas are welcome in the [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
-
-A community, open-source (MIT) app that shows what you are doing in Star Citizen in your Discord status.
+A free, open-source (MIT) app that puts your Star Citizen session in your Discord status: where you are, what you fly and what you're up to, updated as you play. It's made by a player, for players, and it's still young, so bugs and ideas are welcome in the [issues](https://github.com/raidoudou/star-citizen-rpc/issues).
 
 <p align="center">
-  <img src="docs/presence.gif" alt="A Discord profile card whose Star Citizen status changes: main menu, on foot on Hurston, piloting a Perseus in quantum travel, dead in Arena Commander" width="640">
+  <img src="docs/presence.gif" alt="A Discord profile card whose Star Citizen status changes: main menu, on foot at Levski, piloting a Corsair in quantum travel with a countdown, landing on Nyx I in VTOL mode, mining at Aberdeen, then dead from lack of oxygen" width="640">
 </p>
 
 <p align="center">
@@ -26,25 +23,31 @@ A community, open-source (MIT) app that shows what you are doing in Star Citizen
 >
 > The app reads the `Game.log` file and the local telemetry the game exposes, and the only game file it changes is `user.cfg`, to turn that telemetry on. It does not read game memory, inject anything or install hooks. Use it at your own risk.
 
-## What it shows
+## What your friends see
 
-From `Game.log` alone, which works today:
+Since Star Citizen 5.0, the game shares a lot about your session through its local telemetry, and the app uses nearly all of it.
 
-- the star system, the zone (armistice zone or jurisdiction) and the server region;
-- the main menu, Arena Commander and Star Marine modes, and the session time;
-- whether you are downed or dead, your active contract and whether you are in prison;
-- your RSI handle, and optionally your session kills and deaths.
+Where you are comes first: the system, the planet or moon, and the city or station, with a photo of the place when there is one. Out in space, where the game names no place, the small image shows the logo of the jurisdiction you're in (People's Alliance, UEE, Hurston, Crusader, ArcCorp or microTech), and the ship's brand in ungoverned space.
 
-With the game's telemetry, once a game build offers it again (see [Telemetry](#telemetry-optional)):
+Then what you're doing:
 
-- whether you are flying, on foot or in EVA;
-- your ship and crew role;
-- the flight phase (in space, in atmosphere, landing, landed) and quantum travel. Game 5.0 adds the destination and a countdown to the telemetry: the app reads them, but they could not be tested in game yet;
-- optionally your aUEC balance.
+- on foot, in EVA, flying, landed, driving a ground vehicle, or walking around inside your ship;
+- your ship, with its photo, and your post aboard: pilot, co-pilot, gunner, turret or crew;
+- quantum travel, with the destination, the length of the jump and a countdown to arrival;
+- landing, with VTOL mode and your altitude as you come down;
+- your ship's work: mining, salvage, scanning or refueling;
+- "In combat" when your ship is hit or locked by a missile (weapons out on their own don't count);
+- downed or dead, since when, and the cause when the game gives one, like running out of oxygen;
+- your tracked contract with its objectives and deadline, your CrimeStat, and prison;
+- the main menu with the channel and game version (`LIVE 5.0`, `PTU 5.0`), plus Arena Commander and Star Marine.
 
-The presence can also show two buttons: your RSI profile (optional) and your organization's page. Without an organization link, the second button leads to this project's GitHub page.
+If you want them, the card can also show your kills and deaths for the session (`K3/D1`) and your aUEC balance. Hover the images on Discord for more: the full path of the place, and for your ship its master mode, speed, fuel, hull and shields.
 
-You can turn each piece of information on or off in the **Settings** tab, and the app shows a preview of the result.
+Two buttons sit under the card: your RSI profile, which carries your aUEC balance when it fits, and your organization's page. Without an organization link, the second button leads here.
+
+Without telemetry (turned off, or an older game build), the app falls back on `Game.log`. You still get the system and zone, the server region, the main menu and game modes, downed or dead, your contract, prison, your handle and your kills and deaths.
+
+Every piece of information has its own switch in the **Settings** tab, with a live preview of the card.
 
 <p align="center">
   <img src="docs/screenshot-app.png" alt="The app's Settings tab, with the Discord preview at the top and the list of information to show" width="380">
@@ -58,16 +61,22 @@ You can turn each piece of information on or off in the **Settings** tab, and th
 
 The app checks for updates when it starts, then every 6 hours, and offers to install them. You can also check at any time from **Settings**, under **Updates**.
 
-## Telemetry (optional)
+## Turning on telemetry
 
-Without telemetry the app only reads `Game.log`, and you get the list above minus the telemetry part.
+The app works with `Game.log` alone, but most of what's above comes from telemetry, so it's worth the two minutes.
 
-To get the rest, open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
+Open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
+
+In the game options, turn on **Game Telemetry** too (FOIP section, at the bottom). The game then makes a passphrase and keeps it in your profile (`user\client\0\Profiles\default\attributes.xml`). The app reads it on every connection, so there is nothing to copy, and a regenerated passphrase is picked up on its own. Leave **Game Telemetry Actions** off and **Local Services Access** on **Local Only**: the app only reads, and never triggers anything in game.
 
 **Disable** removes these lines or puts back their original values. Your other `user.cfg` edits stay as they are.
 
 > [!NOTE]
-> Recent game builds start no telemetry server, even with it enabled: the **Diagnostics** tab then says "Telemetry is not available in this game build". The app falls back on `Game.log`, and uses the telemetry again on its own once a game build offers it.
+> If a game build starts no telemetry server, the **Diagnostics** tab says "Telemetry is not available in this game build". The app then uses `Game.log` and switches back to telemetry on its own once the game offers it.
+
+## Why the card can lag a few seconds
+
+Discord accepts 5 updates every 20 seconds, and each one makes it fetch the card's images again. Send too many in a row and it shows a "?" in their place for a while. So the app sends at most one update every 4 seconds and always sends the latest state. When only a number changed (altitude, balance, kills), it waits 15 seconds, and a whole minute when only a tooltip changed. Your friends' Discord can add a few seconds on top of that.
 
 ## Uninstalling
 
@@ -89,7 +98,7 @@ If you have already uninstalled, at most this is left behind:
 
 - The app never shows or stores the shard or the server address.
 - The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
-- The app only talks to the local Discord client and to GitHub, for app updates and for its data (log rules, ships, image list). Discord loads the presence images from GitHub too.
+- The app only talks to the local Discord client and to GitHub, for app updates and for its data (log rules, ships, image list). Discord loads the card's images from this repository, through the jsDelivr CDN.
 
 ## Linux
 
@@ -97,10 +106,10 @@ Windows is the main platform; Linux support is best effort (AppImage and `.deb`)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to fix a log rule, add a ship or run the tests.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to fix a log rule, add a ship or run the tests. A ship missing from the card, or a photo you like better, makes a good first contribution.
 
 ## License
 
 The code and the project's own files are under the [MIT](LICENSE) license.
 
-The license does not cover Star Citizen material: the images in [`assets/game/`](assets/game/README.md) (ships, planets, manufacturer logos, the Star Citizen logo and an in-game screenshot) and the logos in `assets/fankit/` are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners, and are used under the Fankit Agreement. Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), like their adapted versions here; each one is credited in [assets/game/CREDITS.md](assets/game/CREDITS.md). Star Citizen names, ship names and other game content are theirs too.
+The license does not cover Star Citizen material: the images in [`assets/game/`](assets/game/README.md) (ships, places, planets, manufacturer and jurisdiction logos, the Star Citizen logo and an in-game screenshot) and the logos in `assets/fankit/` are the property of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. or of their respective owners, and are used under the Fankit Agreement. Images taken from the [Star Citizen Wiki](https://starcitizen.tools) are also under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), like their adapted versions here; each one is credited in [assets/game/CREDITS.md](assets/game/CREDITS.md). Star Citizen names, ship names and other game content are theirs too.

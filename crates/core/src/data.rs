@@ -62,6 +62,15 @@ pub enum LogEventKind {
     LocalHealed,
     /// The game starts no telemetry server: this build does not offer it.
     TelemetryUnavailable,
+    /// The player boards a ship: the game joins them to its channel
+    /// (`Drake Corsair : <owner>`).
+    ShipChannelJoined,
+    /// The player leaves the ship, and its channel.
+    ShipChannelLeft,
+    /// An event type of a newer app: its rules are skipped, so a newer data
+    /// bundle stays usable.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Named groups an event's pattern must contain.
@@ -78,7 +87,9 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
         LogEventKind::GameRules => &["rules"],
         LogEventKind::InventoryLocation => &["location"],
-        LogEventKind::LoadingScreenOpened
+        LogEventKind::ShipChannelJoined | LogEventKind::ShipChannelLeft => &["ship"],
+        LogEventKind::Unknown
+        | LogEventKind::LoadingScreenOpened
         | LogEventKind::ArmisticeEnter
         | LogEventKind::ArmisticeLeave
         | LogEventKind::QuantumArrived
@@ -131,6 +142,61 @@ pub struct TelemetryPaths {
     /// even when the game sends no death event.
     #[serde(default)]
     pub health: Option<String>,
+    /// The actor's place, from the system down (5.0+): a list of messages
+    /// with a `display_name` (`Nyx System`, `Nyx`, `Nyx I`).
+    #[serde(default)]
+    pub location: Option<String>,
+    /// Display name of the jurisdiction the player is in (5.0+).
+    #[serde(default)]
+    pub jurisdiction: Option<String>,
+    /// Whether the player is in an armistice zone (5.0+).
+    #[serde(default)]
+    pub armistice: Option<String>,
+    /// Front end, loading or in game (5.0+).
+    #[serde(default)]
+    pub game_state: Option<String>,
+    /// Game rules of the session (`SC_Default`, `EA_FreeFlight`...), when sent.
+    #[serde(default)]
+    pub game_mode: Option<String>,
+    /// What the player operates: mining, salvage, combat... (5.0+).
+    #[serde(default)]
+    pub operator_mode: Option<String>,
+    /// Details of the tracked contract: `title`, `objectives_completed`,
+    /// `objectives_total`, `ends_at_unix_ms` (5.0+).
+    #[serde(default)]
+    pub contract: Option<String>,
+    #[serde(default)]
+    pub crime_stat: Option<String>,
+    #[serde(default)]
+    pub player_name: Option<String>,
+    /// The actor's oxygen gauge (`current`, `max`): empty at death, the cause.
+    #[serde(default)]
+    pub oxygen: Option<String>,
+    #[serde(default)]
+    pub master_mode: Option<String>,
+    #[serde(default)]
+    pub vtol: Option<String>,
+    #[serde(default)]
+    pub speed: Option<String>,
+    #[serde(default)]
+    pub radar_altitude: Option<String>,
+    /// Fuel and condition, as fractions from 0 to 1.
+    #[serde(default)]
+    pub hydrogen_fuel: Option<String>,
+    #[serde(default)]
+    pub quantum_fuel: Option<String>,
+    #[serde(default)]
+    pub hull: Option<String>,
+    #[serde(default)]
+    pub shields: Option<String>,
+    /// Annunciators: lit when the ship is hit or a missile comes.
+    #[serde(default)]
+    pub hit_warning: Option<String>,
+    #[serde(default)]
+    pub missile_warning: Option<String>,
+    /// Distance left in a quantum jump, in metres.
+    #[serde(default)]
+    pub quantum_distance: Option<String>,
     pub uec_balance: Option<String>,
 }
 
@@ -162,12 +228,18 @@ pub struct Images {
     /// Manufacturer codes (`anvl`), in `manufacturers/`.
     #[serde(default)]
     pub manufacturers: BTreeSet<String>,
-    /// Jurisdictions (`hurston`, `microtech`), in `planets/`.
+    /// Planets and moons (`hurston`, `nyx_i`), in `planets/`.
     #[serde(default)]
     pub planets: BTreeSet<String>,
     /// Generic images (`ship`, `onfoot`, `menu`, `logo`...), in `icons/`.
     #[serde(default)]
     pub icons: BTreeSet<String>,
+    /// Cities and stations (`levski`, `pyro_gateway_nyx`), in `locations/`.
+    #[serde(default)]
+    pub locations: BTreeSet<String>,
+    /// Jurisdiction logos (`peoples_alliance`, `hurston`), in `jurisdictions/`.
+    #[serde(default)]
+    pub jurisdictions: BTreeSet<String>,
 }
 
 impl Images {
@@ -179,6 +251,8 @@ impl Images {
             "manufacturers" => (&self.manufacturers, "png"),
             "planets" => (&self.planets, "png"),
             "icons" => (&self.icons, "png"),
+            "locations" => (&self.locations, "jpg"),
+            "jurisdictions" => (&self.jurisdictions, "png"),
             _ => return None,
         };
         list.contains(key)
@@ -199,9 +273,74 @@ impl Images {
     }
 }
 
+impl Images {
+    /// Picture of a place shown by the game (`Levski`, `HUR-L1 Green Glade
+    /// Station`, `Daymar`): a city or station photo, else a planet or moon.
+    /// A gateway's photo carries its system (`pyro_gateway_nyx`); a numbered
+    /// place falls back to its family (`People's Service Station Delta` →
+    /// `peoples_service_station`).
+    pub fn place_url(&self, name: &str, system: Option<&str>) -> Option<String> {
+        let key = place_key(name);
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(url) = system
+            .map(place_key)
+            .and_then(|s| self.url("locations", &format!("{key}_{s}")))
+        {
+            return Some(url);
+        }
+        if let Some(url) = self.url("planets", &key) {
+            return Some(url);
+        }
+        let mut k = key.as_str();
+        loop {
+            if let Some(url) = self.url("locations", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
+
+    /// Logo of a jurisdiction as the game names it, the company's last
+    /// words dropped until one is found (`Hurston Dynamics` → `hurston`).
+    /// None for Ungoverned space, which has no logo.
+    pub fn jurisdiction_url(&self, name: &str) -> Option<String> {
+        let key = place_key(name);
+        let mut k = key.as_str();
+        loop {
+            if k.is_empty() {
+                return None;
+            }
+            if let Some(url) = self.url("jurisdictions", k) {
+                return Some(url);
+            }
+            k = &k[..k.rfind('_')?];
+        }
+    }
+}
+
 /// Image key of a name: lowercase, spaces and dashes as `_`.
 pub fn image_key(name: &str) -> String {
     name.trim().to_lowercase().replace([' ', '-'], "_")
+}
+
+/// Image key of a place name: lowercase, apostrophes dropped, any other
+/// run of characters that is not a letter or digit as one `_`.
+pub fn place_key(name: &str) -> String {
+    let mut out = String::new();
+    for c in name
+        .to_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '’'))
+    {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_end_matches('_').to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +426,27 @@ impl DataBundle {
             ("landing_gear", &p.landing_gear),
             ("events", &p.events),
             ("health", &p.health),
+            ("location", &p.location),
+            ("jurisdiction", &p.jurisdiction),
+            ("armistice", &p.armistice),
+            ("game_state", &p.game_state),
+            ("game_mode", &p.game_mode),
+            ("operator_mode", &p.operator_mode),
+            ("contract", &p.contract),
+            ("crime_stat", &p.crime_stat),
+            ("player_name", &p.player_name),
+            ("oxygen", &p.oxygen),
+            ("master_mode", &p.master_mode),
+            ("vtol", &p.vtol),
+            ("speed", &p.speed),
+            ("radar_altitude", &p.radar_altitude),
+            ("hydrogen_fuel", &p.hydrogen_fuel),
+            ("quantum_fuel", &p.quantum_fuel),
+            ("hull", &p.hull),
+            ("shields", &p.shields),
+            ("hit_warning", &p.hit_warning),
+            ("missile_warning", &p.missile_warning),
+            ("quantum_distance", &p.quantum_distance),
         ];
         for (field, path) in others {
             if path.as_deref().is_some_and(|s| s.contains("uec_balance")) {
@@ -324,6 +484,27 @@ impl DataBundle {
         (parts.join(" "), None)
     }
 
+    /// Class of the ship a channel is named after (`Drake Corsair` →
+    /// `DRAK_Corsair`): its name, after its manufacturer's first word or
+    /// code. Variants sharing a name give their shortest class.
+    pub fn ship_by_channel(&self, channel: &str) -> Option<&str> {
+        self.ships
+            .iter()
+            .filter(|(_, info)| {
+                channel
+                    .strip_suffix(info.name.as_str())
+                    .and_then(|p| p.strip_suffix(' '))
+                    .is_some_and(|maker| {
+                        let first = info.manufacturer.split(' ').next().unwrap_or_default();
+                        maker.eq_ignore_ascii_case(first)
+                            || maker.eq_ignore_ascii_case(&info.mfr_code)
+                            || maker.eq_ignore_ascii_case(&info.manufacturer)
+                    })
+            })
+            .map(|(class, _)| class.as_str())
+            .min_by_key(|class| (class.len(), *class))
+    }
+
     /// Image key of a ship from its in-game class: entity suffix removed,
     /// lowercase (`ANVL_Carrack_000000000123` → `anvl_carrack`).
     pub fn ship_key(class_name: &str) -> String {
@@ -354,9 +535,74 @@ mod tests {
     }
 
     #[test]
+    fn place_pictures() {
+        assert_eq!(
+            place_key("People's Service Station Delta"),
+            "peoples_service_station_delta"
+        );
+        assert_eq!(place_key("Shubin SAL-2 "), "shubin_sal_2");
+        let images = DataBundle::embedded().images.unwrap();
+        let base = images.base_url.clone();
+        let url = |n: &str, s: Option<&str>| images.place_url(n, s);
+        assert_eq!(
+            url("Pyro Gateway", Some("Nyx")),
+            Some(format!("{base}locations/pyro_gateway_nyx.jpg"))
+        );
+        assert_eq!(
+            url("Daymar", Some("Stanton")),
+            Some(format!("{base}planets/daymar.png"))
+        );
+        assert_eq!(
+            url("People's Service Station Delta", None),
+            Some(format!("{base}locations/peoples_service_station.jpg"))
+        );
+        assert_eq!(url("Nowhere", None), None);
+    }
+
+    #[test]
+    fn jurisdiction_logos() {
+        let images = DataBundle::embedded().images.unwrap();
+        let base = images.base_url.clone();
+        let url = |n: &str| images.jurisdiction_url(n);
+        let logo = |k: &str| Some(format!("{base}jurisdictions/{k}.png"));
+        assert_eq!(url("People's Alliance"), logo("peoples_alliance"));
+        assert_eq!(url("Hurston Dynamics"), logo("hurston"));
+        assert_eq!(url("Crusader Industries"), logo("crusader"));
+        assert_eq!(url("microTech"), logo("microtech"));
+        assert_eq!(url("ArcCorp"), logo("arccorp"));
+        assert_eq!(
+            url("United Empire of Earth"),
+            logo("united_empire_of_earth")
+        );
+        assert_eq!(url("Ungoverned"), None);
+        assert_eq!(url("Green Imperial"), None);
+        assert_eq!(url(""), None);
+    }
+
+    #[test]
+    fn listed_images_exist() {
+        let images = DataBundle::embedded().images.unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game");
+        let folders = [
+            ("ships", &images.ships, "jpg"),
+            ("manufacturers", &images.manufacturers, "png"),
+            ("planets", &images.planets, "png"),
+            ("icons", &images.icons, "png"),
+            ("locations", &images.locations, "jpg"),
+            ("jurisdictions", &images.jurisdictions, "png"),
+        ];
+        for (folder, keys, ext) in folders {
+            for k in keys {
+                let f = dir.join(folder).join(format!("{k}.{ext}"));
+                assert!(f.is_file(), "missing {}", f.display());
+            }
+        }
+    }
+
+    #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 10);
+        assert_eq!(DataBundle::embedded().version, 14);
     }
 
     #[test]
@@ -475,6 +721,21 @@ mod tests {
     fn required_groups_per_event() {
         assert_eq!(required_groups(LogEventKind::JoinPu), &["shard"]);
         assert!(required_groups(LogEventKind::QuantumArrived).is_empty());
+    }
+
+    #[test]
+    fn ship_from_its_channel_name() {
+        let d = DataBundle::embedded();
+        assert_eq!(d.ship_by_channel("Drake Corsair"), Some("DRAK_Corsair"));
+        assert_eq!(
+            d.ship_by_channel("Drake Cutlass Black"),
+            Some("DRAK_Cutlass_Black")
+        );
+        // Wrong maker, unknown ship, or a channel of another kind.
+        assert_eq!(d.ship_by_channel("Anvil Corsair"), None);
+        assert_eq!(d.ship_by_channel("Drake Nonexistent"), None);
+        assert_eq!(d.ship_by_channel("Corsair"), None);
+        assert_eq!(d.ship_by_channel("Party"), None);
     }
 
     #[test]

@@ -91,12 +91,85 @@ pub enum Zone {
     Jurisdiction(String),
 }
 
+/// What the player operates from their seat (5.0+), when it says more than flying.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorMode {
+    Combat,
+    Turret,
+    Missile,
+    Scanning,
+    Mining,
+    Salvage,
+    Refuel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MasterMode {
+    Nav,
+    Scm,
+    Stealth,
+}
+
+/// What the player died of, when telemetry tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeathCause {
+    /// The oxygen gauge was empty.
+    Suffocation,
+}
+
+/// Readings of the occupied vehicle (5.0+), already rounded so that small
+/// moves do not change the state: speed to 10 m/s, altitude to 50 m,
+/// percentages to 5.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VehicleStatus {
+    pub master_mode: Option<MasterMode>,
+    /// VTOL deploying or deployed.
+    pub vtol: bool,
+    /// Hit or missile warning lit.
+    pub under_fire: bool,
+    pub speed: Option<u32>,
+    /// Above the ground (radar altitude).
+    pub altitude: Option<u32>,
+    pub hydrogen: Option<u8>,
+    pub quantum_fuel: Option<u8>,
+    pub hull: Option<u8>,
+    pub shields: Option<u8>,
+}
+
+/// Where the player is, from telemetry (5.0+).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Location {
+    /// From the system down, star left out: `Stanton`, `Crusader`, `Daymar`.
+    pub chain: Vec<String>,
+    pub jurisdiction: Option<String>,
+    pub armistice: bool,
+}
+
+impl Location {
+    /// The most precise level, below the system.
+    pub fn spot(&self) -> Option<&str> {
+        self.chain.iter().skip(1).last().map(String::as_str)
+    }
+}
+
+/// The contract the player tracks (5.0+).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contract {
+    pub title: String,
+    pub objectives_done: u32,
+    pub objectives_total: u32,
+    pub ends_at: Option<SystemTime>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Quantum {
     pub destination: Option<String>,
     pub eta: Option<SystemTime>,
     /// Start of the jump, set by the engine when it begins.
     pub since: Option<SystemTime>,
+    /// Length of the jump in metres, read when it starts: the distance left
+    /// would change on every frame.
+    pub distance_m: Option<u64>,
 }
 
 /// ETA change below which the arrival time already shown is kept.
@@ -108,6 +181,9 @@ impl Quantum {
     /// seconds, so the presence is not resent on every frame.
     pub fn continued(mut self, prev: Option<&Quantum>, now: SystemTime) -> Quantum {
         self.since = prev.and_then(|p| p.since).or(Some(now));
+        if let Some(d) = prev.and_then(|p| p.distance_m) {
+            self.distance_m = Some(d);
+        }
         if let (Some(new), Some(old)) = (self.eta, prev.and_then(|p| p.eta)) {
             let gap = new
                 .duration_since(old)
@@ -126,6 +202,20 @@ pub struct PlayerState {
     pub game_running: bool,
     pub session_start: Option<SystemTime>,
     pub channel: Option<String>,
+    /// Game version of the channel (`5.0.0`...), from `build_manifest.id`.
+    pub game_version: Option<String>,
+    /// Class of the ship the player is aboard (`DRAK_Corsair`), from its
+    /// channel: known even off a seat, where telemetry sends no vehicle.
+    pub aboard: Option<String>,
+    /// Ship whose channel the player is in: it stays joined while near it,
+    /// even after walking out.
+    pub ship_channel: Option<String>,
+    /// Telemetry place on leaving the seat, still inside the ship: on foot,
+    /// another place means the player walked out (the log says nothing).
+    pub aboard_place: Option<Vec<String>>,
+    /// The next on-foot place is inside the ship (just off a seat, or the
+    /// channel just joined), to keep as `aboard_place`.
+    pub take_aboard_place: bool,
     pub mode: Option<Sourced<GameMode>>,
     pub activity: Option<Sourced<Activity>>,
     pub crew_role: Option<Sourced<CrewRole>>,
@@ -137,12 +227,21 @@ pub struct PlayerState {
     /// an armistice zone, so it is restored from here.
     pub last_jurisdiction: Option<String>,
     pub quantum: Option<Sourced<Quantum>>,
+    /// Planet (or other body) the player is at, from telemetry (5.0+).
+    pub body: Option<Sourced<String>>,
     pub region: Option<Sourced<String>>,
     pub handle: Option<Sourced<String>>,
     /// aUEC balance: stays `None` while the `show_uec` option is unticked.
     pub uec: Option<Sourced<i64>>,
     pub flight: Option<Sourced<FlightPhase>>,
+    pub operator: Option<Sourced<OperatorMode>>,
+    pub vehicle_status: Option<Sourced<VehicleStatus>>,
+    pub location: Option<Sourced<Location>>,
+    pub contract: Option<Sourced<Contract>>,
+    pub crime_stat: Option<Sourced<u32>>,
     pub life: Option<LifeState>,
+    /// Cause of the current death, when known.
+    pub death_cause: Option<DeathCause>,
     /// Game session counters (since the game was launched).
     pub kills: u32,
     pub deaths: u32,
@@ -196,16 +295,23 @@ impl PlayerState {
         clear_if(&mut self.system, source);
         clear_if(&mut self.zone, source);
         clear_if(&mut self.quantum, source);
+        clear_if(&mut self.body, source);
         clear_if(&mut self.region, source);
         clear_if(&mut self.handle, source);
         clear_if(&mut self.uec, source);
         clear_if(&mut self.flight, source);
+        clear_if(&mut self.operator, source);
+        clear_if(&mut self.vehicle_status, source);
+        clear_if(&mut self.location, source);
+        clear_if(&mut self.contract, source);
+        clear_if(&mut self.crime_stat, source);
     }
 
     /// The player dies; a death already reported by the other source does not count twice.
     pub fn mark_dead(&mut self, now: SystemTime) {
         if !self.is_dead() {
             self.deaths += 1;
+            self.death_cause = None;
             self.life = Some(LifeState {
                 kind: Life::Dead,
                 since: now,
@@ -233,7 +339,7 @@ impl PlayerState {
         }
     }
 
-    fn is_dead(&self) -> bool {
+    pub fn is_dead(&self) -> bool {
         matches!(
             self.life.map(|l| l.kind),
             Some(Life::Dead | Life::Respawning)
@@ -462,6 +568,7 @@ mod tests {
             destination: Some("Lorville".into()),
             eta: Some(eta),
             since: None,
+            distance_m: None,
         };
         set(&mut st.quantum, Some(q), Source::Telemetry, t0);
         st.expire(eta + Duration::from_secs(29));

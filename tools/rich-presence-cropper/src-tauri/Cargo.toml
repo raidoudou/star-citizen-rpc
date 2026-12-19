@@ -1,0 +1,27 @@
+[package]
+name = "rich-presence-cropper"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Crop a batch of images to squares, one by one, and export them at a fixed size"
+
+# Standalone: not a member of the RPC workspace, so it can move to its own repository.
+[workspace]
+
+[lib]
+name = "rich_presence_cropper_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tauri = { version = "2.13.0", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2"
+trash = "5"
+
+[dev-dependencies]
+tempfile = "3.27.0"

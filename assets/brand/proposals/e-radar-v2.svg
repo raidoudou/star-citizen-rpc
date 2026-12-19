@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>SC Rich Presence · E Radar</title>
+  <!-- v2: stripped to one inner ring, no crosshair, solid sweep, bigger contact: readable at 16 px. -->
+  <rect width="1024" height="1024" rx="228" fill="#0D1433"/>
+  <path d="M512 512 L512 192 A320 320 0 0 1 738 286 Z" fill="#5C4628"/>
+  <circle cx="512" cy="512" r="160" fill="none" stroke="#34508F" stroke-width="28"/>
+  <circle cx="512" cy="512" r="320" fill="none" stroke="#7FAEFF" stroke-width="44"/>
+  <path d="M512 512 L738 286" stroke="#F2A93B" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="40" fill="#F2A93B"/>
+  <circle cx="572" cy="290" r="50" fill="#E6EAF5"/>
+</svg>

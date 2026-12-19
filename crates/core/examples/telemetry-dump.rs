@@ -4,6 +4,7 @@
 //! (quantum travel, landing...). Read-only, loopback only.
 //!
 //! Usage: `cargo run -p sc-rpc-core --example telemetry-dump -- <StarCitizen.exe> [port]`
+//! The 5.0 passphrase comes from `SCRPC_PASSPHRASE` or the channel's profile.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,7 +20,38 @@ use tonic::{Request, Status};
 
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
 /// Fields too noisy to be useful here.
-const SKIP: &[&str] = &["force_feedback", "actor.vitals", "actor.environment"];
+const SKIP: &[&str] = &[
+    "header",
+    "force_feedback",
+    "actor.vitals",
+    "actor.environment",
+];
+
+/// Prints every field of `msg`, nested messages included, once per type.
+fn print_schema(msg: &prost_reflect::MessageDescriptor, indent: usize, seen: &mut Vec<String>) {
+    for f in msg.fields() {
+        let list = if f.is_list() { "[]" } else { "" };
+        match f.kind() {
+            prost_reflect::Kind::Message(m) => {
+                println!("{:indent$}{}{list}: {}", "", f.name(), m.full_name());
+                if !seen.contains(&m.full_name().to_string()) {
+                    seen.push(m.full_name().to_string());
+                    print_schema(&m, indent + 2, seen);
+                }
+            }
+            prost_reflect::Kind::Enum(e) => {
+                let values: Vec<_> = e.values().map(|v| v.name().to_string()).collect();
+                println!(
+                    "{:indent$}{}{list}: enum {}",
+                    "",
+                    f.name(),
+                    values.join("|")
+                );
+            }
+            k => println!("{:indent$}{}{list}: {k:?}", "", f.name()),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct RawCodec;
@@ -108,6 +140,18 @@ fn now() -> String {
     format!("{:02}:{:02}:{:02}Z", t / 3600 % 24, t / 60 % 60, t % 60)
 }
 
+/// `SCRPC_PASSPHRASE`, else `GameTelemetryPassphrase` from the channel's
+/// default profile (`<channel>/user/client/0/Profiles/default/attributes.xml`).
+fn passphrase(exe: &Path) -> Option<String> {
+    if let Ok(p) = std::env::var("SCRPC_PASSPHRASE") {
+        return Some(p);
+    }
+    let user_cfg = exe.parent()?.parent()?.join("user.cfg");
+    sc_rpc_core::telemetry::passphrase::read(
+        &sc_rpc_core::telemetry::passphrase::profile_attributes(&user_cfg),
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -120,6 +164,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let desc = pool
         .get_message_by_name(STREAM_RESPONSE)
         .ok_or("stream response type missing from schema")?;
+    if std::env::args().any(|a| a == "--schema") {
+        print_schema(&desc, 0, &mut Vec::new());
+        for svc in pool.services() {
+            for m in svc.methods() {
+                println!("rpc {}/{}", svc.full_name(), m.name());
+            }
+        }
+        return Ok(());
+    }
 
     let channel = Endpoint::from_shared(format!("http://127.0.0.1:{port}"))?
         .connect_timeout(Duration::from_secs(3))
@@ -127,12 +180,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let mut grpc = tonic::client::Grpc::new(channel);
     grpc.ready().await?;
+    let mut request = Request::new(Bytes::new());
+    // 5.0: the game asks for `authorization: Bearer <passphrase>`.
+    if let Some(pass) = passphrase(Path::new(&exe)) {
+        request
+            .metadata_mut()
+            .insert("authorization", format!("Bearer {pass}").parse()?);
+    }
     let mut stream = grpc
-        .server_streaming(
-            Request::new(Bytes::new()),
-            PathAndQuery::from_static(PATH),
-            RawCodec,
-        )
+        .server_streaming(request, PathAndQuery::from_static(PATH), RawCodec)
         .await?
         .into_inner();
     println!("{} connected to 127.0.0.1:{port}", now());

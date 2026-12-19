@@ -6,7 +6,10 @@ use std::time::{Duration, SystemTime};
 use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 
 use crate::data::{PathCondition, TelemetryPaths};
-use crate::state::{Activity, CrewRole, FlightPhase, Quantum, VehicleKind};
+use crate::state::{
+    Activity, Contract, CrewRole, FlightPhase, Location, MasterMode, OperatorMode, Quantum,
+    VehicleKind, VehicleStatus,
+};
 
 /// Density above which we are in an atmosphere. Measured in game:
 /// ~2e-10 in space (not 0), 0.028 when entering microTech's.
@@ -29,8 +32,27 @@ pub enum Vitals {
     Dead,
 }
 
+/// Where the game is (5.0+).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameState {
+    FrontEnd,
+    Loading,
+    InGame,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TelemetrySnapshot {
+    pub game_state: Option<GameState>,
+    /// Game rules of the session, as sent (`SC_Default`, `EA_FreeFlight`...).
+    pub game_mode: Option<String>,
+    pub location: Option<Location>,
+    pub operator: Option<OperatorMode>,
+    pub contract: Option<Contract>,
+    pub crime_stat: Option<u32>,
+    pub player_name: Option<String>,
+    /// The oxygen gauge is empty.
+    pub out_of_oxygen: bool,
+    pub vehicle_status: Option<VehicleStatus>,
     pub vitals: Option<Vitals>,
     pub activity: Option<Activity>,
     pub crew_role: Option<CrewRole>,
@@ -39,6 +61,8 @@ pub struct TelemetrySnapshot {
     pub quantum: Option<Quantum>,
     pub flight: Option<FlightPhase>,
     pub signals: Vec<GameSignal>,
+    /// Planet (or other body) the player is at, from the 5.0 location.
+    pub body: Option<String>,
     pub uec_balance: Option<i64>,
 }
 
@@ -125,6 +149,25 @@ fn whole_seconds(t: SystemTime) -> SystemTime {
         .unwrap_or(t)
 }
 
+/// Whether the message's schema has a field at this path, sent or not.
+fn in_schema(msg: &DynamicMessage, dotted: &str) -> bool {
+    let mut desc = msg.descriptor();
+    let mut parts = dotted.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let Some(field) = desc.get_field_by_name(part) else {
+            return false;
+        };
+        if parts.peek().is_none() {
+            return true;
+        }
+        let Kind::Message(next) = field.kind() else {
+            return false;
+        };
+        desc = next;
+    }
+    false
+}
+
 fn enum_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
     enum_name_at(msg, path_of(path)?)
 }
@@ -195,6 +238,165 @@ fn signals_at(msg: &DynamicMessage, path: &Option<String>) -> Vec<GameSignal> {
         .collect()
 }
 
+/// The body orbiting the star (planet, its moons and stations included):
+/// the first level of the location below the system and the star. Seen in
+/// game on 5.0: `NyxSolarSystem` › `NyxStar` › `Nyx1` (display `Nyx I`).
+fn body_at(msg: &DynamicMessage, path: &Option<String>) -> Option<String> {
+    let list = get_path(msg, path_of(path)?)?;
+    let Value::List(items) = list.as_ref() else {
+        return None;
+    };
+    items.iter().find_map(|item| {
+        let Value::Message(level) = item else {
+            return None;
+        };
+        let id = text_at(level, "id").unwrap_or_default();
+        if id.ends_with("SolarSystem") || id.ends_with("Star") {
+            return None;
+        }
+        text_at(level, "display_name").filter(|n| !n.trim().is_empty())
+    })
+}
+
+/// The location from the system down: the star level is left out and the
+/// system loses its " System" (`Nyx System` › `Nyx` › `Nyx I` → `Nyx`, `Nyx I`).
+fn location_at(msg: &DynamicMessage, paths: &TelemetryPaths) -> Option<Location> {
+    let list = get_path(msg, path_of(&paths.location)?)?;
+    let Value::List(items) = list.as_ref() else {
+        return None;
+    };
+    let chain: Vec<String> = items
+        .iter()
+        .filter_map(|item| {
+            let Value::Message(level) = item else {
+                return None;
+            };
+            let id = text_at(level, "id").unwrap_or_default();
+            if id.ends_with("Star") {
+                return None;
+            }
+            let name = text_at(level, "display_name")?;
+            let name = name.trim();
+            let name = name.strip_suffix(" System").unwrap_or(name).trim();
+            (!name.is_empty()).then(|| name.to_string())
+        })
+        .collect();
+    if chain.is_empty() {
+        return None;
+    }
+    Some(Location {
+        chain,
+        jurisdiction: string_at(msg, &paths.jurisdiction).filter(|j| !j.trim().is_empty()),
+        armistice: path_of(&paths.armistice)
+            .and_then(|p| text_at(msg, p))
+            .is_some_and(|v| v == "true"),
+    })
+}
+
+fn game_state_at(msg: &DynamicMessage, path: &Option<String>) -> Option<GameState> {
+    let name = enum_at(msg, path)?;
+    if name.ends_with("_FRONT_END") {
+        Some(GameState::FrontEnd)
+    } else if name.ends_with("_LOADING") {
+        Some(GameState::Loading)
+    } else if name.ends_with("_IN_GAME") {
+        Some(GameState::InGame)
+    } else {
+        None
+    }
+}
+
+fn operator_at(msg: &DynamicMessage, path: &Option<String>) -> Option<OperatorMode> {
+    let name = enum_at(msg, path)?;
+    let modes = [
+        ("_COMBAT", OperatorMode::Combat),
+        ("_TURRET", OperatorMode::Turret),
+        ("_MISSILE", OperatorMode::Missile),
+        ("_SCANNING", OperatorMode::Scanning),
+        ("_MINING", OperatorMode::Mining),
+        ("_SALVAGE", OperatorMode::Salvage),
+        ("_REFUEL", OperatorMode::Refuel),
+    ];
+    modes
+        .into_iter()
+        .find_map(|(suffix, mode)| name.ends_with(suffix).then_some(mode))
+}
+
+/// The tracked contract, from its `details` message.
+fn contract_at(msg: &DynamicMessage, path: &Option<String>) -> Option<Contract> {
+    let details = get_path(msg, path_of(path)?)?;
+    let Value::Message(d) = details.as_ref() else {
+        return None;
+    };
+    let title = text_at(d, "title").filter(|t| !t.trim().is_empty())?;
+    let count = |field: &str| text_at(d, field).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let ends_at = get_path(d, "ends_at_unix_ms")
+        .and_then(|v| match v.as_ref() {
+            Value::I64(ms) => u64::try_from(*ms).ok().filter(|ms| *ms > 0),
+            _ => None,
+        })
+        .map(|ms| SystemTime::UNIX_EPOCH + Duration::from_millis(ms));
+    Some(Contract {
+        title: title.trim().to_string(),
+        objectives_done: count("objectives_completed"),
+        objectives_total: count("objectives_total"),
+        ends_at,
+    })
+}
+
+/// The gauge has a maximum and its current value (not sent at 0) is 0.
+fn gauge_empty(msg: &DynamicMessage, path: &Option<String>) -> bool {
+    let Some(gauge) = path_of(path) else {
+        return false;
+    };
+    number_at(msg, &Some(format!("{gauge}.max"))).is_some_and(|m| m > 0.0)
+        && number_or_default(msg, &Some(format!("{gauge}.current"))).is_some_and(|c| c <= 0.0)
+}
+
+/// Rounded to the nearest `step`.
+fn rounded(v: f64, step: f64) -> Option<u32> {
+    v.is_finite()
+        .then(|| ((v.abs() / step).round() * step) as u32)
+}
+
+/// A fraction from 0 to 1 as a percentage rounded to 5. Any other value is
+/// not a fraction: its scale is unknown, so it is left out.
+fn percent(v: Option<f64>) -> Option<u8> {
+    v.filter(|v| (0.0..=1.0).contains(v))
+        .map(|v| ((v * 20.0).round() * 5.0) as u8)
+}
+
+fn lit(msg: &DynamicMessage, path: &Option<String>) -> bool {
+    enum_at(msg, path).is_some_and(|n| n.contains("_MINOR_") || n.contains("_MAJOR_"))
+}
+
+fn vehicle_status_at(msg: &DynamicMessage, paths: &TelemetryPaths) -> VehicleStatus {
+    let master_mode = enum_at(msg, &paths.master_mode).and_then(|n| {
+        if n.ends_with("_NAVIGATION") {
+            Some(MasterMode::Nav)
+        } else if n.ends_with("_SCM") {
+            Some(MasterMode::Scm)
+        } else if n.ends_with("_STEALTH") {
+            Some(MasterMode::Stealth)
+        } else {
+            None
+        }
+    });
+    let vtol = enum_at(msg, &paths.vtol)
+        .is_some_and(|n| n.ends_with("_DEPLOYING") || n.ends_with("_DEPLOYED"));
+    VehicleStatus {
+        master_mode,
+        vtol,
+        under_fire: lit(msg, &paths.hit_warning) || lit(msg, &paths.missile_warning),
+        speed: number_or_default(msg, &paths.speed).and_then(|v| rounded(v, 10.0)),
+        altitude: number_or_default(msg, &paths.radar_altitude).and_then(|v| rounded(v, 50.0)),
+        hydrogen: percent(number_at(msg, &paths.hydrogen_fuel)),
+        quantum_fuel: percent(number_at(msg, &paths.quantum_fuel)),
+        hull: percent(number_at(msg, &paths.hull)),
+        shields: percent(number_at(msg, &paths.shields)),
+    }
+}
+
 /// The seat name refines the role reported by the game.
 fn refine_role(role: CrewRole, seat: Option<&str>) -> CrewRole {
     let seat = seat.unwrap_or_default().to_ascii_lowercase();
@@ -248,6 +450,10 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         .as_deref()
         .is_some_and(|n| n.ends_with("_SEATED"));
     let vehicle_class = string_at(msg, &paths.vehicle_class);
+    // Readings only come with the vehicle frame.
+    let vehicle_status = vehicle_class
+        .as_ref()
+        .map(|_| vehicle_status_at(msg, paths));
     // Ground vehicles send no vehicle frame at all (seen with the Greycat UTV):
     // the seat name, `GRIN_UTV_Seat_Driver_<id>`, still gives the class and post.
     let seat_vehicle = seat
@@ -270,7 +476,15 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
             None
         }
     });
-    let vehicle_kind = vehicle_kind.or(seat_vehicle.as_ref().map(|_| VehicleKind::Ground));
+    // Ground vehicles have drivers: a pilot's seat is a ship's, whose
+    // vehicle frame comes a moment later ("Drives a Corsair" meanwhile).
+    let pilot_seat = seat
+        .as_deref()
+        .is_some_and(|s| s.to_ascii_lowercase().contains("pilot"));
+    let vehicle_kind = vehicle_kind.or(seat_vehicle
+        .as_ref()
+        .filter(|_| !pilot_seat)
+        .map(|_| VehicleKind::Ground));
     let vehicle_class = vehicle_class.or(seat_vehicle);
     let landed = bool_at(msg, &paths.is_landed).unwrap_or(false);
 
@@ -295,18 +509,24 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         .filter(|s| s.is_finite() && *s >= 0.0)
         .and_then(|s| Duration::try_from_secs_f64(s.round()).ok())
         .map(|d| whole_seconds(SystemTime::now()) + d);
-    // When the game exposes the jump state (5.0+), it is authoritative: a chosen
-    // destination or a spool is not a jump. Otherwise, the annunciator signature.
-    let in_quantum = match enum_at(msg, &paths.quantum_state) {
-        Some(state) => state.ends_with("_TRAVELING"),
+    // When the schema has the jump state (5.0+), it is authoritative: a chosen
+    // destination or a spool is not a jump. The state counts even when it is not
+    // sent (proto3 default, or no `quantum_travel` block): the destination stays
+    // set after arrival or an aborted jump, so it must not revive the trip.
+    // Without that field in the schema (4.x), the annunciator signature.
+    let in_quantum = match path_of(&paths.quantum_state).filter(|p| in_schema(msg, p)) {
+        Some(state) => text_at(msg, state).is_some_and(|s| s.ends_with("_TRAVELING")),
         None => {
             destination.is_some() || eta.is_some() || signature_matches(msg, &paths.quantum_when)
         }
     };
-    let quantum = in_quantum.then_some(Quantum {
+    let quantum = in_quantum.then(|| Quantum {
         destination,
         eta,
         since: None,
+        distance_m: number_at(msg, &paths.quantum_distance)
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .map(|d| d as u64),
     });
 
     let flight = if activity == Some(Activity::Flying) {
@@ -341,6 +561,15 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
     };
 
     TelemetrySnapshot {
+        game_state: game_state_at(msg, &paths.game_state),
+        game_mode: string_at(msg, &paths.game_mode),
+        location: location_at(msg, paths),
+        operator: operator_at(msg, &paths.operator_mode),
+        contract: contract_at(msg, &paths.contract),
+        crime_stat: number_or_default(msg, &paths.crime_stat).map(|n| n as u32),
+        player_name: string_at(msg, &paths.player_name).filter(|n| !n.trim().is_empty()),
+        out_of_oxygen: gauge_empty(msg, &paths.oxygen),
+        vehicle_status,
         vitals: vitals_at(msg, &paths.health),
         activity,
         crew_role,
@@ -349,6 +578,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         quantum,
         flight,
         signals: signals_at(msg, &paths.events),
+        body: body_at(msg, &paths.location),
         uec_balance,
     }
 }
@@ -392,7 +622,9 @@ mod tests {
             landing_gear: Some("vehicle.state.flight.state.gear".into()),
             events: Some("events.events".into()),
             health: Some("actor.vitals.health".into()),
+            location: Some("actor.state.location.hierarchy".into()),
             uec_balance: Some("actor.state.uec_balance".into()),
+            ..TelemetryPaths::default()
         }
     }
 
@@ -648,15 +880,24 @@ mod tests {
     const MAJOR_ON: &str = "ANNUNCIATOR_STATE_MAJOR_ON";
     const NOMINAL: &str = "ANNUNCIATOR_STATE_NOMINAL";
 
+    /// Paths of a 4.x game: no jump state.
+    fn paths_4x() -> TelemetryPaths {
+        TelemetryPaths {
+            quantum_state: None,
+            ..paths()
+        }
+    }
+
     #[test]
     fn quantum_signature_means_quantum_travel() {
-        let s = snapshot(&flying_with(MAJOR_ON, false, false), &paths(), false);
+        let s = snapshot(&flying_with(MAJOR_ON, false, false), &paths_4x(), false);
         assert_eq!(
             s.quantum,
             Some(Quantum {
                 destination: None,
                 eta: None,
                 since: None,
+                distance_m: None,
             })
         );
         assert_eq!(s.activity, Some(Activity::Flying));
@@ -725,6 +966,17 @@ mod tests {
             );
             assert_eq!(snapshot(&msg, &paths(), false).quantum, None, "{state}");
         }
+        // Arrived or aborted: the state falls back to its default (not sent by
+        // proto3) while the destination and the ETA stay. Not a jump any more.
+        let mut arrived = flying_with(MAJOR_ON, false, false);
+        set_path(&mut arrived, QT_DEST, Value::String("Hurston".into()));
+        set_path(&mut arrived, QT_ETA, Value::F32(12.0));
+        assert_eq!(snapshot(&arrived, &paths(), false).quantum, None);
+        // No `quantum_travel` block at all, on a 5.0 schema: not a jump either.
+        assert_eq!(
+            snapshot(&flying_with(MAJOR_ON, false, false), &paths(), false).quantum,
+            None
+        );
         // In quantum with no ETA or destination: still a jump.
         let msg = with_quantum_travel(flying(), "QUANTUM_TRAVEL_STATE_TRAVELING", None, None);
         assert_eq!(
@@ -736,7 +988,7 @@ mod tests {
     #[test]
     fn boost_is_not_quantum_travel() {
         // Seen in game: boost cuts G-safe, nothing else.
-        let s = snapshot(&flying_with(NOMINAL, true, false), &paths(), false);
+        let s = snapshot(&flying_with(NOMINAL, true, false), &paths_4x(), false);
         assert_eq!(s.quantum, None);
     }
 
@@ -747,7 +999,7 @@ mod tests {
             (MAJOR_ON, false, true),
             (NOMINAL, false, false),
         ] {
-            let s = snapshot(&flying_with(thr, esp, g_safe), &paths(), false);
+            let s = snapshot(&flying_with(thr, esp, g_safe), &paths_4x(), false);
             assert_eq!(s.quantum, None, "{thr} esp={esp} g_safe={g_safe}");
         }
     }
@@ -767,7 +1019,7 @@ mod tests {
 
     #[test]
     fn no_conditions_never_means_quantum_travel() {
-        let mut p = paths();
+        let mut p = paths_4x();
         p.quantum_when.clear();
         let s = snapshot(&flying_with(MAJOR_ON, false, false), &p, false);
         assert_eq!(s.quantum, None);
@@ -928,6 +1180,13 @@ mod tests {
             seated("TMBL_Cyclone_MT_Seat_Turret_200000000001").crew_role,
             Some(CrewRole::Turret)
         );
+        // A ship's pilot seat before its vehicle frame (Corsair, 2026-12-19):
+        // the ship and the post, but not taken for a ground vehicle.
+        let s = seated("DRAK_Corsair_Seat_Pilot_902046063249");
+        assert_eq!(s.vehicle_class.as_deref(), Some("DRAK_Corsair"));
+        assert_eq!(s.vehicle_kind, None);
+        assert_eq!(s.crew_role, Some(CrewRole::Pilot));
+        assert_ne!(s.activity, Some(Activity::InGroundVehicle));
         // A seat name that names no vehicle: nothing is made up.
         let s = seated("Bench_01");
         assert_eq!(s.activity, None);
@@ -999,11 +1258,208 @@ mod tests {
     }
 
     #[test]
+    fn body_from_the_location_hierarchy() {
+        let pool = pool();
+        let level = |id: &str, name: &str| {
+            let mut l = DynamicMessage::new(
+                pool.get_message_by_name("sc.game.telemetry.v1.LocationName")
+                    .unwrap(),
+            );
+            l.set_field_by_name("id", Value::String(id.into()));
+            l.set_field_by_name("display_name", Value::String(name.into()));
+            Value::Message(l)
+        };
+        let at = |levels: Vec<Value>| {
+            let mut m = build(
+                "ACTOR_LOCOMOTION_STATE_ON_FOOT",
+                "ACTOR_CREW_ROLE_UNSPECIFIED",
+                None,
+                0,
+            );
+            set_path(
+                &mut m,
+                "actor.state.location.hierarchy",
+                Value::List(levels),
+            );
+            snapshot(&m, &paths(), false).body
+        };
+        // What the game sent on Nyx I (5.0 PTU, 2026-12-18).
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx"),
+                level("Nyx1", "Nyx I"),
+            ]),
+            Some("Nyx I".into())
+        );
+        // Deeper levels: the body stays the planet.
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx"),
+                level("Delamar", "Delamar"),
+                level("Levski", "Levski"),
+            ]),
+            Some("Delamar".into())
+        );
+        // In open space, around the star only: no body.
+        assert_eq!(
+            at(vec![
+                level("NyxSolarSystem", "Nyx System"),
+                level("NyxStar", "Nyx")
+            ]),
+            None
+        );
+        assert_eq!(snapshot(&flying(), &paths(), false).body, None);
+    }
+
+    #[test]
     fn uec_balance_only_read_when_enabled() {
         let msg = build(SEATED, PILOT, None, 123456);
         let off = snapshot(&msg, &paths(), false);
         assert_eq!(off.uec_balance, None);
         assert!(!format!("{off:?}").contains("123456"));
         assert_eq!(snapshot(&msg, &paths(), true).uec_balance, Some(123456));
+    }
+
+    fn level(msg: &DynamicMessage, id: &str, name: &str) -> Value {
+        let md = msg
+            .descriptor()
+            .parent_pool()
+            .get_message_by_name("sc.game.telemetry.v1.LocationName")
+            .unwrap();
+        let mut l = DynamicMessage::new(md);
+        l.set_field_by_name("id", Value::String(id.into()));
+        l.set_field_by_name("display_name", Value::String(name.into()));
+        Value::Message(l)
+    }
+
+    /// Every 5.0 field, read through the paths the data bundle ships.
+    #[test]
+    fn reads_the_50_fields_with_the_shipped_paths() {
+        let p = crate::data::DataBundle::embedded().telemetry_paths;
+        let mut msg = flying();
+        let hierarchy = vec![
+            level(&msg, "Stanton_Star", "Stanton"),
+            level(&msg, "Stanton", "Stanton System"),
+            level(&msg, "Hurston", "Hurston"),
+            level(&msg, "Lorville", "Lorville"),
+        ];
+        set_path(
+            &mut msg,
+            "actor.state.location.hierarchy",
+            Value::List(hierarchy),
+        );
+        set_path(
+            &mut msg,
+            "actor.state.location.jurisdiction.display_name",
+            Value::String("Hurston Dynamics".into()),
+        );
+        set_path(
+            &mut msg,
+            "actor.state.location.armistice_zone",
+            Value::Bool(true),
+        );
+        let v = enum_value(&msg, "game.state", "GAME_STATE_IN_GAME");
+        set_path(&mut msg, "game.state", v);
+        set_path(
+            &mut msg,
+            "game.game_mode",
+            Value::String("SC_Default".into()),
+        );
+        let v = enum_value(
+            &msg,
+            "actor.state.operator_mode",
+            "ACTOR_OPERATOR_MODE_MINING",
+        );
+        set_path(&mut msg, "actor.state.operator_mode", v);
+        let d = "actor.state.tracked_contract.details";
+        set_path(
+            &mut msg,
+            &format!("{d}.title"),
+            Value::String("Delivery".into()),
+        );
+        set_path(
+            &mut msg,
+            &format!("{d}.objectives_completed"),
+            Value::U32(1),
+        );
+        set_path(&mut msg, &format!("{d}.objectives_total"), Value::U32(4));
+        set_path(
+            &mut msg,
+            &format!("{d}.ends_at_unix_ms"),
+            Value::I64(2_000_000_000_000),
+        );
+        set_path(&mut msg, "actor.state.crime_stat", Value::U32(3));
+        set_path(
+            &mut msg,
+            "actor.state.player_name",
+            Value::String("raidstone".into()),
+        );
+        let v = enum_value(
+            &msg,
+            "vehicle.state.master_mode.mode",
+            "VEHICLE_MASTER_MODE_SCM",
+        );
+        set_path(&mut msg, "vehicle.state.master_mode.mode", v);
+        let v = enum_value(
+            &msg,
+            "vehicle.state.flight.state.vtol",
+            "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED",
+        );
+        set_path(&mut msg, "vehicle.state.flight.state.vtol", v);
+        let i = "vehicle.state.flight.instruments";
+        set_path(&mut msg, &format!("{i}.speed"), Value::F32(213.0));
+        set_path(&mut msg, &format!("{i}.radar_altitude"), Value::F32(1234.0));
+        set_path(&mut msg, &format!("{i}.hydrogen_fuel"), Value::F32(0.71));
+        set_path(&mut msg, &format!("{i}.quantum_fuel"), Value::F32(42.0));
+        set_path(&mut msg, "vehicle.state.health", Value::F32(1.0));
+        set_path(&mut msg, "vehicle.state.shields.level", Value::F32(0.5));
+        let v = enum_value(
+            &msg,
+            "vehicle.state.annunciators.hit",
+            "ANNUNCIATOR_STATE_MAJOR_ON",
+        );
+        set_path(&mut msg, "vehicle.state.annunciators.hit", v);
+        set_path(
+            &mut msg,
+            "vehicle.state.quantum_travel.remaining_distance_m",
+            Value::F64(12.4e9),
+        );
+
+        let s = snapshot(&msg, &p, false);
+        let loc = s.location.unwrap();
+        assert_eq!(loc.chain, ["Stanton", "Hurston", "Lorville"]);
+        assert_eq!(loc.jurisdiction.as_deref(), Some("Hurston Dynamics"));
+        assert!(loc.armistice);
+        assert_eq!(s.game_state, Some(GameState::InGame));
+        assert_eq!(s.game_mode.as_deref(), Some("SC_Default"));
+        assert_eq!(s.operator, Some(OperatorMode::Mining));
+        let c = s.contract.unwrap();
+        assert_eq!(
+            (c.title.as_str(), c.objectives_done, c.objectives_total),
+            ("Delivery", 1, 4)
+        );
+        assert!(c.ends_at.is_some());
+        assert_eq!(s.crime_stat, Some(3));
+        assert_eq!(s.player_name.as_deref(), Some("raidstone"));
+        let v = s.vehicle_status.unwrap();
+        assert_eq!(v.master_mode, Some(MasterMode::Scm));
+        assert!(v.vtol && v.under_fire);
+        assert_eq!((v.speed, v.altitude), (Some(210), Some(1250)));
+        // Fractions as percentages; a value out of 0..1 has no known scale.
+        assert_eq!((v.hydrogen, v.quantum_fuel), (Some(70), None));
+        assert_eq!((v.hull, v.shields), (Some(100), Some(50)));
+        assert_eq!(s.quantum.and_then(|q| q.distance_m), None);
+    }
+
+    #[test]
+    fn empty_oxygen_gauge() {
+        let p = crate::data::DataBundle::embedded().telemetry_paths;
+        let mut msg = flying();
+        set_path(&mut msg, "actor.vitals.oxygen.max", Value::F32(100.0));
+        assert!(snapshot(&msg, &p, false).out_of_oxygen);
+        set_path(&mut msg, "actor.vitals.oxygen.current", Value::F32(40.0));
+        assert!(!snapshot(&msg, &p, false).out_of_oxygen);
     }
 }

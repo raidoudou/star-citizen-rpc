@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- C "Lot": a stack of squares; the front one carries crop marks cut out of it. 32 offset, 10 gaps. -->
+  <path fill="#000" fill-rule="evenodd" d="M88 24H232V168H210V46H88Z M56 56H200V200H178V78H56Z M24 88H168V232H24Z M40 104H76V116H52V140H40Z M152 104H116V116H140V140H152Z M40 216H76V204H52V180H40Z M152 216H116V204H140V180H152Z"/>
+</svg>

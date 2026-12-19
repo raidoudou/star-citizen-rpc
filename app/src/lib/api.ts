@@ -20,6 +20,9 @@ export interface Settings {
   show_contract: boolean;
   show_prison: boolean;
   show_kills: boolean;
+  show_contract_details: boolean;
+  show_crime_stat: boolean;
+  show_vehicle_stats: boolean;
   /** Channels whose name is shown (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
   show_channel: string[];
   org_url: string | null;
@@ -43,6 +46,8 @@ export interface Presence {
   large_text: string | null;
   small_image: string | null;
   small_text: string | null;
+  /** The tracked contract's objective and number of objectives: Discord's "(2 of 5)". */
+  party: [number, number] | null;
   buttons: [string, string][];
 }
 
