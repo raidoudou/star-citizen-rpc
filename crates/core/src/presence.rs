@@ -1564,10 +1564,7 @@ mod tests {
         };
         let a = build_presence(&clean, &s, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("Stanton"));
-        let died = PlayerState {
-            deaths: 1,
-            ..clean
-        };
+        let died = PlayerState { deaths: 1, ..clean };
         let a = build_presence(&died, &s, &data()).unwrap();
         assert_eq!(a.state.as_deref(), Some("Stanton · K0/D1"));
     }

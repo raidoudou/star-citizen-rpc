@@ -225,10 +225,6 @@ mod tests {
                 ActorDead { victim: "raidstone".into() },
             ),
             (
-                "<2026-12-08T15:39:45.591Z> [Notice] <Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_926072558587 - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name 'Body_ItemPort'".into(),
-                LocalRespawning,
-            ),
-            (
                 "<2026-12-08T15:11:49.633Z> [CSessionManager::OnClientSpawned] Spawned!".into(),
                 LocalSpawned,
             ),
@@ -266,6 +262,12 @@ mod tests {
             None
         );
         assert_eq!(r.match_line(""), None);
+        // Corpse cleanup: the game logs it for anyone's corpse nearby (5.0
+        // PTU: other players'), never saying whose, so it is no death.
+        assert_eq!(
+            r.match_line("<2026-12-19T00:22:35.673Z> [Notice] <Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_902296993506 - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', Recorded data is: Port Name 'Body_ItemPort', Class GUID: 'dbaa8a7d-755f-4104-8b24-7b58fd1e76f6', KeptId: '902296993506' [Team_CoreGameplayFeatures][Unknown]"),
+            None
+        );
     }
 
     #[test]

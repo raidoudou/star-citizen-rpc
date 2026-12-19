@@ -465,7 +465,13 @@ impl Core {
                 }
                 for line in &out.lines {
                     if let Some(ev) = self.rules.match_line(line) {
-                        self.on_log_event(ev);
+                        // When it happened, not when it was read: the whole log
+                        // is read again after an app restart.
+                        let now = SystemTime::now();
+                        let at = crate::log::line_time(line)
+                            .unwrap_or(now)
+                            .clamp(started.min(now), now);
+                        self.on_log_event(ev, at);
                     }
                 }
             }
@@ -473,11 +479,12 @@ impl Core {
         }
     }
 
-    fn on_log_event(&mut self, ev: LogEvent) {
+    /// `at`: when the event happened (time of its log line).
+    fn on_log_event(&mut self, ev: LogEvent, at: SystemTime) {
         let now = Instant::now();
         let s = &mut self.state;
         match ev {
-            LogEvent::LoadingScreenOpened => s.loading_since = Some(SystemTime::now()),
+            LogEvent::LoadingScreenOpened => s.loading_since = Some(at),
             LogEvent::LoadingScreenClosed { map } => {
                 s.loading_since = None;
                 if map.starts_with("Frontend") {
@@ -555,15 +562,15 @@ impl Core {
                     return;
                 };
                 if victim == me {
-                    s.mark_dead(SystemTime::now());
+                    s.mark_dead(at);
                 } else if killer == me {
                     s.kills += 1;
                 }
             }
-            LogEvent::LocalDeath => s.mark_dead(SystemTime::now()),
+            LogEvent::LocalDeath => s.mark_dead(at),
             LogEvent::ActorDead { victim } => {
                 if s.handle.as_ref().is_some_and(|h| h.value == victim) {
-                    s.mark_dead(SystemTime::now());
+                    s.mark_dead(at);
                 }
             }
             LogEvent::ContractAccepted { mission } => {
@@ -590,8 +597,8 @@ impl Core {
                         .unwrap_or_else(|| place_label(&location))
                 });
             }
-            LogEvent::LocalDowned => s.mark_downed(SystemTime::now()),
-            LogEvent::LocalRespawning => s.mark_respawning(SystemTime::now()),
+            LogEvent::LocalDowned => s.mark_downed(at),
+            LogEvent::LocalRespawning => s.mark_respawning(at),
             LogEvent::LocalSpawned => {
                 // Respawn: new life, and the game will report the location again.
                 s.life = None;
@@ -1040,6 +1047,29 @@ mod tests {
         wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         append(INV);
         wait_for(&mut f.status, |s| state_is(s, "New Babbage")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    /// App restarted long after a downed: the log is read again, but the
+    /// downed is dated by its line, so it has long expired.
+    #[tokio::test]
+    async fn old_downed_read_again_has_expired() {
+        const MT: &str = "<2026-12-08T15:02:26.875Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Entered microTech Jurisdiction: \" [25] to queue.\n";
+        const INCAP: &str = "<2026-12-08T15:10:45.096Z> [Notice] <SHUDEvent_OnNotification> Added notification \"Incapacitated: While incapacitated, ask others in your party, in chat, or through rescue service beacons to revive you before the 'Time to Death' timer expires.\" [28] to queue.\n";
+        let settings = Settings {
+            show_zone: true,
+            ..Settings::default_fr()
+        };
+        let started = crate::log::line_time("<2026-12-08T15:00:00.000Z>").unwrap();
+        let mut f = start_at(
+            &format!("{JOIN}{STANTON}{MT}{INCAP}"),
+            settings,
+            started,
+            None,
+        );
+        let st = wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
+        // The session timer runs from the game's start, not the app's.
+        assert_eq!(st.presence.unwrap().start, Some(started));
         f.handle.take().unwrap().shutdown();
     }
 
