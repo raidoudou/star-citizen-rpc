@@ -477,7 +477,11 @@ impl DataBundle {
         if let Some(info) = self.ships.get(base) {
             return (info.name.clone(), Some(info));
         }
-        let mut parts: Vec<&str> = base.split('_').collect();
+        // `_SCItem` marks the game's item class (`ARGO_ATLS_PowerSuit_SCItem`).
+        let mut parts: Vec<&str> = base
+            .split('_')
+            .filter(|p| !p.eq_ignore_ascii_case("SCItem"))
+            .collect();
         if parts.len() > 1 {
             parts.remove(0);
         }
@@ -748,5 +752,9 @@ mod tests {
         assert_eq!(name, "Unknown Ship");
         assert!(info.is_none());
         assert_eq!(d.ship_display("Solo_123456789").0, "Solo");
+        assert_eq!(
+            d.ship_display("ARGO_ATLS_PowerSuit_SCItem_000000000123").0,
+            "ATLS PowerSuit"
+        );
     }
 }
