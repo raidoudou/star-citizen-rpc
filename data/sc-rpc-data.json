@@ -9,6 +9,7 @@
     { "id": "jurisdiction_enter", "event": "jurisdiction_enter", "pattern": "Added notification \"Entered (?P<name>.+?) Jurisdiction" },
     { "id": "quantum_arrived", "event": "quantum_arrived", "pattern": "<Quantum Drive Arrived" },
     { "id": "telemetry_port", "event": "telemetry_port", "pattern": "GameTelemetryService\\]: 127\\.0\\.0\\.1:(?P<port>\\d+)" },
+    { "id": "telemetry_endpoint", "event": "telemetry_port", "pattern": "^<[^>]+>\\s+Endpoint '(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0):(?P<port>\\d+)' Secured: False" },
     { "id": "handle", "event": "handle", "pattern": "<Expect Incoming Connection> .*nickname=\"(?P<handle>[^\"]+)\"" },
     { "id": "vehicle_control_released", "event": "vehicle_control_released", "pattern": "releasing control token for '(?P<class>[A-Za-z0-9_]+)'" },
     { "id": "actor_death", "event": "actor_death", "pattern": "<Actor Death> CActor::Kill: '(?P<victim>[^']+)' \\[\\d+\\] in zone '[^']*' killed by '(?P<killer>[^']+)'" },
@@ -18,6 +19,7 @@
     { "id": "end_mission", "event": "contract_ended", "pattern": "<EndMission> .*MissionId\\[(?P<mission>[0-9a-f-]{36})\\]" },
     { "id": "game_rules", "event": "game_rules", "pattern": "<Context Establisher Done> .*gamerules=\"(?P<rules>[^\"]+)\"" },
     { "id": "inventory_location", "event": "inventory_location", "pattern": "<RequestLocationInventory> .*requested inventory for Location\\[(?P<location>[^\\]]+)\\]" },
+    { "id": "landing_changed", "event": "landing_changed", "pattern": "<Update Inventory Location> .*Landing \\[(?P<from>\\d+)\\] -> \\[(?P<to>\\d+)\\]" },
     { "id": "local_downed", "event": "local_downed", "pattern": "Added notification \"Incapacitated:" },
     { "id": "actor_dead", "event": "actor_dead", "pattern": "<\\[ActorState\\] Dead> .*Actor '(?P<victim>[^']+)'" },
     { "id": "local_respawning", "event": "local_respawning", "pattern": "Added notification \"Standby, Local Emergency Services Are En Route" },
@@ -78,6 +80,9 @@
     "TheGoodDr": "The Good Doctor"
   },
   "prison_locations": ["Klescher"],
+  "location_names": {
+    "AsteroidClusterBase_Nyx_Social_Keeger_002": "People's Service Station Delta"
+  },
   "ships": {
     "AEGS_Avenger_Stalker": { "name": "Avenger Stalker", "manufacturer": "Aegis Dynamics", "mfr_code": "aegs" },
     "AEGS_Avenger_Titan": { "name": "Avenger Titan", "manufacturer": "Aegis Dynamics", "mfr_code": "aegs" },
@@ -113,7 +118,7 @@
     "ANVL_Arrow": { "name": "Arrow", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Asgard": { "name": "Asgard", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Asgard_Collector_Military": { "name": "Asgard Wikelo War Special", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
-    "ANVL_Auxilia": { "name": "Auxilia", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
+    "ANVL_Auxilia": { "name": "HM6 Auxilia", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Ballista": { "name": "HM6 Ballista", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Ballista_Dunestalker": { "name": "HM6 Ballista Dunestalker", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },
     "ANVL_Ballista_Snowblind": { "name": "HM6 Ballista Snowblind", "manufacturer": "Anvil Aerospace", "mfr_code": "anvl" },

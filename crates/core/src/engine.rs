@@ -666,6 +666,13 @@ impl Core {
                         .unwrap_or_else(|| place_label(&location))
                 });
             }
+            // Gone from there: the log names no place until an inventory opens
+            // in the next one.
+            LogEvent::LandingChanged { from, to } => {
+                if from != "0" && from != to {
+                    s.place = None;
+                }
+            }
             LogEvent::LocalDowned => s.mark_downed(at),
             LogEvent::LocalRespawning => s.mark_respawning(at),
             LogEvent::LocalSpawned => {
@@ -1275,6 +1282,9 @@ mod tests {
         wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         append(INV);
         wait_for(&mut f.status, |s| state_is(s, "New Babbage")).await;
+        // Flying off: the city goes, without waiting for the next inventory.
+        append("<2026-12-08T15:20:00.000Z> [Notice] <Update Inventory Location> Player [raidstone] is changing location. Landing [1123010922] -> [0]. Location [1123010922] -> [2627827560]. Pending [0] [Team_CoreGameplayFeatures][Inventory]\n");
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         f.handle.take().unwrap().shutdown();
     }
 

@@ -23,6 +23,7 @@ pub enum LogEvent {
     ContractEnded { mission: String },
     GameRules { rules: String },
     InventoryLocation { location: String },
+    LandingChanged { from: String, to: String },
     LocalDowned,
     LocalRespawning,
     LocalSpawned,
@@ -104,6 +105,10 @@ impl LogRules {
             },
             LogEventKind::InventoryLocation => LogEvent::InventoryLocation {
                 location: group("location")?,
+            },
+            LogEventKind::LandingChanged => LogEvent::LandingChanged {
+                from: group("from")?,
+                to: group("to")?,
             },
             LogEventKind::LocalDowned => LogEvent::LocalDowned,
             LogEventKind::LocalRespawning => LogEvent::LocalRespawning,
@@ -220,6 +225,16 @@ mod tests {
             (
                 "<2026-12-08T02:30:00.000Z> [Notice] <RequestLocationInventory> Player[raidstone] requested inventory for Location[Stanton4_NewBabbage] [Team_CoreGameplayFeatures][Inventory]".into(),
                 InventoryLocation { location: "Stanton4_NewBabbage".into() },
+            ),
+            // Lines captured in game (LIVE 5.0, 2026-12-22): without
+            // `grpc.client.server.*` in user.cfg, the port only shows here.
+            (
+                "<2026-12-22T20:55:24.020Z>    Endpoint '0.0.0.0:2942' Secured: False".into(),
+                TelemetryPort(2942),
+            ),
+            (
+                "<2026-12-22T21:16:25.023Z> [Notice] <Update Inventory Location> Player [raidstone] is changing location. Landing [1123010922] -> [0]. Location [1123010922] -> [2627827560]. Pending [0] [Team_CoreGameplayFeatures][Inventory]".into(),
+                LandingChanged { from: "1123010922".into(), to: "0".into() },
             ),
             // Lines captured in game (LIVE 4.10, 2026-12-08).
             (
