@@ -52,6 +52,8 @@ pub enum LogEventKind {
     GameRules,
     /// Location whose local inventory the player opens.
     InventoryLocation,
+    /// The city or station the player is at changes (0: none).
+    LandingChanged,
     /// The local player is downed (incapacitated).
     LocalDowned,
     /// Emergency services are en route: the dead player is about to respawn.
@@ -87,6 +89,7 @@ pub fn required_groups(kind: LogEventKind) -> &'static [&'static str] {
         LogEventKind::ContractAccepted | LogEventKind::ContractEnded => &["mission"],
         LogEventKind::GameRules => &["rules"],
         LogEventKind::InventoryLocation => &["location"],
+        LogEventKind::LandingChanged => &["from", "to"],
         LogEventKind::ShipChannelJoined | LogEventKind::ShipChannelLeft => &["ship"],
         LogEventKind::Unknown
         | LogEventKind::LoadingScreenOpened
@@ -172,6 +175,12 @@ pub struct TelemetryPaths {
     /// The actor's oxygen gauge (`current`, `max`): empty at death, the cause.
     #[serde(default)]
     pub oxygen: Option<String>,
+    /// Air around the actor (5.0+), in atmospheres and °C: tells the inside
+    /// of a ship from the outside.
+    #[serde(default)]
+    pub pressure: Option<String>,
+    #[serde(default)]
+    pub temperature: Option<String>,
     #[serde(default)]
     pub master_mode: Option<String>,
     #[serde(default)]
@@ -436,6 +445,8 @@ impl DataBundle {
             ("crime_stat", &p.crime_stat),
             ("player_name", &p.player_name),
             ("oxygen", &p.oxygen),
+            ("pressure", &p.pressure),
+            ("temperature", &p.temperature),
             ("master_mode", &p.master_mode),
             ("vtol", &p.vtol),
             ("speed", &p.speed),
@@ -500,7 +511,15 @@ impl DataBundle {
                     .and_then(|p| p.strip_suffix(' '))
                     .is_some_and(|maker| {
                         let first = info.manufacturer.split(' ').next().unwrap_or_default();
+                        // `C.O.` for Consolidated Outland.
+                        let initials: String = info
+                            .manufacturer
+                            .split(' ')
+                            .filter_map(|w| w.chars().next())
+                            .flat_map(|c| [c, '.'])
+                            .collect();
                         maker.eq_ignore_ascii_case(first)
+                            || maker.eq_ignore_ascii_case(&initials)
                             || maker.eq_ignore_ascii_case(&info.mfr_code)
                             || maker.eq_ignore_ascii_case(&info.manufacturer)
                     })
@@ -606,7 +625,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 14);
+        assert_eq!(DataBundle::embedded().version, 15);
     }
 
     #[test]
@@ -731,6 +750,25 @@ mod tests {
     fn ship_from_its_channel_name() {
         let d = DataBundle::embedded();
         assert_eq!(d.ship_by_channel("Drake Corsair"), Some("DRAK_Corsair"));
+        // Channels seen in game (LIVE 5.0).
+        for channel in [
+            "Aegis Sabre Raven EX",
+            "Anvil HM6 Auxilia",
+            "C.O. Mustang Alpha",
+            "Drake Clipper",
+            "Drake Cutter Rambler",
+            "Drake Golem OX",
+            "Drake Marauder",
+            "Gatac Hyun",
+            "Kruger L-22 Alpha Wolf",
+            "Kruger S-65 Stingray",
+            "Origin 85X Limited",
+            "Origin M60",
+            "RSI Galaxy",
+            "RSI Skylark",
+        ] {
+            assert!(d.ship_by_channel(channel).is_some(), "{channel}");
+        }
         assert_eq!(
             d.ship_by_channel("Drake Cutlass Black"),
             Some("DRAK_Cutlass_Black")

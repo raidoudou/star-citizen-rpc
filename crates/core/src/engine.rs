@@ -16,7 +16,7 @@ use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
-use crate::state::{Activity, DeathCause, GameMode, Location, PlayerState, Source, Zone};
+use crate::state::{Activity, Air, DeathCause, GameMode, Location, PlayerState, Source, Zone};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
@@ -280,12 +280,30 @@ fn apply_game_rules(s: &mut PlayerState, data: &DataBundle, rules: &str) {
 /// (inside: the system alone; outside: down to the planet). The place on
 /// leaving the seat stands for "inside"; on foot elsewhere, the player is out,
 /// and back in when it comes back.
-fn track_aboard(s: &mut PlayerState, activity: Option<Activity>, loc: Option<&Location>) {
+///
+/// The place does not always change (a Mustang on Nyx I: `Nyx I` at the
+/// controls and outside). The air does: a ship's is pressurised at 21 °C.
+fn track_aboard(
+    s: &mut PlayerState,
+    activity: Option<Activity>,
+    at_post: bool,
+    loc: Option<&Location>,
+    air: Option<Air>,
+) {
     let Some(ship) = s.ship_channel.clone() else {
         return;
     };
     match activity {
         Some(Activity::OnFoot) => {
+            let outside = air.is_some_and(|a| {
+                !a.pressurised() || s.aboard_air.is_some_and(|inside| !a.is_like(&inside))
+            });
+            if outside {
+                // Straight out of the seat: no place inside was seen.
+                s.take_aboard_place = false;
+                s.aboard = None;
+                return;
+            }
             let Some(chain) = loc.map(|l| &l.chain) else {
                 return;
             };
@@ -306,6 +324,13 @@ fn track_aboard(s: &mut PlayerState, activity: Option<Activity>, loc: Option<&Lo
         Some(_) => {
             s.aboard = Some(ship);
             s.take_aboard_place = true;
+            // A new seat, maybe in another ship: its place is not known yet.
+            s.aboard_place = None;
+            // Climbing out, the player still counts as seated with the air of
+            // the outside, but no longer holds the post.
+            if let Some(air) = air.filter(|a| at_post && a.pressurised()) {
+                s.aboard_air = Some(air);
+            }
         }
         None => {}
     }
@@ -545,6 +570,7 @@ impl Core {
                     s.ship_channel = None;
                     s.aboard_place = None;
                     s.take_aboard_place = false;
+                    s.aboard_air = None;
                 } else if let Some(code) = sim_map_code(&map) {
                     s.sim_map = Some(
                         self.data
@@ -640,6 +666,13 @@ impl Core {
                         .unwrap_or_else(|| place_label(&location))
                 });
             }
+            // Gone from there: the log names no place until an inventory opens
+            // in the next one.
+            LogEvent::LandingChanged { from, to } => {
+                if from != "0" && from != to {
+                    s.place = None;
+                }
+            }
             LogEvent::LocalDowned => s.mark_downed(at),
             LogEvent::LocalRespawning => s.mark_respawning(at),
             LogEvent::LocalSpawned => {
@@ -650,6 +683,7 @@ impl Core {
                 s.ship_channel = None;
                 s.aboard_place = None;
                 s.take_aboard_place = false;
+                s.aboard_air = None;
             }
             // Only a channel named after a known ship: other channels
             // could share the shape.
@@ -658,7 +692,7 @@ impl Core {
                     s.aboard = Some(class.to_string());
                     s.ship_channel = Some(class.to_string());
                     s.aboard_place = None;
-                    s.take_aboard_place = false;
+                    s.aboard_air = None;
                     // Read again from an older log, it says nothing of where
                     // the player is now.
                     let fresh = SystemTime::now()
@@ -674,6 +708,7 @@ impl Core {
                     s.ship_channel = None;
                     s.aboard_place = None;
                     s.take_aboard_place = false;
+                    s.aboard_air = None;
                 }
             }
             LogEvent::LocalHealed => {
@@ -764,7 +799,13 @@ impl Core {
                 set(&mut s.zone, zone, Source::Telemetry, now);
             }
         }
-        track_aboard(s, snap.activity, snap.location.as_ref());
+        track_aboard(
+            s,
+            snap.activity,
+            snap.crew_role.is_some(),
+            snap.location.as_ref(),
+            snap.air,
+        );
         set(&mut s.location, snap.location, Source::Telemetry, now);
         match snap.game_state {
             Some(GameState::FrontEnd) => {
@@ -947,18 +988,18 @@ mod tests {
             ..PlayerState::default()
         };
         // At the controls, then up and walking inside the ship.
-        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        track_aboard(&mut s, Some(Activity::Landed), true, Some(&inside), None);
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&inside), None);
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&inside), None);
         assert_eq!(s.aboard, corsair());
         // Out on Nyx I: the channel stays, the place changes.
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&outside), None);
         assert_eq!(s.aboard, None);
         // Back inside.
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&inside), None);
         assert_eq!(s.aboard, corsair());
         // Out in space.
-        track_aboard(&mut s, Some(Activity::Eva), Some(&inside));
+        track_aboard(&mut s, Some(Activity::Eva), true, Some(&inside), None);
         assert_eq!(s.aboard, None);
     }
 
@@ -972,13 +1013,68 @@ mod tests {
             ..PlayerState::default()
         };
         let outside = place(&["Nyx System", "Nyx", "Nyx I"]);
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&outside));
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&outside), None);
         assert_eq!(s.aboard, None);
         // A seat settles it.
         let inside = place(&["Nyx System"]);
-        track_aboard(&mut s, Some(Activity::Landed), Some(&inside));
-        track_aboard(&mut s, Some(Activity::OnFoot), Some(&inside));
+        track_aboard(&mut s, Some(Activity::Landed), true, Some(&inside), None);
+        track_aboard(&mut s, Some(Activity::OnFoot), true, Some(&inside), None);
         assert_eq!(s.aboard, corsair());
+    }
+
+    #[test]
+    fn stepping_out_where_the_place_stays_the_same_ends_aboard() {
+        // Mustang Alpha on Nyx I, 2026-12-21.
+        let mustang = || Some("CNOU_Mustang_Alpha".to_string());
+        let nyx_i = place(&["Nyx", "Nyx I"]);
+        let air = |pressure, temperature| {
+            Some(Air {
+                pressure,
+                temperature,
+            })
+        };
+        let cabin = air(1.0, 21.0);
+        let outside = air(3.87e-4, -0.088);
+        let mut s = PlayerState {
+            ship_channel: mustang(),
+            ..PlayerState::default()
+        };
+        track_aboard(&mut s, Some(Activity::Landed), true, Some(&nyx_i), cabin);
+        assert_eq!(s.aboard, mustang());
+        // Climbing out: still seated, no post, already the air of the outside.
+        track_aboard(&mut s, Some(Activity::Landed), false, Some(&nyx_i), outside);
+        track_aboard(&mut s, Some(Activity::OnFoot), false, Some(&nyx_i), outside);
+        assert_eq!(s.aboard, None);
+        // Nor aboard in the next pressurised room.
+        track_aboard(&mut s, Some(Activity::OnFoot), false, Some(&nyx_i), cabin);
+        assert_eq!(s.aboard, None);
+    }
+
+    #[test]
+    fn walking_in_and_out_of_a_ship_with_rooms_follows_the_air() {
+        let corsair = || Some("DRAK_Corsair".to_string());
+        let nyx_i = place(&["Nyx", "Nyx I"]);
+        let air = |pressure, temperature| {
+            Some(Air {
+                pressure,
+                temperature,
+            })
+        };
+        let cabin = air(1.0, 21.0);
+        let mut s = PlayerState {
+            ship_channel: corsair(),
+            ..PlayerState::default()
+        };
+        track_aboard(&mut s, Some(Activity::Landed), true, Some(&nyx_i), cabin);
+        let mut walk = |air| {
+            track_aboard(&mut s, Some(Activity::OnFoot), false, Some(&nyx_i), air);
+            s.aboard.clone()
+        };
+        assert_eq!(walk(cabin), corsair());
+        assert_eq!(walk(air(0.0, -40.0)), None);
+        assert_eq!(walk(cabin), corsair());
+        // Breathable air outside, but colder.
+        assert_eq!(walk(air(1.0, 5.0)), None);
     }
 
     #[test]
@@ -987,7 +1083,9 @@ mod tests {
         track_aboard(
             &mut s,
             Some(Activity::Landed),
+            true,
             Some(&place(&["Nyx System"])),
+            None,
         );
         assert_eq!(s.aboard, None);
     }
@@ -1184,6 +1282,9 @@ mod tests {
         wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         append(INV);
         wait_for(&mut f.status, |s| state_is(s, "New Babbage")).await;
+        // Flying off: the city goes, without waiting for the next inventory.
+        append("<2026-12-08T15:20:00.000Z> [Notice] <Update Inventory Location> Player [raidstone] is changing location. Landing [1123010922] -> [0]. Location [1123010922] -> [2627827560]. Pending [0] [Team_CoreGameplayFeatures][Inventory]\n");
+        wait_for(&mut f.status, |s| state_is(s, "microTech")).await;
         f.handle.take().unwrap().shutdown();
     }
 

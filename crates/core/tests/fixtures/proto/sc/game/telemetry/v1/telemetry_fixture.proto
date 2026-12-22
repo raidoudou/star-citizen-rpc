@@ -67,11 +67,17 @@ message VehicleFlightInstruments {
 message ActorFrame {
   ActorState state = 1;
   ActorVitals vitals = 2;
+  ActorEnvironment environment = 3;
+}
+
+message ActorEnvironment {
+  float external_temperature = 1;
 }
 
 message ActorVitals {
   Gauge health = 1;
   Gauge oxygen = 2;
+  float pressure = 3;
 }
 
 message Gauge {

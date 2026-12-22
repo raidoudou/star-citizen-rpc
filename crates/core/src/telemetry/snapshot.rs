@@ -7,7 +7,7 @@ use prost_reflect::{DynamicMessage, Kind, ReflectMessage, Value};
 
 use crate::data::{PathCondition, TelemetryPaths};
 use crate::state::{
-    Activity, Contract, CrewRole, FlightPhase, Location, MasterMode, OperatorMode, Quantum,
+    Activity, Air, Contract, CrewRole, FlightPhase, Location, MasterMode, OperatorMode, Quantum,
     VehicleKind, VehicleStatus,
 };
 
@@ -46,6 +46,7 @@ pub struct TelemetrySnapshot {
     /// Game rules of the session, as sent (`SC_Default`, `EA_FreeFlight`...).
     pub game_mode: Option<String>,
     pub location: Option<Location>,
+    pub air: Option<Air>,
     pub operator: Option<OperatorMode>,
     pub contract: Option<Contract>,
     pub crime_stat: Option<u32>,
@@ -208,6 +209,15 @@ fn vitals_at(msg: &DynamicMessage, path: &Option<String>) -> Option<Vitals> {
         Vitals::Alive
     } else {
         Vitals::Dead
+    })
+}
+
+/// Air around the actor. A value at 0 is not sent: read as 0 as long as its
+/// message is there.
+fn air_at(msg: &DynamicMessage, paths: &TelemetryPaths) -> Option<Air> {
+    Some(Air {
+        pressure: number_or_default(msg, &paths.pressure)?,
+        temperature: number_or_default(msg, &paths.temperature)?,
     })
 }
 
@@ -564,6 +574,7 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         game_state: game_state_at(msg, &paths.game_state),
         game_mode: string_at(msg, &paths.game_mode),
         location: location_at(msg, paths),
+        air: air_at(msg, paths),
         operator: operator_at(msg, &paths.operator_mode),
         contract: contract_at(msg, &paths.contract),
         crime_stat: number_or_default(msg, &paths.crime_stat).map(|n| n as u32),
@@ -1451,6 +1462,25 @@ mod tests {
         assert_eq!((v.hydrogen, v.quantum_fuel), (Some(70), None));
         assert_eq!((v.hull, v.shields), (Some(100), Some(50)));
         assert_eq!(s.quantum.and_then(|q| q.distance_m), None);
+    }
+
+    #[test]
+    fn air_around_the_actor() {
+        let p = crate::data::DataBundle::embedded().telemetry_paths;
+        let mut msg = flying();
+        assert_eq!(snapshot(&msg, &p, false).air, None);
+        set_path(&mut msg, "actor.vitals.pressure", Value::F32(1.0));
+        set_path(
+            &mut msg,
+            "actor.environment.external_temperature",
+            Value::F32(21.0),
+        );
+        let air = snapshot(&msg, &p, false).air.unwrap();
+        assert_eq!((air.pressure, air.temperature), (1.0, 21.0));
+        assert!(air.pressurised());
+        // In a vacuum the pressure is 0, not sent.
+        set_path(&mut msg, "actor.vitals.pressure", Value::F32(0.0));
+        assert!(!snapshot(&msg, &p, false).air.unwrap().pressurised());
     }
 
     #[test]
