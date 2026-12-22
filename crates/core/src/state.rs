@@ -152,6 +152,30 @@ impl Location {
     }
 }
 
+/// Air around the player, from telemetry (5.0+).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Air {
+    /// In atmospheres.
+    pub pressure: f64,
+    /// In °C.
+    pub temperature: f64,
+}
+
+impl Air {
+    /// Below this, there is no ship's air around.
+    const MIN_PRESSURE: f64 = 0.1;
+
+    pub fn pressurised(&self) -> bool {
+        self.pressure > Self::MIN_PRESSURE
+    }
+
+    /// Close enough to be the same room.
+    pub fn is_like(&self, other: &Air) -> bool {
+        (self.pressure - other.pressure).abs() < 0.1
+            && (self.temperature - other.temperature).abs() < 3.0
+    }
+}
+
 /// The contract the player tracks (5.0+).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contract {
@@ -216,6 +240,9 @@ pub struct PlayerState {
     /// The next on-foot place is inside the ship (just off a seat, or the
     /// channel just joined), to keep as `aboard_place`.
     pub take_aboard_place: bool,
+    /// Air read at a post in the ship: other air on foot is outside, even
+    /// where the place is the same (seen on Nyx I, in space).
+    pub aboard_air: Option<Air>,
     pub mode: Option<Sourced<GameMode>>,
     pub activity: Option<Sourced<Activity>>,
     pub crew_role: Option<Sourced<CrewRole>>,

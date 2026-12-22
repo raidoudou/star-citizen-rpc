@@ -172,6 +172,12 @@ pub struct TelemetryPaths {
     /// The actor's oxygen gauge (`current`, `max`): empty at death, the cause.
     #[serde(default)]
     pub oxygen: Option<String>,
+    /// Air around the actor (5.0+), in atmospheres and °C: tells the inside
+    /// of a ship from the outside.
+    #[serde(default)]
+    pub pressure: Option<String>,
+    #[serde(default)]
+    pub temperature: Option<String>,
     #[serde(default)]
     pub master_mode: Option<String>,
     #[serde(default)]
@@ -436,6 +442,8 @@ impl DataBundle {
             ("crime_stat", &p.crime_stat),
             ("player_name", &p.player_name),
             ("oxygen", &p.oxygen),
+            ("pressure", &p.pressure),
+            ("temperature", &p.temperature),
             ("master_mode", &p.master_mode),
             ("vtol", &p.vtol),
             ("speed", &p.speed),
@@ -606,7 +614,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 14);
+        assert_eq!(DataBundle::embedded().version, 15);
     }
 
     #[test]

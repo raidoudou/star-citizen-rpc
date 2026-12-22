@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -56,6 +56,8 @@
     "crime_stat": "actor.state.crime_stat",
     "player_name": "actor.state.player_name",
     "oxygen": "actor.vitals.oxygen",
+    "pressure": "actor.vitals.pressure",
+    "temperature": "actor.environment.external_temperature",
     "master_mode": "vehicle.state.master_mode.mode",
     "vtol": "vehicle.state.flight.state.vtol",
     "speed": "vehicle.state.flight.instruments.speed",

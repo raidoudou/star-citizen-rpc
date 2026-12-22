@@ -3,7 +3,7 @@
 //! Research tool: finds out which fields move during an in-game action
 //! (quantum travel, landing...). Read-only, loopback only.
 //!
-//! Usage: `cargo run -p sc-rpc-core --example telemetry-dump -- <StarCitizen.exe> [port]`
+//! Usage: `cargo run -p sc-rpc-core --example telemetry-dump -- <StarCitizen.exe> [port] [--all]`
 //! The 5.0 passphrase comes from `SCRPC_PASSPHRASE` or the channel's profile.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use tonic::transport::Endpoint;
 use tonic::{Request, Status};
 
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
-/// Fields too noisy to be useful here.
+/// Fields too noisy to be useful here, printed with `--all`.
 const SKIP: &[&str] = &[
     "header",
     "force_feedback",
@@ -110,7 +110,7 @@ fn flatten(prefix: &str, msg: &DynamicMessage, out: &mut BTreeMap<String, String
         } else {
             format!("{prefix}.{}", field.name())
         };
-        if SKIP.iter().any(|s| key.starts_with(s)) {
+        if SKIP.iter().any(|s| key.starts_with(s)) && !std::env::args().any(|a| a == "--all") {
             continue;
         }
         match value {
