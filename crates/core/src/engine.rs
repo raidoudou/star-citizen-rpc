@@ -191,6 +191,8 @@ struct Core {
     telem_rx: Option<mpsc::Receiver<TelemetryEvent>>,
     /// Last port read from `Game.log` (kept if telemetry restarts).
     port: Option<u16>,
+    /// Last time the known ports were tried.
+    port_guessed: Option<Instant>,
     read_uec_tx: watch::Sender<bool>,
     status_tx: watch::Sender<EngineStatus>,
 }
@@ -222,8 +224,17 @@ fn mode_label(rules: &str) -> String {
 }
 
 /// Readable name of an inventory location: `Stanton4_NewBabbage` → `New Babbage`
-/// (system and body prefix removed, words split).
+/// (system and body prefix removed, words split). Some codes end with the
+/// real name: `location_ht_a_logistics_m_hubremote_001 (Covalex Center R1YW67)`.
 fn place_label(code: &str) -> String {
+    let named = code
+        .strip_suffix(')')
+        .and_then(|c| c.split_once(" ("))
+        .map(|(_, name)| name.trim())
+        .filter(|name| !name.is_empty());
+    if let Some(name) = named {
+        return name.to_string();
+    }
     let rest = match code.split_once('_') {
         Some((head, rest)) if !rest.is_empty() && head.chars().any(|c| c.is_ascii_digit()) => rest,
         _ => code,
@@ -336,6 +347,33 @@ fn track_aboard(
     }
 }
 
+/// Ports the game's telemetry server is known to use (5.0, 4.10).
+const KNOWN_PORTS: [u16; 2] = [2942, 50051];
+/// Time left to the game to log its port before the known ones are tried,
+/// then between two tries.
+const PORT_GUESS_EVERY: Duration = Duration::from_secs(60);
+
+/// First of these ports that accepts a connection on this machine.
+fn open_port(candidates: impl IntoIterator<Item = u16>) -> Option<u16> {
+    candidates.into_iter().find(|port| {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], *port));
+        // A refused connection takes 2 s to fail on Windows.
+        std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
+    })
+}
+
+/// Last telemetry port announced in a whole log.
+fn port_in_log(path: &std::path::Path, rules: &LogRules) -> Option<u16> {
+    let out = LogTailer::new(path.to_path_buf()).poll().ok()?;
+    out.lines
+        .iter()
+        .rev()
+        .find_map(|line| match rules.match_line(line) {
+            Some(LogEvent::TelemetryPort(port)) => Some(port),
+            _ => None,
+        })
+}
+
 /// A log event this recent happened now, not in an older part of the log.
 const FRESH_EVENT: Duration = Duration::from_secs(30);
 
@@ -375,6 +413,7 @@ impl Core {
             telemetry: None,
             telem_rx: None,
             port: None,
+            port_guessed: None,
             read_uec_tx,
             status_tx,
         }
@@ -417,6 +456,7 @@ impl Core {
                 }
                 self.retry_paths(&exe);
                 self.poll_log();
+                self.guess_port();
             }
         }
         self.state.expire(SystemTime::now());
@@ -719,6 +759,31 @@ impl Core {
         }
     }
 
+    /// The log names no port (a wording the rules do not know): tries the one
+    /// set in `user.cfg`, then the known ones. A port logged later wins.
+    fn guess_port(&mut self) {
+        let waiting = SourceHealth::Waiting("telemetry.no_port".into());
+        if self.port.is_some() || self.telemetry_health != waiting {
+            return;
+        }
+        let Some(game) = &self.game else { return };
+        let settled = game.started.elapsed().is_ok_and(|d| d >= PORT_GUESS_EVERY);
+        let due = self
+            .port_guessed
+            .is_none_or(|t| t.elapsed() >= PORT_GUESS_EVERY);
+        if !settled || !due {
+            return;
+        }
+        self.port_guessed = Some(Instant::now());
+        let set = game
+            .paths
+            .as_ref()
+            .and_then(|p| crate::setup::status(p).port);
+        if let Some(port) = open_port(set.into_iter().chain(KNOWN_PORTS)) {
+            self.on_port(port);
+        }
+    }
+
     fn on_port(&mut self, port: u16) {
         self.port = Some(port);
         if let Some(t) = &self.telemetry {
@@ -921,6 +986,14 @@ impl Core {
         let paths_changed = data.telemetry_paths != self.data.telemetry_paths;
         self.rules = rules;
         self.data = data;
+        // The port is logged once, at launch: the new rules may know a wording
+        // the old ones missed.
+        if self.port.is_none() && self.log_health == SourceHealth::Ok {
+            let tailer = self.game.as_ref().and_then(|g| g.tailer.as_ref());
+            if let Some(port) = tailer.and_then(|t| port_in_log(t.path(), &self.rules)) {
+                self.on_port(port);
+            }
+        }
         if paths_changed && self.game.as_ref().is_some_and(|g| g.paths.is_some()) {
             self.start_telemetry();
         }
@@ -1312,10 +1385,37 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_port_is_found_in_the_log_or_by_trying() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("Game.log");
+        fs::write(
+            &log,
+            "noise\n<2026-12-22T20:55:24.020Z>    Endpoint '0.0.0.0:2942' Secured: False\nnoise\n",
+        )
+        .unwrap();
+        let rules = compile(&DataBundle::embedded());
+        assert_eq!(port_in_log(&log, &rules), Some(2942));
+        assert_eq!(port_in_log(&dir.path().join("none.log"), &rules), None);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap().port();
+        let closed = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert_eq!(open_port([closed, open]), Some(open));
+        assert_eq!(open_port([closed]), None);
+    }
+
+    #[test]
     fn place_codes_get_readable_names() {
         assert_eq!(place_label("Stanton4_NewBabbage"), "New Babbage");
         assert_eq!(place_label("Stanton1_Lorville"), "Lorville");
         assert_eq!(place_label("GrimHEX"), "Grim HEX");
+        assert_eq!(
+            place_label("location_ht_a_logistics_m_hubremote_001 (Covalex Center R1YW67)"),
+            "Covalex Center R1YW67"
+        );
         assert_eq!(place_label("Pyro_Ruin_Station"), "Pyro Ruin Station");
     }
 

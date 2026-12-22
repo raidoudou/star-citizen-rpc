@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import TelemetryAlert from "./lib/TelemetryAlert.svelte";
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
   import SettingsTab from "./lib/SettingsTab.svelte";
   import TelemetryTab from "./lib/TelemetryTab.svelte";
@@ -32,6 +33,7 @@
   </header>
 
   <UpdatePrompt />
+  <TelemetryAlert onopen={() => (tab = "telemetry")} />
 
   <div class="content" role="tabpanel">
     {#if !app.settings}
