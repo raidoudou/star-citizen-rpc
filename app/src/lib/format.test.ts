@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatClock, healthView, systemTimeMs } from "./format";
+import type { EngineStatus, Health } from "./api";
+import { formatClock, healthView, systemTimeMs, telemetryProblem } from "./format";
 
 describe("format helpers", () => {
   it("maps SourceHealth variants", () => {
@@ -9,6 +10,23 @@ describe("format helpers", () => {
       key: "log.waiting_game",
     });
     expect(healthView({ Off: "log.missing" })).toEqual({ state: "off", key: "log.missing" });
+  });
+
+  it("reports telemetry problems only while the game runs", () => {
+    const status = (game: string | null, telemetry: Health): EngineStatus => ({
+      game,
+      telemetry,
+      log: "Ok",
+      discord: true,
+      data_version: 1,
+      presence: null,
+    });
+    expect(telemetryProblem(null)).toBeNull();
+    expect(telemetryProblem(status("LIVE", "Ok"))).toBeNull();
+    expect(telemetryProblem(status(null, { Waiting: "telemetry.no_port" }))).toBeNull();
+    expect(telemetryProblem(status("LIVE", { Waiting: "telemetry.no_port" }))).toBe("telemetry.no_port");
+    expect(telemetryProblem(status("LIVE", { Off: "telemetry.unavailable_build" }))).toBeNull();
+    expect(telemetryProblem(status("LIVE", { Off: "app.paused" }))).toBeNull();
   });
 
   it("formats clocks", () => {

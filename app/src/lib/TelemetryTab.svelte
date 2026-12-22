@@ -13,6 +13,10 @@
     return tele.cfg_partial ? "partial" : "off";
   }
 
+  /** The running game answers, whatever keys it was started with. */
+  const connected = (tele: TelemetryStatus) =>
+    app.status?.game === tele.channel && app.status.telemetry === "Ok";
+
   const label = (channel: string) => (channel === "TECH-PREVIEW" ? "Tech Preview" : channel);
 
   async function refresh() {
@@ -100,7 +104,11 @@
         {@const lv = level(tele)}
         <li>
           <span class="channel-name">{label(tele.channel)}</span>
-          <span class="pill {lv}">{t(`tele.state_${lv}`)}</span>
+          {#if connected(tele)}
+            <span class="pill on">{t("tele.state_connected")}</span>
+          {:else}
+            <span class="pill {lv}">{t(`tele.state_${lv}`)}</span>
+          {/if}
           {#if tele.port}<span class="muted">:{tele.port}</span>{/if}
           <span class="actions">
             <button class="primary" disabled={busy !== null || lv === "on"} onclick={() => enable(tele.channel)}>
