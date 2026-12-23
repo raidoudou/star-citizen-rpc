@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineStatus, Health } from "./api";
-import { formatClock, formatMinutes, healthView, referralCode, systemTimeMs, telemetryProblem } from "./format";
+import { formatClock, formatMinutes, healthView, referralCode, systemTimeMs, telemetryProblem, isPhoto } from "./format";
 
 describe("format helpers", () => {
   it("maps SourceHealth variants", () => {
@@ -51,5 +51,16 @@ describe("format helpers", () => {
 
   it("converts serde SystemTime to ms", () => {
     expect(systemTimeMs({ secs_since_epoch: 10, nanos_since_epoch: 500_000_000 })).toBe(10_500);
+  });
+});
+
+describe("isPhoto", () => {
+  const url = (path: string) => `https://cdn.jsdelivr.net/gh/x/y@z/assets/game/${path}`;
+  it("keeps pictures and leaves logos out", () => {
+    for (const p of ["ships/rsi_perseus.jpg", "locations/levski.jpg", "planets/nyx_i.png", "icons/onfoot.png"]) {
+      expect(isPhoto(url(p)), p).toBe(true);
+    }
+    for (const p of ["icons/logo.png", "manufacturers/aegs.png"]) expect(isPhoto(url(p)), p).toBe(false);
+    expect(isPhoto("logo")).toBe(false);
   });
 });

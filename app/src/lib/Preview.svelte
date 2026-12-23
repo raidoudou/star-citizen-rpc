@@ -24,7 +24,6 @@
 </script>
 
 <section class="preview" aria-label={t("preview.title")}>
-  <h2>{t("preview.title")}</h2>
   {#if presence}
     <div class="card">
       <div class="playing">{t("preview.playing")} <strong>{t("preview.game_name")}</strong></div>
@@ -59,7 +58,11 @@
       {/if}
     </div>
   {:else}
-    <p class="muted">{t("preview.idle")}</p>
+    <div class="card"><p class="idle">{t("preview.idle")}</p></div>
   {/if}
-  {#if app.info?.demo}<p class="muted small">{t("preview.demo")}</p>{/if}
+  {#if app.info?.demo}<p class="muted small demo">{t("preview.demo")}</p>{/if}
 </section>
+
+<style>
+  .demo { margin-top: 8px; }
+</style>

@@ -49,7 +49,7 @@ Up to two buttons sit under the card, in this order: your RSI profile, if you tu
 
 Without telemetry (turned off, or an older game build), the app falls back on `Game.log`. You still get the system and zone, the server region, the main menu and game modes, downed or dead, your contract, prison, your handle and your kills and deaths.
 
-The **Settings** tab shows a live preview of the card.
+The **Presence** tab shows a live preview of the card. The window takes the colour of the chosen profile: blue for Public, black for Discreet, orange for Complete, white for Custom.
 
 Three profiles set everything in one click: **Public** (the default), **Discreet**, against stream sniping, which shows no ship, place, destination, server or handle, and **Complete**, which shows everything except your aUEC balance. With **Custom**, every piece of information has its own switch, and your choices are kept when you switch profile.
 
@@ -58,7 +58,7 @@ Clicking the ship or place image opens its page on the [Star Citizen Wiki](https
 The **Session** tab keeps a recap of your last session: vehicles piloted, places visited, jumps, kills and deaths. It stays on your computer.
 
 <p align="center">
-  <img src="docs/screenshot-app.png" alt="The app's Settings tab, with the Discord preview at the top and the list of information to show" width="380">
+  <img src="docs/screenshot-app.png" alt="The app's Presence tab: the ship's picture, the Discord preview, the profile choice and what it shows or hides" width="380">
 </p>
 
 ## Installation
@@ -105,7 +105,7 @@ If you have already uninstalled, at most this is left behind:
 ## Privacy
 
 - The app never shows or stores the shard or the server address.
-- The aUEC balance only appears if you tick its option, which is off by default. Keep in mind that your Discord profile is public.
+- The aUEC balance only appears if you turn it on in the Custom profile. Keep in mind that your Discord profile is public.
 - The app only talks to the local Discord client and to GitHub, for app updates and for its data (log rules, ships, image list). Discord loads the card's images from this repository, through the jsDelivr CDN.
 
 ## Linux

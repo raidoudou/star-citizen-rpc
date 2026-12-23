@@ -49,7 +49,7 @@ Deux boutons s'affichent sous la carte, dans cet ordre : ton profil RSI, si tu l
 
 Sans télémétrie (désactivée, ou un build plus ancien du jeu), l'application se rabat sur `Game.log`. Tu gardes le système et la zone, la région du serveur, le menu principal et les modes de jeu, à terre ou mort, ton contrat, la prison, ton pseudo, et tes kills et tes morts.
 
-L'onglet **Réglages** montre un aperçu de la carte en direct.
+L'onglet **Présence** montre un aperçu de la carte en direct. La fenêtre prend la couleur du profil choisi : bleu pour Public, noir pour Discret, orange pour Complet, blanc pour Personnalisé.
 
 Trois profils règlent tout d'un clic : **Public** (le réglage de départ), **Discret**, contre le stream sniping, qui n'affiche ni vaisseau, ni lieu, ni destination, ni serveur, ni pseudo, et **Complet**, qui affiche tout sauf ton solde d'aUEC. Avec **Personnalisé**, chaque information a son propre interrupteur, et tes choix sont gardés quand tu changes de profil.
 
@@ -58,7 +58,7 @@ Un clic sur l'image du vaisseau ou du lieu ouvre sa page sur le [Star Citizen Wi
 L'onglet **Session** garde le bilan de ta dernière session : véhicules pilotés, lieux visités, sauts, kills et morts. Il reste sur ton ordinateur.
 
 <p align="center">
-  <img src="docs/screenshot-app.fr.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">
+  <img src="docs/screenshot-app.fr.png" alt="L'onglet Présence de l'application : l'image du vaisseau, l'aperçu Discord, le choix du profil et ce qu'il montre ou masque" width="380">
 </p>
 
 ## Installation
@@ -105,7 +105,7 @@ Si tu as déjà désinstallé, voici tout ce qui peut rester :
 ## Vie privée
 
 - L'application n'affiche ni ne conserve jamais le shard ou l'adresse du serveur.
-- Le solde d'aUEC n'apparaît que si tu coches son option, désactivée par défaut. Garde en tête que ton profil Discord est public.
+- Le solde d'aUEC n'apparaît que si tu l'actives dans le profil Personnalisé. Garde en tête que ton profil Discord est public.
 - L'application ne communique qu'avec le client Discord local et avec GitHub, pour ses mises à jour et ses données (règles du log, vaisseaux, liste d'images). Discord charge les images de la carte depuis ce dépôt, via le CDN jsDelivr.
 
 ## Linux

@@ -15,6 +15,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0"
   },
   "devDependencies": {
+    "@fontsource-variable/saira": "^5.3.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tauri-apps/cli": "^2.13.0",
     "@tsconfig/svelte": "^5.0.9",

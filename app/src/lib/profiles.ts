@@ -14,6 +14,15 @@ export const PROFILE_IDS: ProfileId[] = [...READY, "custom"];
 export type SwitchKey = keyof typeof PROFILES.public;
 const SWITCHES = Object.keys(PROFILES.public) as SwitchKey[];
 
+/** The switches in the order and groups of the "custom" profile. */
+export const SWITCH_GROUPS: [string, SwitchKey[]][] = [
+  ["activity", ["show_activity", "show_flight", "show_life", "show_mood", "show_prison"]],
+  ["ship", ["show_ship", "show_role", "show_vehicle_stats"]],
+  ["place", ["show_system", "show_zone", "show_quantum", "show_region"]],
+  ["mission", ["show_contract", "show_contract_details", "show_crime_stat", "show_kills"]],
+  ["you", ["show_session_time", "show_handle", "show_profile_button", "show_uec"]],
+];
+
 /** The profile in use. Switches that match no ready-made profile are custom,
  * whatever the settings say: a profile's name never hides a difference. */
 export function activeProfile(s: Settings): ProfileId {
