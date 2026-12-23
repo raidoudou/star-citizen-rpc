@@ -13,7 +13,6 @@
 | `app-icon.svg` / `app-icon-small.svg` | app icon on its dark tile: the regular one from 48 px up, the small one for 16–32 px |
 | `lockup-dark.svg` / `lockup-light.svg` / `lockup-black.svg` | symbol + name, for READMEs and headers, by background |
 | `exports/` | PNG renders (1024 px app icon, 1200 px lockups) and one-colour SVG variants |
-| `concepts/` | the three original concepts (A Cadre, B Format, C Lot) |
 
 The app's own icons in `../src-tauri/icons/` are made from `app-icon.svg` (48 px and up) and `app-icon-small.svg` (16–32 px). `icon.ico` holds both.
 
