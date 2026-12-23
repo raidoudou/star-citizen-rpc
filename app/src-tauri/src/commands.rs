@@ -5,7 +5,7 @@
 
 use sc_rpc_core::engine::EngineStatus;
 use sc_rpc_core::process::{channels_in, root_of};
-use sc_rpc_core::settings::Settings;
+use sc_rpc_core::settings::{Settings, Theme};
 use sc_rpc_core::setup::{self, SetupReport, SetupStatus};
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -103,6 +103,15 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings()
 }
 
+/// Title bar and dialogs; the page picks its own colours from the settings.
+pub fn apply_theme(app: &AppHandle, theme: Theme) {
+    app.set_theme(match theme {
+        Theme::Auto => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    });
+}
+
 #[tauri::command(async)]
 pub fn save_settings(
     app: AppHandle,
@@ -118,6 +127,7 @@ pub fn save_settings(
     let saved = s.save(&state.settings_path());
     state.apply_settings(s.clone());
     tray::refresh(&app, s.lang, state.paused());
+    apply_theme(&app, s.theme);
     saved.map_err(|e| CmdError::with("settings.save_failed", e))?;
 
     // Autostart is handled by the plugin; on failure, the actual state is restored.

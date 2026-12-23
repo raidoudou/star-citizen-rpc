@@ -52,6 +52,7 @@ pub fn run() {
             };
             let settings = Settings::load(&dirs.config.join("settings.json"));
             let lang = settings.lang;
+            commands::apply_theme(app.handle(), settings.theme);
             // The startup entry is matched by name, not path: one a dev build
             // (or an older install) wrote still points there. A release build
             // rewrites it to its own path at each launch.

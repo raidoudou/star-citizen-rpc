@@ -52,6 +52,17 @@ pub enum EnlistLink {
     Hidden,
 }
 
+/// Light or dark version of the app's colours.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// Follows the system.
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -96,6 +107,7 @@ pub struct Settings {
     pub autostart: bool,
     pub game_dir: Option<PathBuf>,
     pub update_mode: UpdateMode,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
@@ -131,6 +143,7 @@ impl Default for Settings {
             autostart: false,
             game_dir: None,
             update_mode: UpdateMode::Ask,
+            theme: Theme::Auto,
         }
     }
 }
@@ -164,6 +177,17 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_follows_the_system_by_default_and_round_trips() {
+        let old: Settings = serde_json::from_str(r#"{"lang":"fr"}"#).unwrap();
+        assert_eq!(old.theme, Theme::Auto);
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(s.theme, Theme::Dark);
+        assert!(serde_json::to_string(&s)
+            .unwrap()
+            .contains(r#""theme":"dark""#));
+    }
 
     #[test]
     fn update_mode_defaults_to_ask_and_round_trips() {
