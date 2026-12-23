@@ -49,7 +49,7 @@ Up to two buttons sit under the card, in this order: your RSI profile, if you tu
 
 Without telemetry (turned off, or an older game build), the app falls back on `Game.log`. You still get the system and zone, the server region, the main menu and game modes, downed or dead, your contract, prison, your handle and your kills and deaths.
 
-The **Presence** tab shows a live preview of the card. The window takes the colour of the chosen profile: blue for Public, black for Discreet, orange for Complete, white for Custom.
+The **Presence** tab shows a live preview of the card. The window takes the colour of the chosen profile: blue for Public, black for Discreet, orange for Complete, white for Custom. A dark theme keeps these colours in deeper shades; it follows the system's, or can be set in **Settings**.
 
 Three profiles set everything in one click: **Public** (the default), **Discreet**, against stream sniping, which shows no ship, place, destination, server or handle, and **Complete**, which shows everything except your aUEC balance. With **Custom**, every piece of information has its own switch, and your choices are kept when you switch profile.
 

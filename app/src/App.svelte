@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import TelemetryAlert from "./lib/TelemetryAlert.svelte";
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
   import ErrorBox from "./lib/ErrorBox.svelte";
@@ -19,8 +20,13 @@
   });
 
   // The window takes the profile's colour: a glance tells what is published.
+  const systemDark = new MediaQuery("prefers-color-scheme: dark");
   $effect(() => {
-    if (app.settings) document.documentElement.dataset.profile = activeProfile(app.settings);
+    if (!app.settings) return;
+    const { theme } = app.settings;
+    const { dataset } = document.documentElement;
+    dataset.profile = activeProfile(app.settings);
+    dataset.theme = theme === "auto" ? (systemDark.current ? "dark" : "light") : theme;
   });
 
   async function openLegal() {

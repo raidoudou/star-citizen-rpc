@@ -39,6 +39,8 @@ export interface Settings {
   game_dir: string | null;
   /** What the app does with an update it finds. */
   update_mode: "ask" | "when_game_closed" | "immediate";
+  /** "auto" follows the system. */
+  theme: "auto" | "light" | "dark";
 }
 
 export type Health = "Ok" | { Waiting: string } | { Off: string };

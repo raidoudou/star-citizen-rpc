@@ -94,6 +94,16 @@
         <small class="muted">{t("settings.language_hint")}</small>
       </label>
 
+      <label class="field">
+        <span>{t("settings.theme")}</span>
+        <select value={s.theme} onchange={(e) => update({ theme: e.currentTarget.value as Settings["theme"] })}>
+          <option value="auto">{t("settings.theme_auto")}</option>
+          <option value="light">{t("settings.theme_light")}</option>
+          <option value="dark">{t("settings.theme_dark")}</option>
+        </select>
+        <small class="muted">{t("settings.theme_hint")}</small>
+      </label>
+
       <label class="inline">
         <input
           type="checkbox"

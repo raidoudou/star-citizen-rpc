@@ -1,5 +1,5 @@
-/* One palette per profile, set on <html> by App.svelte: the window's colour
-   says what is published. Text on --bg and --panel keeps a 4.5:1 contrast. */
+/* One palette per profile and theme, set on <html> by App.svelte: the window's
+   colour says what is published. The root one is "discreet", in both themes. Text on --bg and --panel keeps a 4.5:1 contrast. */
 :root {
   color-scheme: dark;
   --bg: #10131f;
@@ -16,7 +16,7 @@
   font-family: "Saira Variable", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
 }
-:root[data-profile="public"] {
+:root[data-theme="light"][data-profile="public"] {
   color-scheme: light;
   --bg: #7faeff;
   --panel: #a5c6ff;
@@ -30,7 +30,7 @@
   --warn: #5f2500;
   --bad: #6f0710;
 }
-:root[data-profile="complete"] {
+:root[data-theme="light"][data-profile="complete"] {
   color-scheme: light;
   --bg: #f2a93b;
   --panel: #ffc673;
@@ -44,7 +44,7 @@
   --warn: #6b1f00;
   --bad: #75070f;
 }
-:root[data-profile="custom"] {
+:root[data-theme="light"][data-profile="custom"] {
   color-scheme: light;
   --bg: #ffffff;
   --panel: #eef0f7;
@@ -57,6 +57,37 @@
   --ok: #0b6636;
   --warn: #8a4300;
   --bad: #a3121c;
+}
+
+:root[data-theme="dark"][data-profile="public"] {
+  --bg: #12296b;
+  --panel: #1d3a8a;
+  --panel-2: #2a4a9f;
+  --line: #6d8fe0;
+  --text: #edf2ff;
+  --muted: #bccdf7;
+  --accent: #7faeff;
+  --on-accent: #0c1a3d;
+}
+:root[data-theme="dark"][data-profile="complete"] {
+  --bg: #452a04;
+  --panel: #5e3b08;
+  --panel-2: #764c0e;
+  --line: #b98335;
+  --text: #fff4e0;
+  --muted: #e8cda2;
+  --accent: #f2a93b;
+  --on-accent: #1c1503;
+}
+:root[data-theme="dark"][data-profile="custom"] {
+  --bg: #30343f;
+  --panel: #414654;
+  --panel-2: #525868;
+  --line: #9298ac;
+  --text: #ffffff;
+  --muted: #ccd0dc;
+  --accent: #ffffff;
+  --on-accent: #171b2e;
 }
 
 * { box-sizing: border-box; }
