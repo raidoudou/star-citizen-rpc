@@ -31,8 +31,7 @@
 <style>
   .alert {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 8px 16px; background: var(--panel-2); border-bottom: 1px solid var(--warn);
-    font-size: 13px;
+    padding: 10px 20px; background: var(--panel-2); border-bottom: 1px solid var(--warn);
   }
   button { flex: none; }
 </style>

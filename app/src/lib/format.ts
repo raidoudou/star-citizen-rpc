@@ -40,6 +40,11 @@ export function formatMinutes(minutes: number): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
 }
 
+/** Whether a presence image fills a wide frame: a picture, not a logo or a Discord asset name. */
+export function isPhoto(image: string): boolean {
+  return /^https:\/\/.*\/(ships|locations|planets)\/|^https:\/\/.*\/onfoot\./.test(image);
+}
+
 /** Rust serde `SystemTime` -> milliseconds since the epoch. */
 export function systemTimeMs(t: { secs_since_epoch: number; nanos_since_epoch: number }): number {
   return t.secs_since_epoch * 1000 + Math.floor(t.nanos_since_epoch / 1e6);

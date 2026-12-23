@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "./api";
 import { EN, FR } from "./i18n";
-import { activeProfile, pickProfile, PROFILE_IDS, PROFILES, setSwitch, type ProfileId } from "./profiles";
+import { activeProfile, pickProfile, PROFILE_IDS, PROFILES, setSwitch, SWITCH_GROUPS, type ProfileId } from "./profiles";
 
 const base = {
   ...PROFILES.public,
@@ -51,12 +51,18 @@ describe("profiles", () => {
     }
   });
 
+  it("lists every switch once", () => {
+    const listed = SWITCH_GROUPS.flatMap(([, keys]) => keys);
+    expect(listed.sort()).toEqual(Object.keys(PROFILES.public).sort());
+  });
+
   it("names every profile and every setting in both languages", () => {
     for (const dict of [FR, EN]) {
       for (const id of PROFILE_IDS) {
         expect(dict[`profile.${id}`]).toBeTruthy();
         expect(dict[`profile.${id}_hint`]).toBeTruthy();
       }
+      for (const [group] of SWITCH_GROUPS) expect(dict[`group.${group}`]).toBeTruthy();
       for (const key of Object.keys(PROFILES.public)) {
         expect(dict[`settings.${key}`], key).toBeTruthy();
       }

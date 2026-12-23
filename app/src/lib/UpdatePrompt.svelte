@@ -17,8 +17,7 @@
 <style>
   .update {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 8px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line);
-    font-size: 13px;
+    padding: 10px 20px; background: var(--panel-2); border-bottom: 1px solid var(--line);
   }
   .actions { display: flex; gap: 6px; }
 </style>
