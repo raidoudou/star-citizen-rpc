@@ -3682,7 +3682,7 @@ dependencies = [
 
 [[package]]
 name = "sc-rpc-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "sc-rpc-core",
  "serde",
