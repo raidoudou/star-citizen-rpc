@@ -2,16 +2,12 @@
   import type { Settings } from "./api";
   import ErrorBox from "./ErrorBox.svelte";
   import Preview from "./Preview.svelte";
-  import { activeProfile, PROFILE_IDS, PROFILES } from "./profiles";
+  import { activeProfile, pickProfile, PROFILE_IDS, setSwitch, type SwitchKey } from "./profiles";
   import { referralCode } from "./format";
   import { app, checkUpdate, t, update } from "./store.svelte";
 
-  type BoolKey = {
-    [K in keyof Settings]: Settings[K] extends boolean ? K : never;
-  }[keyof Settings];
-
   // Order from spec §6.
-  const toggles: BoolKey[] = [
+  const toggles: SwitchKey[] = [
     "show_activity",
     "show_ship",
     "show_role",
@@ -35,7 +31,7 @@
   ];
 
   // Info that only the game telemetry provides (Game.log does not have it).
-  const needsTelemetry = new Set<BoolKey>([
+  const needsTelemetry = new Set<SwitchKey>([
     "show_ship",
     "show_role",
     "show_quantum",
@@ -78,35 +74,39 @@
     <h2 id="profiles">{t("profile.title")}</h2>
     <div class="profiles" role="group" aria-labelledby="profiles">
       {#each PROFILE_IDS as id (id)}
-        <button aria-pressed={profile === id} onclick={() => update(PROFILES[id])}>
+        <button aria-pressed={profile === id} onclick={() => update(pickProfile(s, id))}>
           {t(`profile.${id}`)}
         </button>
       {/each}
     </div>
-    <p class="muted small" role="status">{t(profile ? `profile.${profile}_hint` : "profile.custom_hint")}</p>
+    <p class="muted small" role="status">{t(`profile.${profile}_hint`)}</p>
   </section>
 
   <section>
-    <h2>{t("settings.show")}</h2>
-    <ul class="checks">
-      {#each toggles as key (key)}
-        <li>
-          <label>
-            <input
-              type="checkbox"
-              checked={s[key]}
-              onchange={(e) => update({ [key]: e.currentTarget.checked })}
-            />
-            <span>{t(`settings.${key}`)}</span>
-            {#if needsTelemetry.has(key)}
-              <span class="tele-badge" title={t("settings.needs_telemetry_hint")}>{t("settings.needs_telemetry")}</span>
+    {#if profile === "custom"}
+      <h2>{t("settings.show")}</h2>
+      <ul class="checks">
+        {#each toggles as key (key)}
+          <li>
+            <label>
+              <input
+                type="checkbox"
+                checked={s[key]}
+                onchange={(e) => update(setSwitch(key, e.currentTarget.checked))}
+              />
+              <span>{t(`settings.${key}`)}</span>
+              {#if needsTelemetry.has(key)}
+                <span class="tele-badge" title={t("settings.needs_telemetry_hint")}>{t("settings.needs_telemetry")}</span>
+              {/if}
+            </label>
+            {#if key === "show_uec"}
+              <span class="note warn">{t("settings.show_uec_note")}</span>
             {/if}
-          </label>
-          {#if key === "show_uec"}
-            <span class="note warn">{t("settings.show_uec_note")}</span>
-          {/if}
-        </li>
-      {/each}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <ul class="checks">
       <li class="channels">
         <span>{t("settings.show_channel")}</span>
         {#each channels as [id, label] (id)}

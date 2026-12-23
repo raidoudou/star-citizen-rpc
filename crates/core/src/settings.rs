@@ -1,5 +1,6 @@
 //! User settings, persisted as JSON.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -82,6 +83,10 @@ pub struct Settings {
     pub show_mood: bool,
     /// Session kills and deaths.
     pub show_kills: bool,
+    /// The app shows the switches one by one, instead of a ready-made profile.
+    pub custom_profile: bool,
+    /// The player's own switches, put back when they return to "custom".
+    pub custom_switches: BTreeMap<String, bool>,
     /// Channels (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`) whose name is shown.
     pub show_channel: Vec<String>,
     pub org_url: Option<String>,
@@ -117,6 +122,8 @@ impl Default for Settings {
             show_prison: true,
             show_mood: true,
             show_kills: false,
+            custom_profile: false,
+            custom_switches: BTreeMap::new(),
             show_channel: ["PTU", "EPTU", "TECH-PREVIEW"].map(String::from).to_vec(),
             org_url: None,
             enlist: EnlistLink::Official,

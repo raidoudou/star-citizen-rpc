@@ -1,16 +1,47 @@
 import type { Settings } from "./api";
 import data from "./profiles.json";
 
-/** Ready-made choices of what the card shows. "complete" leaves the aUEC
- * balance alone: publishing it stays a choice of its own. A core test checks
- * that "discreet" gives nothing away. */
+/** Ready-made choices of what the card shows. None turns the aUEC balance on:
+ * publishing it stays a choice of its own. A core test checks that "discreet"
+ * gives nothing away. */
 export const PROFILES = data satisfies Record<string, Partial<Settings>>;
-export type ProfileId = keyof typeof PROFILES;
-export const PROFILE_IDS = Object.keys(PROFILES) as ProfileId[];
+export type ReadyProfile = keyof typeof PROFILES;
+export type ProfileId = ReadyProfile | "custom";
+const READY = Object.keys(PROFILES) as ReadyProfile[];
+export const PROFILE_IDS: ProfileId[] = [...READY, "custom"];
 
-/** The profile these settings match, `null` if they were customised. */
-export function activeProfile(s: Settings): ProfileId | null {
-  const matches = (id: ProfileId) =>
-    Object.entries(PROFILES[id]).every(([k, v]) => s[k as keyof Settings] === v);
-  return PROFILE_IDS.find(matches) ?? null;
+/** Every switch a profile sets. */
+export type SwitchKey = keyof typeof PROFILES.public;
+const SWITCHES = Object.keys(PROFILES.public) as SwitchKey[];
+
+/** The profile in use. Switches that match no ready-made profile are custom,
+ * whatever the settings say: a profile's name never hides a difference. */
+export function activeProfile(s: Settings): ProfileId {
+  if (s.custom_profile) return "custom";
+  return READY.find((id) => SWITCHES.every((k) => s[k] === PROFILES[id][k])) ?? "custom";
+}
+
+/** What changes when the player picks a profile. Leaving "custom" keeps their
+ * switches for next time; the first visit starts from the profile in use. */
+export function pickProfile(s: Settings, id: ProfileId): Partial<Settings> {
+  const from = activeProfile(s);
+  if (id === from) return {};
+  if (id === "custom") {
+    const known = SWITCHES.filter((k) => typeof s.custom_switches[k] === "boolean");
+    return {
+      ...Object.fromEntries(known.map((k) => [k, s.custom_switches[k]])),
+      custom_profile: true,
+    };
+  }
+  const own = Object.fromEntries(SWITCHES.map((k) => [k, s[k]]));
+  return {
+    ...PROFILES[id],
+    custom_profile: false,
+    ...(from === "custom" && { custom_switches: own }),
+  };
+}
+
+/** One switch moved by hand. */
+export function setSwitch(key: SwitchKey, on: boolean): Partial<Settings> {
+  return { [key]: on, custom_profile: true };
 }

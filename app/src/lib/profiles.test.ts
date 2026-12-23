@@ -1,21 +1,53 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "./api";
 import { EN, FR } from "./i18n";
-import { activeProfile, PROFILE_IDS, PROFILES } from "./profiles";
+import { activeProfile, pickProfile, PROFILE_IDS, PROFILES, setSwitch, type ProfileId } from "./profiles";
 
-const base = PROFILES.public as unknown as Settings;
+const base = {
+  ...PROFILES.public,
+  custom_profile: false,
+  custom_switches: {},
+} as unknown as Settings;
+const pick = (s: Settings, id: ProfileId): Settings => ({ ...s, ...pickProfile(s, id) });
 
 describe("profiles", () => {
-  it("recognises each profile, and a customised one", () => {
-    for (const id of PROFILE_IDS) {
-      expect(activeProfile({ ...base, ...PROFILES[id] })).toBe(id);
-    }
-    expect(activeProfile({ ...base, show_ship: false })).toBeNull();
+  it("recognises the profile in use", () => {
+    for (const id of PROFILE_IDS) expect(activeProfile(pick(base, id))).toBe(id);
+    // Settings from before "custom" existed, or a switch that a newer version added.
+    expect(activeProfile({ ...base, show_ship: false })).toBe("custom");
   });
 
-  it("never turns the aUEC balance on", () => {
-    for (const id of PROFILE_IDS) {
-      expect((PROFILES[id] as Partial<Settings>).show_uec).not.toBe(true);
+  it("starts custom from the profile in use", () => {
+    const s = pick(pick(base, "discreet"), "custom");
+    expect(s).toMatchObject({ ...PROFILES.discreet, custom_profile: true });
+  });
+
+  it("puts the player's own switches back", () => {
+    let s = pick(base, "custom");
+    s = { ...s, ...setSwitch("show_uec", true), ...setSwitch("show_ship", false) };
+    s = pick(s, "discreet");
+    expect(s).toMatchObject(PROFILES.discreet);
+    // From one ready-made profile to another: they are not overwritten.
+    s = pick(s, "complete");
+    expect(s.show_uec).toBe(false);
+    s = pick(s, "custom");
+    expect(s).toMatchObject({ show_uec: true, show_ship: false, show_system: true });
+  });
+
+  it("keeps switches changed before custom existed", () => {
+    const s = pick(pick({ ...base, show_kills: true }, "discreet"), "custom");
+    expect(s.show_kills).toBe(true);
+  });
+
+  it("changes nothing when the same profile is picked again", () => {
+    for (const id of PROFILE_IDS) expect(pickProfile(pick(base, id), id)).toEqual({});
+  });
+
+  it("sets the same switches in every profile, never the aUEC balance", () => {
+    const keys = Object.keys(PROFILES.public).sort();
+    for (const p of Object.values(PROFILES)) {
+      expect(Object.keys(p).sort()).toEqual(keys);
+      expect(p.show_uec).toBe(false);
     }
   });
 

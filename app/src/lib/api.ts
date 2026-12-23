@@ -24,6 +24,10 @@ export interface Settings {
   show_crime_stat: boolean;
   show_vehicle_stats: boolean;
   show_mood: boolean;
+  /** The switches show one by one, instead of a ready-made profile. */
+  custom_profile: boolean;
+  /** The player's own switches, put back when they return to "custom". */
+  custom_switches: Record<string, boolean>;
   /** Channels whose name is shown (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
   show_channel: string[];
   org_url: string | null;
