@@ -28,6 +28,18 @@ export function formatClock(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
+/** The referral code in a pasted code or enlist link; `null` if there is none. */
+export function referralCode(text: string): string | null {
+  return text.toUpperCase().match(/\bSTAR-[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0] ?? null;
+}
+
+/** `47 min`, `1 h 05`; under a minute, `< 1 min`. */
+export function formatMinutes(minutes: number): string {
+  if (minutes < 1) return "< 1 min";
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+}
+
 /** Rust serde `SystemTime` -> milliseconds since the epoch. */
 export function systemTimeMs(t: { secs_since_epoch: number; nanos_since_epoch: number }): number {
   return t.secs_since_epoch * 1000 + Math.floor(t.nanos_since_epoch / 1e6);

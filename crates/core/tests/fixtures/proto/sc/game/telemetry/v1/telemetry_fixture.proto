@@ -78,6 +78,7 @@ message ActorVitals {
   Gauge health = 1;
   Gauge oxygen = 2;
   float pressure = 3;
+  int32 intoxication_level = 4;
 }
 
 message Gauge {
@@ -109,6 +110,7 @@ enum ActorOperatorMode {
 message ContractDetails {
   string contract_id = 1;
   string title = 2;
+  string giver_name = 3;
   uint32 objectives_completed = 5;
   uint32 objectives_total = 6;
   optional int64 ends_at_unix_ms = 7;

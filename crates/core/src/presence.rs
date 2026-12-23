@@ -6,13 +6,13 @@
 //! the activity. The second line says where, with the most precise place
 //! known; the full path is in the place image's tooltip.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
 use crate::data::{image_key, DataBundle};
 use crate::i18n;
-use crate::settings::{Lang, Settings};
+use crate::settings::{EnlistLink, Lang, Settings};
 use crate::state::{
     Activity, CrewRole, FlightPhase, GameMode, Life, OperatorMode, PlayerState, VehicleKind, Zone,
 };
@@ -27,10 +27,32 @@ pub struct Presence {
     pub large_text: Option<String>,
     pub small_image: Option<String>,
     pub small_text: Option<String>,
+    /// Pages opened by a click on the images: the ship's and the place's on
+    /// the Star Citizen Wiki.
+    pub large_url: Option<String>,
+    pub small_url: Option<String>,
     /// Discord's "(2 of 5)" after the second line: the tracked contract's
     /// objective and its number of objectives.
     pub party: Option<(u32, u32)>,
     pub buttons: Vec<(String, String)>,
+}
+
+/// The menu shows on the card once open this long: a glance at the map or
+/// the settings is not worth an update.
+const MENU_SHOWN_AFTER: Duration = Duration::from_secs(30);
+
+/// Page of a ship or a place on the Star Citizen Wiki. Its search goes
+/// straight to the page of that name, and lists the closest ones otherwise.
+fn wiki_url(name: &str) -> String {
+    let mut q = String::new();
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
+            q.push(b as char);
+        } else {
+            q.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("https://starcitizen.tools/index.php?search={q}&go=Go")
 }
 
 /// Where the player is, as the card shows it.
@@ -252,7 +274,9 @@ pub fn build_presence(
                 d.push_str(p);
             }
         }
-        where_line = Some(c.title.clone());
+        // Many titles already name who gives the contract.
+        let giver = c.giver.clone().filter(|g| !c.title.contains(g.as_str()));
+        where_line = Some(join([Some(c.title.clone()), giver]));
         if c.objectives_total > 0 {
             let current = (c.objectives_done + 1).min(c.objectives_total);
             party = Some((current, c.objectives_total));
@@ -268,6 +292,26 @@ pub fn build_presence(
                 d.push_str(i18n::on_contract(lang));
             }
             None => extras.insert(0, i18n::on_contract(lang).to_string()),
+        }
+    }
+
+    // How the player is doing, after what they do.
+    if let Some(d) = details
+        .as_mut()
+        .filter(|_| settings.show_mood && life.is_none())
+    {
+        let drunk = state
+            .intoxication
+            .as_ref()
+            .and_then(|i| i18n::intoxication(lang, i.value));
+        let in_menu = state
+            .menu_since
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|e| e >= MENU_SHOWN_AFTER)
+            .then(|| i18n::in_menu(lang));
+        for mood in [drunk, in_menu].into_iter().flatten() {
+            d.push_str(" · ");
+            d.push_str(mood);
         }
     }
 
@@ -360,9 +404,24 @@ pub fn build_presence(
         }
         parts.join(" · ")
     });
+    let ship_url = ship.as_ref().map(|(name, _)| wiki_url(name));
+    let place_url = place
+        .chain
+        .last()
+        .filter(|_| !place.vague_last)
+        .map(|name| wiki_url(name));
     let place_image = place.image.clone();
     let place_text = place.path();
     // No picture of the place: the jurisdiction's logo, else the brand's.
+    let shows_ship = ship_photo.is_some() || brand_logo.is_some();
+    // The small image is the place's next to a ship; anything else in its
+    // spot (brand, jurisdiction, on-foot badge) has no page.
+    let (large_url, small_url) = match (shows_ship, place_image.is_some()) {
+        (true, true) => (ship_url, place_url),
+        (true, false) => (ship_url, None),
+        (false, true) => (place_url, None),
+        (false, false) => (None, None),
+    };
     let (large_image, large_text, small_image, small_text) = match (ship_photo, brand_logo) {
         (Some(photo), logo) => match (place_image, place.jurisdiction_logo.clone()) {
             (Some(p), _) => (photo, ship_text, Some(p), place_text),
@@ -402,6 +461,8 @@ pub fn build_presence(
         large_text,
         small_image,
         small_text,
+        large_url,
+        small_url,
         party,
         buttons: buttons(state, settings, lang),
     })
@@ -531,6 +592,8 @@ fn menu_presence(
         large_text: channel.map(|c| format!("Star Citizen {c}")),
         small_image: None,
         small_text: None,
+        large_url: None,
+        small_url: None,
         party: None,
         buttons: buttons(state, settings, lang),
     }
@@ -559,6 +622,8 @@ fn loading_presence(
         large_text: None,
         small_image: None,
         small_text: None,
+        large_url: None,
+        small_url: None,
         party: None,
         buttons: buttons(state, settings, lang),
     }
@@ -608,7 +673,55 @@ fn uec_in_button(state: &PlayerState, settings: &Settings, lang: Lang) -> bool {
         .is_some_and(|u| profile_label(state, settings, lang).is_some_and(|l| l.ends_with(&u)))
 }
 
+/// How long each of two buttons sharing one spot stays.
+const BUTTON_TURN: Duration = Duration::from_secs(30);
+
+/// Referral code of the app's author, for players who choose to support them.
+const AUTHOR_REFERRAL: &str = "STAR-X4W7-R9Q2";
+
+/// `STAR-XXXX-XXXX`: anything else never reaches the link.
+fn is_referral_code(code: &str) -> bool {
+    let mut parts = code.split('-');
+    let group = |p: Option<&str>| {
+        p.is_some_and(|p| p.len() == 4 && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+    };
+    parts.next() == Some("STAR")
+        && group(parts.next())
+        && group(parts.next())
+        && parts.next().is_none()
+}
+
+/// The game's sign-up page, with the referral code the player chose, if any.
+fn enlist_url(settings: &Settings) -> Option<String> {
+    let page = "https://robertsspaceindustries.com/enlist";
+    let code = match settings.enlist {
+        EnlistLink::Hidden => return None,
+        EnlistLink::Official => None,
+        EnlistLink::Own => settings
+            .referral_code
+            .as_deref()
+            .filter(|c| is_referral_code(c)),
+        EnlistLink::Support => Some(AUTHOR_REFERRAL),
+    };
+    Some(match code {
+        Some(c) => format!("{page}?referral={c}"),
+        None => page.to_string(),
+    })
+}
+
 fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String, String)> {
+    buttons_at(state, settings, lang, SystemTime::now())
+}
+
+/// Discord shows two buttons: the RSI profile, the org (else the app's page),
+/// then the sign-up page if there is room. The org keeps its spot; the app's
+/// page takes turns with the sign-up page when they have one spot for two.
+fn buttons_at(
+    state: &PlayerState,
+    settings: &Settings,
+    lang: Lang,
+    now: SystemTime,
+) -> Vec<(String, String)> {
     let mut buttons = Vec::new();
     if let (Some(label), Some(h)) = (profile_label(state, settings, lang), &state.handle) {
         buttons.push((
@@ -616,17 +729,30 @@ fn buttons(state: &PlayerState, settings: &Settings, lang: Lang) -> Vec<(String,
             format!("https://robertsspaceindustries.com/citizens/{}", h.value),
         ));
     }
-    // Without an org, the second button leads to the app.
+    let enlist = enlist_url(settings).map(|url| (i18n::enlist_button(lang).to_string(), url));
+    let one_spot = !buttons.is_empty();
     match settings
         .org_url
         .as_deref()
         .filter(|u| u.starts_with("https://"))
     {
         Some(url) => buttons.push((i18n::org_button(lang).to_string(), url.to_string())),
-        None => buttons.push((
-            i18n::app_button(lang).to_string(),
-            format!("https://github.com/{}", crate::REPO),
-        )),
+        None => {
+            let turn = now
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() / BUTTON_TURN.as_secs());
+            if let Some(e) = enlist.clone().filter(|_| one_spot && turn % 2 == 1) {
+                buttons.push(e);
+            } else {
+                buttons.push((
+                    i18n::app_button(lang).to_string(),
+                    format!("https://github.com/{}", crate::REPO),
+                ));
+            }
+        }
+    }
+    if !one_spot {
+        buttons.extend(enlist);
     }
     buttons
 }
@@ -1163,6 +1289,7 @@ mod tests {
         let mut st = at(&["Nyx", "Delamar", "Levski"], None, true);
         st.contract = sourced(Contract {
             title: "Delivery for Covalex".into(),
+            giver: Some("Covalex".into()),
             objectives_done: 1,
             objectives_total: 5,
             ends_at: Some(deadline),
@@ -1181,6 +1308,150 @@ mod tests {
         assert_eq!(a.state.as_deref(), Some("Delivery for Covalex"));
         assert_eq!(a.party, Some((2, 5)));
         assert_eq!((a.start, a.end), (None, Some(deadline)));
+
+        st.contract.as_mut().unwrap().value.giver = Some("Ling Family".into());
+        let a = build_presence(&st, &shown, &data()).unwrap();
+        assert_eq!(
+            a.state.as_deref(),
+            Some("Delivery for Covalex · Ling Family")
+        );
+    }
+
+    #[test]
+    fn images_open_the_wiki() {
+        let mut st = at(&["Nyx", "Delamar", "Levski"], None, true);
+        let s = Settings::default_fr();
+        let a = build_presence(&st, &s, &data()).unwrap();
+        let levski = "https://starcitizen.tools/index.php?search=Levski&go=Go";
+        // On foot: the place is the large image, its badge opens nothing.
+        assert_eq!(a.large_url.as_deref(), Some(levski));
+        assert_eq!(a.small_url, None);
+
+        st.activity = sourced(Activity::Landed);
+        st.crew_role = sourced(CrewRole::Pilot);
+        st.vehicle_kind = sourced(VehicleKind::Spaceship);
+        st.vehicle_class = sourced("DRAK_Corsair_902046063249".to_string());
+        let a = build_presence(&st, &s, &data()).unwrap();
+        assert!(a.large_url.unwrap().contains("search=Corsair&"));
+        assert_eq!(a.small_url.as_deref(), Some(levski));
+        assert_eq!(
+            wiki_url("Nyx I & Co"),
+            "https://starcitizen.tools/index.php?search=Nyx%20I%20%26%20Co&go=Go"
+        );
+    }
+
+    #[test]
+    fn mood_follows_the_activity() {
+        let mut st = at(&["Nyx", "Delamar", "Levski"], None, true);
+        let details = |st: &PlayerState, s: &Settings| {
+            build_presence(st, s, &data()).unwrap().details.unwrap()
+        };
+        let s = Settings::default_fr();
+        st.intoxication = sourced(0);
+        st.menu_since = Some(SystemTime::now());
+        assert_eq!(details(&st, &s), "On foot");
+        st.intoxication = sourced(2);
+        assert_eq!(details(&st, &s), "On foot · Intoxicated");
+        st.intoxication = sourced(3);
+        st.menu_since = Some(SystemTime::now() - Duration::from_secs(60));
+        assert_eq!(details(&st, &s), "On foot · Overdosed · In the menu");
+        let off = Settings {
+            show_mood: false,
+            ..s
+        };
+        assert_eq!(details(&st, &off), "On foot");
+    }
+
+    /// Against stream sniping: whatever the situation, the "discreet" profile
+    /// names no ship, place, destination, server, contract or player.
+    #[test]
+    fn the_discreet_profile_gives_nothing_away() {
+        let profiles: serde_json::Value =
+            serde_json::from_str(include_str!("../../../app/src/lib/profiles.json")).unwrap();
+        let mut json = serde_json::to_value(Settings::default_fr()).unwrap();
+        for (k, v) in profiles["discreet"].as_object().unwrap() {
+            assert!(json.get(k).is_some(), "unknown setting {k}");
+            json[k] = v.clone();
+        }
+        let s: Settings = serde_json::from_value(json).unwrap();
+
+        let mut st = flying_perseus();
+        st.location = at(&["Nyx", "Delamar", "Levski"], Some("Ungoverned"), true).location;
+        st.zone = sourced(Zone::Jurisdiction("Crusader".into()));
+        st.last_jurisdiction = Some("Crusader".into());
+        st.body = sourced("Daymar".to_string());
+        st.place = Some("Lorville".into());
+        st.aboard = Some("DRAK_Corsair_902046063249".into());
+        st.region = sourced("euw1".to_string());
+        st.handle = sourced("raidstone".to_string());
+        st.uec = sourced(1_234_567i64);
+        st.quantum = sourced(Quantum {
+            destination: Some("Hurston".into()),
+            eta: Some(t()),
+            since: None,
+            distance_m: Some(12_400_000_000),
+        });
+        st.contracts.insert("m".into());
+        st.contract = sourced(Contract {
+            title: "Delivery".into(),
+            giver: Some("Covalex".into()),
+            objectives_done: 0,
+            objectives_total: 2,
+            ends_at: None,
+        });
+        st.crime_stat = sourced(3);
+        let check = |st: &PlayerState| {
+            let card = serde_json::to_string(&build_presence(st, &s, &data()).unwrap()).unwrap();
+            for secret in [
+                "Perseus",
+                "RSI",
+                "Corsair",
+                "Drake",
+                "Nyx",
+                "Delamar",
+                "Levski",
+                "Ungoverned",
+                "Crusader",
+                "Daymar",
+                "Lorville",
+                "Stanton",
+                "Hurston",
+                "Europe",
+                "euw1",
+                "raidstone",
+                "aUEC",
+                "Covalex",
+                "Delivery",
+                "CrimeStat",
+                "prison",
+                "Gm",
+            ] {
+                let found = card.to_lowercase().contains(&secret.to_lowercase());
+                assert!(!found, "{secret} in {card}");
+            }
+        };
+        check(&st);
+        for phase in [FlightPhase::Landing, FlightPhase::Atmosphere] {
+            st.flight = sourced(phase);
+            check(&st);
+        }
+        for op in [OperatorMode::Mining, OperatorMode::Salvage] {
+            st.operator = sourced(op);
+            check(&st);
+        }
+        st.operator = None;
+        st.vehicle_status = sourced(VehicleStatus {
+            under_fire: true,
+            ..VehicleStatus::default()
+        });
+        check(&st);
+        st.in_prison = true;
+        st.activity = sourced(Activity::OnFoot);
+        st.vehicle_class = None;
+        st.vehicle_kind = None;
+        check(&st);
+        st.loading_since = Some(t());
+        check(&st);
     }
 
     #[test]
@@ -1448,12 +1719,85 @@ mod tests {
     }
 
     #[test]
+    fn enlist_button_fills_the_free_spot_or_takes_turns() {
+        let with_handle = PlayerState {
+            handle: sourced("Raid".to_string()),
+            ..running()
+        };
+        let labels = |profile: bool, org: bool, enlist: EnlistLink, secs: u64| {
+            let s = Settings {
+                show_profile_button: profile,
+                org_url: org.then(|| "https://example.com/org".to_string()),
+                enlist,
+                ..Settings::default_fr()
+            };
+            let now = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            buttons_at(&with_handle, &s, Lang::En, now)
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect::<Vec<_>>()
+        };
+        let (profile, org) = ("Citizen: Raid", "My org");
+        let (app, join) = ("SC Rich Presence on GitHub", "Join the 'Verse!");
+        let on = EnlistLink::Official;
+        for secs in [0, 29, 30, 59, 60] {
+            // The org never gives its spot away.
+            assert_eq!(labels(true, true, on, secs), [profile, org]);
+            assert_eq!(labels(false, true, on, secs), [org, join]);
+            assert_eq!(labels(false, false, on, secs), [app, join]);
+            // Hidden: as if it did not exist.
+            let off = EnlistLink::Hidden;
+            assert_eq!(labels(true, false, off, secs), [profile, app]);
+            assert_eq!(labels(false, false, off, secs), [app]);
+        }
+        for (secs, second) in [(0, app), (29, app), (30, join), (59, join), (60, app)] {
+            assert_eq!(labels(true, false, on, secs), [profile, second]);
+        }
+    }
+
+    #[test]
+    fn a_referral_code_is_only_used_when_chosen() {
+        let url = |enlist: EnlistLink, code: Option<&str>| {
+            enlist_url(&Settings {
+                enlist,
+                referral_code: code.map(String::from),
+                ..Settings::default_fr()
+            })
+        };
+        let page = "https://robertsspaceindustries.com/enlist";
+        let mine = Some("STAR-AB12-CD34");
+        assert_eq!(enlist_url(&Settings::default_fr()).as_deref(), Some(page));
+        assert_eq!(url(EnlistLink::Official, mine).as_deref(), Some(page));
+        assert_eq!(url(EnlistLink::Hidden, mine), None);
+        assert_eq!(
+            url(EnlistLink::Own, mine),
+            Some(format!("{page}?referral=STAR-AB12-CD34"))
+        );
+        // No code yet, or not a code: the plain page, never the author's.
+        for bad in [
+            None,
+            Some(""),
+            Some("STAR-AB12"),
+            Some("STAR-AB12-CD3&"),
+            Some("x"),
+        ] {
+            assert_eq!(url(EnlistLink::Own, bad).as_deref(), Some(page));
+        }
+        assert!(is_referral_code(AUTHOR_REFERRAL));
+        assert_eq!(
+            url(EnlistLink::Support, mine),
+            Some(format!("{page}?referral={AUTHOR_REFERRAL}"))
+        );
+    }
+
+    #[test]
     fn buttons_require_data_and_https() {
         let mut s = Settings {
             show_profile_button: true,
             org_url: Some("http://x".into()),
             ..Settings::default_fr()
         };
+        s.enlist = EnlistLink::Hidden;
         // No handle, and an org URL that is not https: only the app's button.
         let a = build_presence(&running(), &s, &data()).unwrap();
         assert_eq!(

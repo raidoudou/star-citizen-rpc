@@ -224,6 +224,26 @@ pub fn death_cause(lang: Lang, cause: DeathCause) -> &'static str {
     }
 }
 
+/// How drunk or drugged the player is; `None` when sober.
+pub fn intoxication(lang: Lang, level: u32) -> Option<&'static str> {
+    Some(match (lang, level) {
+        (_, 0) => return None,
+        (Lang::Fr, 1) => "Pompette",
+        (Lang::Fr, 2) => "Ivre",
+        (Lang::Fr, _) => "En overdose",
+        (Lang::En, 1) => "Tipsy",
+        (Lang::En, 2) => "Intoxicated",
+        (Lang::En, _) => "Overdosed",
+    })
+}
+
+pub fn in_menu(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "Dans le menu",
+        Lang::En => "In the menu",
+    }
+}
+
 pub fn crime_stat(level: u32) -> String {
     format!("CrimeStat {level}")
 }
@@ -278,6 +298,14 @@ pub fn org_button(lang: Lang) -> &'static str {
     match lang {
         Lang::Fr => "Mon org",
         Lang::En => "My org",
+    }
+}
+
+/// Button to the game's sign-up page.
+pub fn enlist_button(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "Rejoins le 'Verse !",
+        Lang::En => "Join the 'Verse!",
     }
 }
 

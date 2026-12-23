@@ -2,6 +2,8 @@
   import type { Settings } from "./api";
   import ErrorBox from "./ErrorBox.svelte";
   import Preview from "./Preview.svelte";
+  import { activeProfile, PROFILE_IDS, PROFILES } from "./profiles";
+  import { referralCode } from "./format";
   import { app, checkUpdate, t, update } from "./store.svelte";
 
   type BoolKey = {
@@ -23,6 +25,7 @@
     "show_prison",
     "show_crime_stat",
     "show_vehicle_stats",
+    "show_mood",
     "show_session_time",
     "show_region",
     "show_handle",
@@ -40,6 +43,7 @@
     "show_contract_details",
     "show_crime_stat",
     "show_vehicle_stats",
+    "show_mood",
     "show_uec",
   ]);
 
@@ -50,16 +54,38 @@
     ["TECH-PREVIEW", "Tech Preview"],
   ];
 
+  const enlistChoices: Settings["enlist"][] = ["official", "own", "support", "hidden"];
+  let badCode = $state(false);
+
+  function setReferral(text: string) {
+    const code = referralCode(text);
+    badCode = !code && text.trim() !== "";
+    if (!badCode) update({ referral_code: code });
+  }
+
   function toggleChannel(list: string[], channel: string, on: boolean) {
     update({ show_channel: on ? [...list, channel] : list.filter((c) => c !== channel) });
   }
 
   const s = $derived(app.settings);
+  const profile = $derived(s ? activeProfile(s) : null);
 </script>
 
 <Preview />
 
 {#if s}
+  <section>
+    <h2 id="profiles">{t("profile.title")}</h2>
+    <div class="profiles" role="group" aria-labelledby="profiles">
+      {#each PROFILE_IDS as id (id)}
+        <button aria-pressed={profile === id} onclick={() => update(PROFILES[id])}>
+          {t(`profile.${id}`)}
+        </button>
+      {/each}
+    </div>
+    <p class="muted small" role="status">{t(profile ? `profile.${profile}_hint` : "profile.custom_hint")}</p>
+  </section>
+
   <section>
     <h2>{t("settings.show")}</h2>
     <ul class="checks">
@@ -108,6 +134,31 @@
       />
       <small class="muted">{t("settings.org_url_hint")}</small>
     </label>
+
+    <fieldset class="enlist">
+      <legend>{t("enlist.title")}</legend>
+      {#each enlistChoices as id (id)}
+        <label class="inline">
+          <input type="radio" name="enlist" checked={s.enlist === id} onchange={() => update({ enlist: id })} />
+          <span>{t(`enlist.${id}`)}</span>
+        </label>
+        {#if id === "own" && s.enlist === "own"}
+          <input
+            type="text"
+            aria-label={t("enlist.own")}
+            aria-invalid={badCode}
+            aria-describedby="referral-note"
+            placeholder="STAR-XXXX-XXXX"
+            value={s.referral_code ?? ""}
+            onchange={(e) => setReferral(e.currentTarget.value)}
+          />
+          <small id="referral-note" class={badCode ? "warn" : "muted"} role="status">
+            {t(badCode ? "enlist.bad_code" : "enlist.own_hint")}
+          </small>
+        {/if}
+      {/each}
+      <small class="muted">{t("enlist.hint")}</small>
+    </fieldset>
 
     <label class="field">
       <span>{t("settings.language")}</span>

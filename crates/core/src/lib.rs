@@ -6,6 +6,7 @@ pub mod i18n;
 pub mod log;
 pub mod presence;
 pub mod process;
+pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod state;

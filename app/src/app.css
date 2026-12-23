@@ -45,11 +45,11 @@ button:disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #0b1020; font-weight: 600; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-input[type="url"], select {
+input[type="url"], input[type="text"], select {
   width: 100%; font: inherit; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
 }
-input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
 
 .checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
 @media (min-width: 520px) {
@@ -63,6 +63,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 
 .fields { display: flex; flex-direction: column; gap: 12px; }
 .update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.enlist { border: 0; margin: 0; padding: 0; min-width: 0; }
+.enlist legend { padding: 0; margin-bottom: 4px; }
+.enlist small { display: block; margin: 4px 0; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 
 .preview .card {
@@ -128,3 +131,14 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .channel-rows li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .channel-rows .channel-name { min-width: 92px; font-weight: 600; }
 .channel-rows .actions { margin-left: auto; }
+
+.profiles { display: flex; gap: 8px; margin-bottom: 8px; }
+.profiles button { flex: 1; }
+.profiles button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.counts { display: flex; gap: 8px; margin: 0; }
+.counts div { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.counts dt { color: var(--muted); font-size: 11.5px; }
+.counts dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.recap { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.recap li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; overflow-wrap: anywhere; }
+.recap li + li { border-top: 1px solid var(--line); }

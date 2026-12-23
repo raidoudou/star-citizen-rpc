@@ -50,6 +50,8 @@ pub struct TelemetrySnapshot {
     pub operator: Option<OperatorMode>,
     pub contract: Option<Contract>,
     pub crime_stat: Option<u32>,
+    pub intoxication: Option<u32>,
+    pub menu_open: bool,
     pub player_name: Option<String>,
     /// The oxygen gauge is empty.
     pub out_of_oxygen: bool,
@@ -348,6 +350,9 @@ fn contract_at(msg: &DynamicMessage, path: &Option<String>) -> Option<Contract> 
         .map(|ms| SystemTime::UNIX_EPOCH + Duration::from_millis(ms));
     Some(Contract {
         title: title.trim().to_string(),
+        giver: text_at(d, "giver_name")
+            .map(|g| g.trim().to_string())
+            .filter(|g| !g.is_empty()),
         objectives_done: count("objectives_completed"),
         objectives_total: count("objectives_total"),
         ends_at,
@@ -614,6 +619,8 @@ pub fn snapshot(msg: &DynamicMessage, paths: &TelemetryPaths, read_uec: bool) ->
         operator: operator_at(msg, &paths.operator_mode),
         contract: contract_at(msg, &paths.contract),
         crime_stat: number_or_default(msg, &paths.crime_stat).map(|n| n as u32),
+        intoxication: number_or_default(msg, &paths.intoxication).map(|n| n as u32),
+        menu_open: bool_at(msg, &paths.menu_open).unwrap_or(false),
         player_name: string_at(msg, &paths.player_name).filter(|n| !n.trim().is_empty()),
         out_of_oxygen: gauge_empty(msg, &paths.oxygen),
         vehicle_status,
@@ -1437,6 +1444,13 @@ mod tests {
             &format!("{d}.ends_at_unix_ms"),
             Value::I64(2_000_000_000_000),
         );
+        set_path(
+            &mut msg,
+            &format!("{d}.giver_name"),
+            Value::String("Covalex".into()),
+        );
+        set_path(&mut msg, "actor.vitals.intoxication_level", Value::I32(2));
+        set_path(&mut msg, "game.menu_open", Value::Bool(true));
         set_path(&mut msg, "actor.state.crime_stat", Value::U32(3));
         set_path(
             &mut msg,
@@ -1488,6 +1502,8 @@ mod tests {
             ("Delivery", 1, 4)
         );
         assert!(c.ends_at.is_some());
+        assert_eq!(c.giver.as_deref(), Some("Covalex"));
+        assert_eq!((s.intoxication, s.menu_open), (Some(2), true));
         assert_eq!(s.crime_stat, Some(3));
         assert_eq!(s.player_name.as_deref(), Some("raidstone"));
         let v = s.vehicle_status.unwrap();
