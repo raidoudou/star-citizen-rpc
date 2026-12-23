@@ -16,7 +16,9 @@ use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
 use crate::settings::Settings;
-use crate::state::{Activity, Air, DeathCause, GameMode, Location, PlayerState, Source, Zone};
+use crate::state::{
+    Activity, Air, DeathCause, GameMode, Location, PlayerState, Source, VehicleKind, Zone,
+};
 use crate::telemetry::client::{spawn_telemetry, TelemetryEvent};
 use crate::telemetry::passphrase;
 use crate::telemetry::schema::load_pool;
@@ -376,6 +378,22 @@ fn port_in_log(path: &std::path::Path, rules: &LogRules) -> Option<u16> {
 
 /// A log event this recent happened now, not in an older part of the log.
 const FRESH_EVENT: Duration = Duration::from_secs(30);
+
+/// The Ursa's driver has a "pilot" seat and no vehicle frame: only the table
+/// of ground vehicles tells it from a ship whose frame is still to come.
+fn complete_ground_vehicle(snap: &mut TelemetrySnapshot, data: &DataBundle) {
+    let ground = snap.vehicle_kind.is_none()
+        && snap.activity.is_none()
+        && snap.crew_role.is_some()
+        && snap
+            .vehicle_class
+            .as_deref()
+            .is_some_and(|c| data.is_ground_vehicle(c));
+    if ground {
+        snap.vehicle_kind = Some(VehicleKind::Ground);
+        snap.activity = Some(Activity::InGroundVehicle);
+    }
+}
 
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
@@ -814,8 +832,9 @@ impl Core {
         }
     }
 
-    fn apply_snapshot(&mut self, snap: TelemetrySnapshot) {
+    fn apply_snapshot(&mut self, mut snap: TelemetrySnapshot) {
         use crate::state::set;
+        complete_ground_vehicle(&mut snap, &self.data);
         let now = Instant::now();
         let s = &mut self.state;
         set(&mut s.activity, snap.activity, Source::Telemetry, now);
@@ -1041,6 +1060,26 @@ mod tests {
     use super::*;
     use std::fs;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_pilot_seat_of_a_ground_vehicle_is_no_ship() {
+        let data = DataBundle::embedded();
+        let seated = |class: &str| {
+            let mut s = TelemetrySnapshot {
+                vehicle_class: Some(class.into()),
+                crew_role: Some(crate::state::CrewRole::Pilot),
+                ..Default::default()
+            };
+            complete_ground_vehicle(&mut s, &data);
+            (s.activity, s.vehicle_kind)
+        };
+        assert_eq!(
+            seated("RSI_URSA_ROVER_SCITEM"),
+            (Some(Activity::InGroundVehicle), Some(VehicleKind::Ground))
+        );
+        // A ship before its vehicle frame: still unknown.
+        assert_eq!(seated("DRAK_Corsair"), (None, None));
+    }
 
     fn place(chain: &[&str]) -> Location {
         Location {

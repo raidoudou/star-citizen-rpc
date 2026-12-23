@@ -379,6 +379,11 @@ pub struct DataBundle {
     /// Fragments (case-insensitive) of inventory locations that are in prison.
     #[serde(default)]
     pub prison_locations: Vec<String>,
+    /// Ground vehicles, as the start of their image key (`rsi_ursa`, or
+    /// `grin` for the whole brand). The game sends no vehicle frame for them,
+    /// and a pilot's seat alone does not tell them from a ship.
+    #[serde(default)]
+    pub ground_vehicles: Vec<String>,
     /// Inventory location code (`Stanton4_NewBabbage`) → displayed name, when
     /// the readable name derived from the code does not fit.
     #[serde(default)]
@@ -493,10 +498,28 @@ impl DataBundle {
             .split('_')
             .filter(|p| !p.eq_ignore_ascii_case("SCItem"))
             .collect();
+        // Seat names can be in capitals (`RSI_URSA_ROVER_SCITEM_SEAT_PILOT`).
+        let class = parts.join("_");
+        if let Some((_, info)) = self
+            .ships
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&class))
+        {
+            return (info.name.clone(), Some(info));
+        }
         if parts.len() > 1 {
             parts.remove(0);
         }
         (parts.join(" "), None)
+    }
+
+    /// Whether a class is a known ground vehicle.
+    pub fn is_ground_vehicle(&self, class_name: &str) -> bool {
+        let key = DataBundle::ship_key(class_name);
+        self.ground_vehicles.iter().any(|g| {
+            key.strip_prefix(g.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+        })
     }
 
     /// Class of the ship a channel is named after (`Drake Corsair` →
@@ -625,7 +648,33 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 15);
+        assert_eq!(DataBundle::embedded().version, 16);
+    }
+
+    #[test]
+    fn ursa_from_its_seat_name() {
+        let d = DataBundle::embedded();
+        // Seat name reported to CIG (starcitizen-sdk issue 21).
+        let class = "RSI_URSA_ROVER_SCITEM";
+        assert!(d.is_ground_vehicle(class));
+        assert_eq!(d.ship_display(class).0, "Ursa");
+        let photo = d.images.as_ref().unwrap();
+        assert!(photo
+            .ship_url(&DataBundle::ship_key(class))
+            .unwrap()
+            .ends_with("/rsi_ursa_rover.jpg"));
+        assert!(d.is_ground_vehicle("GRIN_MXC"));
+        for ship in ["DRAK_Corsair", "ORIG_m60", "RSI_Perseus", "GRINX_Ship"] {
+            assert!(!d.is_ground_vehicle(ship), "{ship}");
+        }
+        // Every entry names at least one vehicle of the table.
+        for g in &d.ground_vehicles {
+            let one = DataBundle {
+                ground_vehicles: vec![g.clone()],
+                ..d.clone()
+            };
+            assert!(d.ships.keys().any(|c| one.is_ground_vehicle(c)), "{g}");
+        }
     }
 
     #[test]

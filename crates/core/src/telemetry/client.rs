@@ -18,7 +18,7 @@ use tonic::{Code, Request, Status};
 use crate::data::TelemetryPaths;
 use crate::telemetry::passphrase;
 use crate::telemetry::schema::STREAM_RESPONSE;
-use crate::telemetry::snapshot::{snapshot, TelemetrySnapshot};
+use crate::telemetry::snapshot::{snapshot, ContractLatch, TelemetrySnapshot};
 
 /// gRPC method called (the only one used: no action is ever triggered).
 const PATH: &str = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream";
@@ -332,6 +332,8 @@ async fn stream_once(
         .map_err(|_| Closed)?;
 
     let mut last: Option<TelemetrySnapshot> = None;
+    // Per stream: the game sends the details again to each new client.
+    let mut contract = ContractLatch::default();
     let mut dumper = Dumper::from_env();
     loop {
         let frame = match stream.message().await {
@@ -346,7 +348,8 @@ async fn stream_once(
         let Ok(msg) = DynamicMessage::decode(desc, frame) else {
             continue;
         };
-        let snap = snapshot(&msg, &ctx.paths, *ctx.read_uec.borrow());
+        let mut snap = snapshot(&msg, &ctx.paths, *ctx.read_uec.borrow());
+        snap.contract = contract.absorb(&msg, &ctx.paths, snap.contract.take());
         let changed = last.as_ref() != Some(&snap);
         if let Some(d) = &mut dumper {
             d.frame(&msg, changed);
@@ -495,16 +498,32 @@ mod tests {
     fn paths() -> TelemetryPaths {
         TelemetryPaths {
             locomotion: Some("actor.state.locomotion".into()),
+            contract: Some("actor.state.tracked_contract.details".into()),
             ..TelemetryPaths::default()
         }
     }
 
     /// Fixture frame with the given locomotion (1 = on foot, 2 = EVA).
     fn frame(locomotion: i32) -> Bytes {
+        frame_with(locomotion, None)
+    }
+
+    /// Same, tracking a contract: its details only if there is a title.
+    fn frame_with(locomotion: i32, contract: Option<Option<&str>>) -> Bytes {
         let pool = pool();
         let get = |n: &str| pool.get_message_by_name(n).unwrap();
         let mut state = DynamicMessage::new(get("sc.game.telemetry.v1.ActorState"));
         state.set_field_by_name("locomotion", Value::EnumNumber(locomotion));
+        if let Some(title) = contract {
+            let mut c = DynamicMessage::new(get("sc.game.telemetry.v1.ActorContract"));
+            c.set_field_by_name("revision", Value::U32(1));
+            if let Some(t) = title {
+                let mut d = DynamicMessage::new(get("sc.game.telemetry.v1.ContractDetails"));
+                d.set_field_by_name("title", Value::String(t.into()));
+                c.set_field_by_name("details", Value::Message(d));
+            }
+            state.set_field_by_name("tracked_contract", Value::Message(c));
+        }
         let mut actor = DynamicMessage::new(get("sc.game.telemetry.v1.ActorFrame"));
         actor.set_field_by_name("state", Value::Message(state));
         let mut msg = DynamicMessage::new(get(STREAM_RESPONSE));
@@ -614,6 +633,32 @@ mod tests {
             next(&mut h.rx).await,
             TelemetryEvent::Snapshot(Box::new(eva()))
         );
+        server.stop();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keeps_the_contract_sent_once() {
+        let frames = vec![
+            frame_with(1, Some(Some("Haul"))),
+            frame_with(1, Some(None)),
+            frame_with(2, Some(None)),
+            frame(2),
+        ];
+        let (server, port) = TestServer::start(0, frames);
+        let mut h = harness(Some(port));
+        assert_eq!(next(&mut h.rx).await, TelemetryEvent::Connected(port));
+        // The second frame changes nothing: not sent.
+        for (activity, title) in [
+            (Activity::OnFoot, Some("Haul")),
+            (Activity::Eva, Some("Haul")),
+            (Activity::Eva, None),
+        ] {
+            let TelemetryEvent::Snapshot(s) = next(&mut h.rx).await else {
+                panic!("snapshot expected")
+            };
+            assert_eq!(s.activity, Some(activity));
+            assert_eq!(s.contract.as_ref().map(|c| c.title.as_str()), title);
+        }
         server.stop();
     }
 
