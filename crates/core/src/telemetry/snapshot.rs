@@ -354,6 +354,41 @@ fn contract_at(msg: &DynamicMessage, path: &Option<String>) -> Option<Contract> 
     })
 }
 
+/// The tracked contract kept between frames: the game sends its details only
+/// once per revision, then just the revision while it stays tracked.
+#[derive(Debug, Default)]
+pub struct ContractLatch {
+    held: Option<Contract>,
+}
+
+impl ContractLatch {
+    /// The contract to show after this frame. `sent` is what the frame itself
+    /// carried. A frame that tracks nothing forgets it; a new revision keeps
+    /// the old details until its own arrive.
+    pub fn absorb(
+        &mut self,
+        msg: &DynamicMessage,
+        paths: &TelemetryPaths,
+        sent: Option<Contract>,
+    ) -> Option<Contract> {
+        let path = path_of(&paths.contract)?;
+        let tracked = path
+            .rsplit_once('.')
+            .and_then(|(parent, _)| get_path(msg, parent))
+            .is_some_and(|v| match v.as_ref() {
+                // Revision 0: no contract.
+                Value::Message(m) => text_at(m, "revision").is_none_or(|r| r != "0"),
+                _ => false,
+            });
+        if !tracked {
+            self.held = None;
+        } else if get_path(msg, path).is_some() {
+            self.held = sent;
+        }
+        self.held.clone()
+    }
+}
+
 /// The gauge has a maximum and its current value (not sent at 0) is 0.
 fn gauge_empty(msg: &DynamicMessage, path: &Option<String>) -> bool {
     let Some(gauge) = path_of(path) else {
@@ -363,10 +398,11 @@ fn gauge_empty(msg: &DynamicMessage, path: &Option<String>) -> bool {
         && number_or_default(msg, &Some(format!("{gauge}.current"))).is_some_and(|c| c <= 0.0)
 }
 
-/// Rounded to the nearest `step`.
+/// Rounded to the nearest `step`. A value too large for a `u32` is no reading:
+/// the radar altitude is the largest `float` (3.4e38) with no ground below.
 fn rounded(v: f64, step: f64) -> Option<u32> {
-    v.is_finite()
-        .then(|| ((v.abs() / step).round() * step) as u32)
+    let r = (v.abs() / step).round() * step;
+    (r < f64::from(u32::MAX)).then_some(r as u32)
 }
 
 /// A fraction from 0 to 1 as a percentage rounded to 5. Any other value is
@@ -1462,6 +1498,58 @@ mod tests {
         assert_eq!((v.hydrogen, v.quantum_fuel), (Some(70), None));
         assert_eq!((v.hull, v.shields), (Some(100), Some(50)));
         assert_eq!(s.quantum.and_then(|q| q.distance_m), None);
+    }
+
+    /// A frame tracking revision `revision`, with details if there is a title.
+    fn tracking(revision: u32, title: Option<&str>) -> DynamicMessage {
+        let mut m = flying();
+        let c = "actor.state.tracked_contract";
+        set_path(&mut m, &format!("{c}.revision"), Value::U32(revision));
+        if let Some(t) = title {
+            set_path(
+                &mut m,
+                &format!("{c}.details.title"),
+                Value::String(t.into()),
+            );
+        }
+        m
+    }
+
+    #[test]
+    fn contract_is_kept_while_only_its_revision_is_sent() {
+        let p = crate::data::DataBundle::embedded().telemetry_paths;
+        let mut latch = ContractLatch::default();
+        let mut title = |m: &DynamicMessage| {
+            let sent = snapshot(m, &p, false).contract;
+            latch.absorb(m, &p, sent).map(|c| c.title)
+        };
+        // Tracked, details not there yet.
+        assert_eq!(title(&tracking(3, None)), None);
+        assert_eq!(title(&tracking(3, Some("Haul"))).as_deref(), Some("Haul"));
+        assert_eq!(title(&tracking(3, None)).as_deref(), Some("Haul"));
+        // New revision: the old details until its own arrive.
+        assert_eq!(title(&tracking(4, None)).as_deref(), Some("Haul"));
+        assert_eq!(title(&tracking(4, Some("Hunt"))).as_deref(), Some("Hunt"));
+        // No longer tracked, by either form.
+        assert_eq!(title(&flying()), None);
+        assert_eq!(title(&tracking(5, Some("Hunt"))).as_deref(), Some("Hunt"));
+        assert_eq!(title(&tracking(0, None)), None);
+        assert_eq!(title(&tracking(5, None)), None);
+    }
+
+    #[test]
+    fn readings_the_game_does_not_have_are_left_out() {
+        let p = crate::data::DataBundle::embedded().telemetry_paths;
+        let i = "vehicle.state.flight.instruments";
+        let mut m = flying();
+        // Corsair in space, 2026-12-19: no ground below.
+        set_path(&mut m, &format!("{i}.radar_altitude"), Value::F32(f32::MAX));
+        // Engines off, the hydrogen reads 0 whatever the tank holds.
+        set_path(&mut m, &format!("{i}.hydrogen_fuel"), Value::F32(0.0));
+        let v = snapshot(&m, &p, false).vehicle_status.unwrap();
+        assert_eq!((v.altitude, v.hydrogen), (None, None));
+        assert_eq!(rounded(f64::NAN, 50.0), None);
+        assert_eq!(rounded(f64::INFINITY, 50.0), None);
     }
 
     #[test]

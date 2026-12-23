@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -80,6 +80,7 @@
     "TheGoodDr": "The Good Doctor"
   },
   "prison_locations": ["Klescher"],
+  "ground_vehicles": ["anvl_ballista", "anvl_centurion", "anvl_spartan", "drak_mule", "grin", "rsi_lynx", "rsi_ursa", "tmbl_cyclone", "tmbl_nova", "tmbl_storm"],
   "location_names": {
     "AsteroidClusterBase_Nyx_Social_Keeger_002": "People's Service Station Delta"
   },
