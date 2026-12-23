@@ -54,6 +54,7 @@
     "show_region": true,
     "show_handle": true,
     "show_profile_button": true,
+    "show_uec": false,
     "show_flight": true,
     "show_life": true,
     "show_contract": true,

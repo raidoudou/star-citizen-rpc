@@ -49,9 +49,9 @@ Up to two buttons sit under the card, in this order: your RSI profile, if you tu
 
 Without telemetry (turned off, or an older game build), the app falls back on `Game.log`. You still get the system and zone, the server region, the main menu and game modes, downed or dead, your contract, prison, your handle and your kills and deaths.
 
-Every piece of information has its own switch in the **Settings** tab, with a live preview of the card.
+The **Settings** tab shows a live preview of the card.
 
-Three profiles set everything in one click: **Public** (the default), **Discreet**, against stream sniping, which shows no ship, place, destination, server or handle, and **Complete**, which shows everything except your aUEC balance.
+Three profiles set everything in one click: **Public** (the default), **Discreet**, against stream sniping, which shows no ship, place, destination, server or handle, and **Complete**, which shows everything except your aUEC balance. With **Custom**, every piece of information has its own switch, and your choices are kept when you switch profile.
 
 Clicking the ship or place image opens its page on the [Star Citizen Wiki](https://starcitizen.tools).
 

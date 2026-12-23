@@ -49,9 +49,9 @@ Deux boutons s'affichent sous la carte, dans cet ordre : ton profil RSI, si tu l
 
 Sans télémétrie (désactivée, ou un build plus ancien du jeu), l'application se rabat sur `Game.log`. Tu gardes le système et la zone, la région du serveur, le menu principal et les modes de jeu, à terre ou mort, ton contrat, la prison, ton pseudo, et tes kills et tes morts.
 
-Chaque information a son propre interrupteur dans l'onglet **Réglages**, avec un aperçu de la carte en direct.
+L'onglet **Réglages** montre un aperçu de la carte en direct.
 
-Trois profils règlent tout d'un clic : **Public** (le réglage de départ), **Discret**, contre le stream sniping, qui n'affiche ni vaisseau, ni lieu, ni destination, ni serveur, ni pseudo, et **Complet**, qui affiche tout sauf ton solde d'aUEC.
+Trois profils règlent tout d'un clic : **Public** (le réglage de départ), **Discret**, contre le stream sniping, qui n'affiche ni vaisseau, ni lieu, ni destination, ni serveur, ni pseudo, et **Complet**, qui affiche tout sauf ton solde d'aUEC. Avec **Personnalisé**, chaque information a son propre interrupteur, et tes choix sont gardés quand tu changes de profil.
 
 Un clic sur l'image du vaisseau ou du lieu ouvre sa page sur le [Star Citizen Wiki](https://starcitizen.tools).
 

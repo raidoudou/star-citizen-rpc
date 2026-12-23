@@ -132,8 +132,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .channel-rows .channel-name { min-width: 92px; font-weight: 600; }
 .channel-rows .actions { margin-left: auto; }
 
-.profiles { display: flex; gap: 8px; margin-bottom: 8px; }
-.profiles button { flex: 1; }
+.profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .profiles button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .counts { display: flex; gap: 8px; margin: 0; }
 .counts div { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
