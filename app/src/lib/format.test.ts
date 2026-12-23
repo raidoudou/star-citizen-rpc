@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineStatus, Health } from "./api";
-import { formatClock, healthView, systemTimeMs, telemetryProblem } from "./format";
+import { formatClock, formatMinutes, healthView, referralCode, systemTimeMs, telemetryProblem } from "./format";
 
 describe("format helpers", () => {
   it("maps SourceHealth variants", () => {
@@ -20,6 +20,7 @@ describe("format helpers", () => {
       discord: true,
       data_version: 1,
       presence: null,
+      session: null,
     });
     expect(telemetryProblem(null)).toBeNull();
     expect(telemetryProblem(status("LIVE", "Ok"))).toBeNull();
@@ -33,6 +34,19 @@ describe("format helpers", () => {
     expect(formatClock(42)).toBe("0:42");
     expect(formatClock(80 * 60 + 3)).toBe("1:20:03");
     expect(formatClock(-5)).toBe("0:00");
+  });
+
+  it("finds a referral code in a code or a link", () => {
+    expect(referralCode(" star-ab12-cd34 ")).toBe("STAR-AB12-CD34");
+    expect(referralCode("https://robertsspaceindustries.com/enlist?referral=STAR-AB12-CD34")).toBe(
+      "STAR-AB12-CD34",
+    );
+    expect(referralCode("STAR-AB12-CD345")).toBeNull();
+    expect(referralCode("")).toBeNull();
+  });
+
+  it("formats minutes", () => {
+    expect([0, 47, 65].map(formatMinutes)).toEqual(["< 1 min", "47 min", "1 h 05"]);
   });
 
   it("converts serde SystemTime to ms", () => {

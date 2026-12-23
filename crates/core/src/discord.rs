@@ -108,11 +108,17 @@ fn to_activity(p: &Presence) -> Activity<'_> {
     if let Some(t) = &p.large_text {
         assets = assets.large_text(fit(t));
     }
+    if let Some(u) = &p.large_url {
+        assets = assets.large_url(u.as_str());
+    }
     if let Some(i) = &p.small_image {
         assets = assets.small_image(i.as_str());
     }
     if let Some(t) = &p.small_text {
         assets = assets.small_text(fit(t));
+    }
+    if let Some(u) = &p.small_url {
+        assets = assets.small_url(u.as_str());
     }
     act = act.assets(assets);
     if let Some((current, max)) = p.party {
@@ -168,11 +174,13 @@ pub struct Publisher<T: DiscordTransport> {
     last_send: Option<Instant>,
 }
 
-/// Same card except for the images' tooltips.
+/// Same card except for the images' tooltips and links.
 fn same_but_tooltips(a: &Presence, b: &Presence) -> bool {
     let strip = |p: &Presence| Presence {
         large_text: None,
         small_text: None,
+        large_url: None,
+        small_url: None,
         ..p.clone()
     };
     strip(a) == strip(b)
@@ -386,9 +394,25 @@ mod tests {
             large_text: None,
             small_image: None,
             small_text: None,
+            large_url: None,
+            small_url: None,
             party: None,
             buttons: vec![],
         }
+    }
+
+    #[test]
+    fn links_reach_discord() {
+        let json = |p: &Presence| serde_json::to_value(to_activity(p)).unwrap();
+        let p = Presence {
+            large_url: Some("https://a/".into()),
+            small_image: Some("x".into()),
+            small_url: Some("https://b/".into()),
+            ..pres("Pilots a Corsair")
+        };
+        let v = json(&p);
+        assert_eq!(v["assets"]["large_url"], "https://a/");
+        assert_eq!(v["assets"]["small_url"], "https://b/");
     }
 
     /// A distinct wording per index (digits alone would be a number change).

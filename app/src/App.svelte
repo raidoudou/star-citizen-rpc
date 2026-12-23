@@ -2,12 +2,13 @@
   import { onMount } from "svelte";
   import TelemetryAlert from "./lib/TelemetryAlert.svelte";
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
+  import SessionTab from "./lib/SessionTab.svelte";
   import SettingsTab from "./lib/SettingsTab.svelte";
   import TelemetryTab from "./lib/TelemetryTab.svelte";
   import UpdatePrompt from "./lib/UpdatePrompt.svelte";
   import { app, init, t } from "./lib/store.svelte";
 
-  const tabs = ["settings", "diagnostic", "telemetry"] as const;
+  const tabs = ["settings", "session", "diagnostic", "telemetry"] as const;
   let tab = $state<(typeof tabs)[number]>("settings");
 
   onMount(() => {
@@ -40,6 +41,8 @@
       <p class="muted">…</p>
     {:else if tab === "settings"}
       <SettingsTab />
+    {:else if tab === "session"}
+      <SessionTab />
     {:else if tab === "diagnostic"}
       <DiagnosticTab />
     {:else}

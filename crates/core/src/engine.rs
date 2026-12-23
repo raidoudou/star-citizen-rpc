@@ -15,6 +15,7 @@ use crate::log::rules::{region_code, LogEvent, LogRules};
 use crate::log::tailer::LogTailer;
 use crate::presence::{build_presence, Presence};
 use crate::process::{default_install_dir, resolve_install, GamePaths, ProcessProbe};
+use crate::session::{SessionLog, SessionRecap};
 use crate::settings::Settings;
 use crate::state::{
     Activity, Air, DeathCause, GameMode, Location, PlayerState, Source, VehicleKind, Zone,
@@ -61,6 +62,8 @@ pub struct EngineStatus {
     pub discord: bool,
     pub data_version: u32,
     pub presence: Option<Presence>,
+    /// Recap of the current game session, else of the last one.
+    pub session: Option<SessionRecap>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +119,7 @@ impl Engine {
             discord: false,
             data_version: data.version,
             presence: None,
+            session: None,
         });
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (cache_dir, data_version) = (dirs.cache.clone(), data.version);
@@ -186,6 +190,9 @@ struct Core {
     probe: Box<dyn ProcessProbe + Send>,
     publisher: Publisher<BoxedTransport>,
     state: PlayerState,
+    session: Option<SessionLog>,
+    /// Last time the session was written to disk.
+    session_saved: Instant,
     game: Option<GameCtx>,
     log_health: SourceHealth,
     telemetry_health: SourceHealth,
@@ -395,6 +402,13 @@ fn complete_ground_vehicle(snap: &mut TelemetrySnapshot, data: &DataBundle) {
     }
 }
 
+/// The session is written to disk this often, for an app that gets killed.
+const SESSION_SAVE_EVERY: Duration = Duration::from_secs(60);
+
+fn session_path(dirs: &AppDirs) -> PathBuf {
+    dirs.data.join("session.json")
+}
+
 fn compile(data: &DataBundle) -> LogRules {
     LogRules::compile(&data.log_rules).expect("validated bundle compiles")
 }
@@ -419,6 +433,8 @@ impl Core {
         let (read_uec_tx, _) = watch::channel(settings.show_uec);
         Core {
             rules: compile(&data),
+            session: SessionLog::load(&session_path(&dirs)),
+            session_saved: Instant::now(),
             settings,
             dirs,
             data,
@@ -455,6 +471,7 @@ impl Core {
             }
             self.publish();
         }
+        self.save_session();
         self.stop_telemetry();
         self.state = PlayerState::default();
         self.publish();
@@ -478,6 +495,17 @@ impl Core {
             }
         }
         self.state.expire(SystemTime::now());
+        if self.game.is_some() && self.session_saved.elapsed() >= SESSION_SAVE_EVERY {
+            self.save_session();
+        }
+    }
+
+    /// Best effort: without it, only a restart of the app loses the recap.
+    fn save_session(&mut self) {
+        self.session_saved = Instant::now();
+        if let Some(s) = &self.session {
+            let _ = s.save(&session_path(&self.dirs));
+        }
     }
 
     fn resolve_paths(&self, exe: &std::path::Path) -> Option<GamePaths> {
@@ -496,6 +524,11 @@ impl Core {
             session_start: Some(started),
             ..PlayerState::default()
         };
+        // The app restarted while the game ran: same session.
+        match &mut self.session {
+            Some(s) if s.started == started => s.ended = None,
+            s => *s = Some(SessionLog::new(started)),
+        }
         let paths = self.resolve_paths(exe);
         self.game = Some(GameCtx {
             started,
@@ -530,6 +563,10 @@ impl Core {
     }
 
     fn on_game_closed(&mut self) {
+        if let Some(s) = &mut self.session {
+            s.ended = Some(SystemTime::now());
+        }
+        self.save_session();
         self.stop_telemetry();
         self.game = None;
         self.port = None;
@@ -865,6 +902,15 @@ impl Core {
         );
         set(&mut s.contract, snap.contract, Source::Telemetry, now);
         set(&mut s.crime_stat, snap.crime_stat, Source::Telemetry, now);
+        set(
+            &mut s.intoxication,
+            snap.intoxication,
+            Source::Telemetry,
+            now,
+        );
+        s.menu_since = snap
+            .menu_open
+            .then(|| s.menu_since.unwrap_or_else(SystemTime::now));
         if let Some(name) = snap.player_name {
             set(&mut s.handle, Some(name), Source::Telemetry, now);
         }
@@ -1021,6 +1067,9 @@ impl Core {
     /// Builds the presence, publishes it and updates the status if it changed.
     fn publish(&mut self) {
         let now = Instant::now();
+        if let Some(log) = self.session.as_mut().filter(|_| self.game.is_some()) {
+            log.observe(&self.state, &self.data, now);
+        }
         let presence = build_presence(&self.state, &self.settings, &self.data);
         self.publisher.update(presence.clone(), now);
         self.publisher.tick(now);
@@ -1036,6 +1085,7 @@ impl Core {
             discord: self.publisher.connected(),
             data_version: self.data.version,
             presence,
+            session: self.session.as_ref().map(SessionLog::recap),
         };
         self.status_tx.send_if_modified(|cur| {
             if *cur == status {
@@ -1333,8 +1383,12 @@ mod tests {
         assert!(f.exe.is_file());
 
         *f.probe.lock().unwrap() = None;
+        assert!(st.session.unwrap().ended.is_none());
         let st = wait_for(&mut f.status, |s| s.presence.is_none()).await;
         assert_eq!(st.game, None);
+        // The recap stays after the game, and on disk.
+        assert!(st.session.unwrap().ended.is_some());
+        assert!(f._tmp.path().join("data").join("session.json").is_file());
         assert_eq!(st.log, SourceHealth::Waiting("log.waiting_game".into()));
         assert!(f.transport.0.lock().unwrap().contains(&"clear".to_string()));
         f.handle.take().unwrap().shutdown();

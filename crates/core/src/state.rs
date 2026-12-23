@@ -180,6 +180,7 @@ impl Air {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contract {
     pub title: String,
+    pub giver: Option<String>,
     pub objectives_done: u32,
     pub objectives_total: u32,
     pub ends_at: Option<SystemTime>,
@@ -266,6 +267,10 @@ pub struct PlayerState {
     pub location: Option<Sourced<Location>>,
     pub contract: Option<Sourced<Contract>>,
     pub crime_stat: Option<Sourced<u32>>,
+    /// 0 sober, 1 mildly intoxicated, 2 intoxicated, 3 overdosed (5.0+).
+    pub intoxication: Option<Sourced<u32>>,
+    /// The pause menu is open since this instant (5.0+).
+    pub menu_since: Option<SystemTime>,
     pub life: Option<LifeState>,
     /// Cause of the current death, when known.
     pub death_cause: Option<DeathCause>,
@@ -332,6 +337,10 @@ impl PlayerState {
         clear_if(&mut self.location, source);
         clear_if(&mut self.contract, source);
         clear_if(&mut self.crime_stat, source);
+        clear_if(&mut self.intoxication, source);
+        if source == Source::Telemetry {
+            self.menu_since = None;
+        }
     }
 
     /// The player dies; a death already reported by the other source does not count twice.

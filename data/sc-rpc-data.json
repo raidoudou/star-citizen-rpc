@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "log_rules": [
     { "id": "loading_screen_opened", "event": "loading_screen_opened", "pattern": "\\[CGlobalGameUI::OpenLoadingScreen\\] Started" },
     { "id": "loading_screen_closed", "event": "loading_screen_closed", "pattern": "Loading screen for (?P<map>\\S+) : .* closed after" },
@@ -56,6 +56,8 @@
     "operator_mode": "actor.state.operator_mode",
     "contract": "actor.state.tracked_contract.details",
     "crime_stat": "actor.state.crime_stat",
+    "intoxication": "actor.vitals.intoxication_level",
+    "menu_open": "game.menu_open",
     "player_name": "actor.state.player_name",
     "oxygen": "actor.vitals.oxygen",
     "pressure": "actor.vitals.pressure",
@@ -74,7 +76,19 @@
     "uec_balance": "actor.state.uec_balance"
   },
   "game_modes": {
-    "EA_FreeFlight": "Arena Commander · Free Flight"
+    "EA_FreeFlight": "Arena Commander · Free Flight",
+    "EA_SquadronBattle": "Arena Commander · Squadron Battle",
+    "EA_BattleRoyale": "Arena Commander · Battle Royale",
+    "EA_Duel": "Arena Commander · Duel",
+    "EA_VanduulSwarm": "Arena Commander · Vanduul Swarm",
+    "EA_PirateSwarm": "Arena Commander · Pirate Swarm",
+    "EA_ClassicRace": "Arena Commander · Classic Race",
+    "EA_GravRace": "Arena Commander · Grav Race",
+    "EA_TeamElimination": "Arena Commander · Team Elimination",
+    "EA_FPSGunGame": "Arena Commander · Gun Game",
+    "EA_TheatersOfWar": "Theaters of War",
+    "EA_Elimination": "Star Marine · Elimination",
+    "EA_Control": "Star Marine · Control"
   },
   "game_maps": {
     "TheGoodDr": "The Good Doctor"

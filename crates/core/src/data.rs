@@ -170,6 +170,12 @@ pub struct TelemetryPaths {
     pub contract: Option<String>,
     #[serde(default)]
     pub crime_stat: Option<String>,
+    /// How drunk or drugged the actor is, 0 to 3 (5.0+).
+    #[serde(default)]
+    pub intoxication: Option<String>,
+    /// Whether the pause menu is open (5.0+).
+    #[serde(default)]
+    pub menu_open: Option<String>,
     #[serde(default)]
     pub player_name: Option<String>,
     /// The actor's oxygen gauge (`current`, `max`): empty at death, the cause.
@@ -449,6 +455,8 @@ impl DataBundle {
             ("contract", &p.contract),
             ("crime_stat", &p.crime_stat),
             ("player_name", &p.player_name),
+            ("intoxication", &p.intoxication),
+            ("menu_open", &p.menu_open),
             ("oxygen", &p.oxygen),
             ("pressure", &p.pressure),
             ("temperature", &p.temperature),
@@ -648,7 +656,7 @@ mod tests {
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 16);
+        assert_eq!(DataBundle::embedded().version, 17);
     }
 
     #[test]

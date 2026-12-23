@@ -43,11 +43,19 @@ Ensuite, ce que tu fais :
 
 Si tu le veux, la carte peut aussi afficher tes kills et tes morts de la session (`K3/D1`) et ton solde d'aUEC. Survole les images sur Discord pour en voir plus : le chemin complet du lieu et, pour ton vaisseau, son mode, sa vitesse, son carburant, sa coque et ses boucliers.
 
-Deux boutons s'affichent sous la carte : ton profil RSI, qui porte ton solde d'aUEC quand il tient dedans, et la page de ton organisation. Sans lien d'organisation, le second bouton mène ici.
+Deux boutons s'affichent sous la carte, dans cet ordre : ton profil RSI, si tu l'actives, qui porte ton solde d'aUEC quand il tient dedans ; la page de ton organisation, ou celle de l'application si tu n'en as pas mis ; et « Join the 'Verse! », vers l'inscription au jeu, s'il reste une place. Avec ton profil RSI et sans organisation, les deux derniers alternent toutes les 30 secondes.
+
+« Join the 'Verse! » mène au lien officiel, sans parrainage. Dans les réglages, tu peux y mettre ton propre code de parrainage, choisir celui du créateur de l'application pour le soutenir (il reçoit alors des récompenses de RSI), ou masquer le bouton.
 
 Sans télémétrie (désactivée, ou un build plus ancien du jeu), l'application se rabat sur `Game.log`. Tu gardes le système et la zone, la région du serveur, le menu principal et les modes de jeu, à terre ou mort, ton contrat, la prison, ton pseudo, et tes kills et tes morts.
 
 Chaque information a son propre interrupteur dans l'onglet **Réglages**, avec un aperçu de la carte en direct.
+
+Trois profils règlent tout d'un clic : **Public** (le réglage de départ), **Discret**, contre le stream sniping, qui n'affiche ni vaisseau, ni lieu, ni destination, ni serveur, ni pseudo, et **Complet**, qui affiche tout sauf ton solde d'aUEC.
+
+Un clic sur l'image du vaisseau ou du lieu ouvre sa page sur le [Star Citizen Wiki](https://starcitizen.tools).
+
+L'onglet **Session** garde le bilan de ta dernière session : véhicules pilotés, lieux visités, sauts, kills et morts. Il reste sur ton ordinateur.
 
 <p align="center">
   <img src="docs/screenshot-app.fr.png" alt="L'onglet Réglages de l'application, avec l'aperçu Discord en haut et la liste des informations à afficher" width="380">

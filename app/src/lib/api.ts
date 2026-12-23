@@ -23,9 +23,14 @@ export interface Settings {
   show_contract_details: boolean;
   show_crime_stat: boolean;
   show_vehicle_stats: boolean;
+  show_mood: boolean;
   /** Channels whose name is shown (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`). */
   show_channel: string[];
   org_url: string | null;
+  /** Where the "Join the 'Verse!" button leads. */
+  enlist: "official" | "own" | "support" | "hidden";
+  /** `STAR-XXXX-XXXX`. */
+  referral_code: string | null;
   autostart: boolean;
   game_dir: string | null;
   /** What the app does with an update it finds. */
@@ -48,9 +53,24 @@ export interface Presence {
   large_text: string | null;
   small_image: string | null;
   small_text: string | null;
+  large_url: string | null;
+  small_url: string | null;
   /** The tracked contract's objective and number of objectives: Discord's "(2 of 5)". */
   party: [number, number] | null;
   buttons: [string, string][];
+}
+
+/** Recap of a game session, kept on this computer. */
+export interface SessionRecap {
+  started: SerdeSystemTime;
+  /** `null` while the game runs. */
+  ended: SerdeSystemTime | null;
+  /** Vehicle and minutes at its controls, longest first. */
+  ships: [string, number][];
+  places: string[];
+  jumps: number;
+  kills: number;
+  deaths: number;
 }
 
 export interface EngineStatus {
@@ -61,6 +81,7 @@ export interface EngineStatus {
   discord: boolean;
   data_version: number;
   presence: Presence | null;
+  session: SessionRecap | null;
 }
 
 export interface TelemetryStatus {

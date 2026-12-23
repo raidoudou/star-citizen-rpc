@@ -43,11 +43,19 @@ Then what you're doing:
 
 If you want them, the card can also show your kills and deaths for the session (`K3/D1`) and your aUEC balance. Hover the images on Discord for more: the full path of the place, and for your ship its master mode, speed, fuel, hull and shields.
 
-Two buttons sit under the card: your RSI profile, which carries your aUEC balance when it fits, and your organization's page. Without an organization link, the second button leads here.
+Up to two buttons sit under the card, in this order: your RSI profile, if you turn it on, which carries your aUEC balance when it fits; your organization's page, or the app's page if you have not set one; and "Join the 'Verse!", to the game's sign-up page, if there is room. With your RSI profile and no organization, the last two take turns every 30 seconds.
+
+"Join the 'Verse!" leads to the official link, without a referral. In the settings, you can use your own referral code, choose the app author's to support them (they then get rewards from RSI), or hide the button.
 
 Without telemetry (turned off, or an older game build), the app falls back on `Game.log`. You still get the system and zone, the server region, the main menu and game modes, downed or dead, your contract, prison, your handle and your kills and deaths.
 
 Every piece of information has its own switch in the **Settings** tab, with a live preview of the card.
+
+Three profiles set everything in one click: **Public** (the default), **Discreet**, against stream sniping, which shows no ship, place, destination, server or handle, and **Complete**, which shows everything except your aUEC balance.
+
+Clicking the ship or place image opens its page on the [Star Citizen Wiki](https://starcitizen.tools).
+
+The **Session** tab keeps a recap of your last session: vehicles piloted, places visited, jumps, kills and deaths. It stays on your computer.
 
 <p align="center">
   <img src="docs/screenshot-app.png" alt="The app's Settings tab, with the Discord preview at the top and the list of information to show" width="380">

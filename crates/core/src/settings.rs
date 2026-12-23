@@ -35,6 +35,22 @@ pub enum UpdateMode {
     Immediate,
 }
 
+/// Where the "Join the 'Verse!" button leads. A referral code is only ever
+/// used when the player picks it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnlistLink {
+    /// The game's sign-up page, without any referral.
+    #[default]
+    Official,
+    /// The player's own referral code.
+    Own,
+    /// The app author's referral code.
+    Support,
+    /// No button.
+    Hidden,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -62,11 +78,16 @@ pub struct Settings {
     /// Master mode, speed, fuel, hull and shields in the ship image's tooltip (5.0+).
     pub show_vehicle_stats: bool,
     pub show_prison: bool,
+    /// Intoxicated, in the menu for a while (5.0+).
+    pub show_mood: bool,
     /// Session kills and deaths.
     pub show_kills: bool,
     /// Channels (`LIVE`, `PTU`, `EPTU`, `TECH-PREVIEW`) whose name is shown.
     pub show_channel: Vec<String>,
     pub org_url: Option<String>,
+    pub enlist: EnlistLink,
+    /// The player's referral code, `STAR-XXXX-XXXX`.
+    pub referral_code: Option<String>,
     pub autostart: bool,
     pub game_dir: Option<PathBuf>,
     pub update_mode: UpdateMode,
@@ -94,9 +115,12 @@ impl Default for Settings {
             show_crime_stat: false,
             show_vehicle_stats: true,
             show_prison: true,
+            show_mood: true,
             show_kills: false,
             show_channel: ["PTU", "EPTU", "TECH-PREVIEW"].map(String::from).to_vec(),
             org_url: None,
+            enlist: EnlistLink::Official,
+            referral_code: None,
             autostart: false,
             game_dir: None,
             update_mode: UpdateMode::Ask,

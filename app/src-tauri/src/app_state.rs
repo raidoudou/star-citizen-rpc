@@ -12,6 +12,7 @@ use sc_rpc_core::discord::IpcTransport;
 use sc_rpc_core::engine::{AppDirs, Engine, EngineHandle, EngineStatus, SourceHealth};
 use sc_rpc_core::presence::build_presence;
 use sc_rpc_core::process::{ProcessProbe, SysinfoProbe};
+use sc_rpc_core::session::SessionRecap;
 use sc_rpc_core::settings::Settings;
 use sc_rpc_core::state::{Activity, CrewRole, GameMode, PlayerState, Quantum, Source, Sourced};
 use sc_rpc_core::state::{FlightPhase, VehicleKind, Zone};
@@ -125,6 +126,20 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
     }
 }
 
+fn demo_session(now: SystemTime) -> SessionRecap {
+    SessionRecap {
+        started: now - Duration::from_secs(80 * 60),
+        ended: None,
+        ships: vec![("Perseus".into(), 47), ("Ursa".into(), 12)],
+        places: ["Levski", "Nyx I", "Lorville", "Everus Harbor"]
+            .map(String::from)
+            .to_vec(),
+        jumps: 5,
+        kills: 4,
+        deaths: 1,
+    }
+}
+
 fn paused_status(data_version: u32) -> EngineStatus {
     EngineStatus {
         game: None,
@@ -133,6 +148,7 @@ fn paused_status(data_version: u32) -> EngineStatus {
         discord: false,
         data_version,
         presence: None,
+        session: None,
     }
 }
 
@@ -235,6 +251,7 @@ impl AppState {
             discord: true,
             data_version: self.data.version,
             presence,
+            session: Some(demo_session(SystemTime::now())),
         }
     }
 
@@ -369,6 +386,7 @@ mod tests {
             discord: true,
             data_version: 1,
             presence: None,
+            session: None,
         }
     }
 
