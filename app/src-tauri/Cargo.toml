@@ -1,6 +1,6 @@
 [package]
 name = "sc-rpc-app"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/raidoudou/star-citizen-rpc"
