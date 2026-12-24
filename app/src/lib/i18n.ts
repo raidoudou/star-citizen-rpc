@@ -147,6 +147,18 @@ export const FR: Dict = {
   "telemetry.bad_passphrase":
     "Le jeu a refusé la passphrase. Si tu viens de la régénérer, l'application réessaie toute seule dans quelques secondes.",
 
+  "telemetry.not_allowed": "Tu n'as pas autorisé l'envoi de la télémétrie à Discord. L'application utilise seulement Game.log.",
+
+  "consent.title": "Envoyer la télémétrie du jeu à Discord ?",
+  "consent.text":
+    "La télémétrie de Star Citizen reste normalement sur ton PC. Avec ton accord, l'application la lit et envoie à Discord ce que ton profil affiche : vaisseau, lieu, trajet, etc. Ceux qui voient ton profil Discord le verront.",
+  "consent.later": "Sans ton accord, la carte utilise seulement Game.log et reste moins précise. Tu peux changer d'avis dans Télémétrie.",
+  "consent.yes": "Autoriser",
+  "consent.no": "Refuser",
+  "consent.section": "Partage sur Discord",
+  "consent.check": "Envoyer la télémétrie du jeu à Discord",
+  "consent.hint": "Seulement ce que ton profil affiche. Si tu décoches, l'application arrête de lire la télémétrie, même en pleine partie.",
+
   "tele.title": "Télémétrie du jeu",
   "tele.explain":
     "Pour lire des informations précises (vaisseau, zone, saut quantique), l'application active la télémétrie locale de Star Citizen. Elle modifie uniquement :",
@@ -327,6 +339,18 @@ export const EN: Dict = {
     "The game asks for a passphrase: turn on \"Game Telemetry\" in Options > FOIP. The app then reads it by itself.",
   "telemetry.bad_passphrase":
     "The game refused the passphrase. If you just regenerated it, the app retries by itself in a few seconds.",
+
+  "telemetry.not_allowed": "You have not allowed sending telemetry to Discord. The app only uses Game.log.",
+
+  "consent.title": "Send the game's telemetry to Discord?",
+  "consent.text":
+    "Star Citizen's telemetry normally stays on your PC. With your agreement, the app reads it and sends Discord what your profile shows: ship, place, route and so on. Anyone who can see your Discord profile will see it.",
+  "consent.later": "Without it, the card only uses Game.log and is less precise. You can change your mind in Telemetry.",
+  "consent.yes": "Allow",
+  "consent.no": "Refuse",
+  "consent.section": "Sharing on Discord",
+  "consent.check": "Send the game's telemetry to Discord",
+  "consent.hint": "Only what your profile shows. If you untick it, the app stops reading telemetry, even mid-game.",
 
   "tele.title": "Game telemetry",
   "tele.explain":

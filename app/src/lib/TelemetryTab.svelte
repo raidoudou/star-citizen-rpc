@@ -83,6 +83,21 @@
     <p>{t("tele.ingame")}</p>
   </section>
 
+  {#if app.settings}
+    <section>
+      <h2>{t("consent.section")}</h2>
+      <label class="inline">
+        <input
+          type="checkbox"
+          checked={app.settings.telemetry_consent === true}
+          onchange={(e) => update({ telemetry_consent: e.currentTarget.checked })}
+        />
+        <span>{t("consent.check")}</span>
+      </label>
+      <p class="muted small">{t("consent.hint")}</p>
+    </section>
+  {/if}
+
   <section>
     <h2>{t("tele.game_dir")}</h2>
     <div class="dir">
@@ -112,7 +127,7 @@
             {/if}
             {#if tele.port}<span class="muted">:{tele.port}</span>{/if}
             <span class="actions">
-              <button class="primary" disabled={busy !== null || lv === "on"} onclick={() => enable(tele.channel)}>
+              <button class="primary" disabled={busy !== null || lv === "on" || !app.settings?.telemetry_consent} onclick={() => enable(tele.channel)}>
                 {t("tele.enable")}
               </button>
               <button disabled={busy !== null || lv === "off"} onclick={() => disable(tele.channel)}>

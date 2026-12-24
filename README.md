@@ -76,7 +76,9 @@ To have it start with Windows, tick **Launch at Windows startup** in **Settings*
 
 The app works with `Game.log` alone, but most of what's above comes from telemetry, so it's worth the two minutes.
 
-Open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
+At first launch, the app asks whether it may send this telemetry to Discord. Until you allow it, it does not read telemetry at all and only uses `Game.log`. You can change your answer at any time in the **Telemetry** tab.
+
+Then open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
 
 In the game options, turn on **Game Telemetry** too (FOIP section, at the bottom). The game then makes a passphrase and keeps it in your profile (`user\client\0\Profiles\default\attributes.xml`). The app reads it on every connection, so there is nothing to copy, and a regenerated passphrase is picked up on its own. Leave **Game Telemetry Actions** off and **Local Services Access** on **Local Only**: the app only reads, and never triggers anything in game.
 

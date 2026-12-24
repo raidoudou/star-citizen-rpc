@@ -41,6 +41,8 @@ export interface Settings {
   update_mode: "ask" | "when_game_closed" | "immediate";
   /** "auto" follows the system. */
   theme: "auto" | "light" | "dark";
+  /** Sending telemetry to Discord: `null` until the player answers. */
+  telemetry_consent: boolean | null;
 }
 
 export type Health = "Ok" | { Waiting: string } | { Off: string };

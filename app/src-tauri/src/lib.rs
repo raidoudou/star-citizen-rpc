@@ -52,6 +52,8 @@ pub fn run() {
             };
             let settings = Settings::load(&dirs.config.join("settings.json"));
             let lang = settings.lang;
+            // Until the player answers, the card goes without telemetry: ask in plain sight.
+            let ask = settings.telemetry_consent.is_none();
             commands::apply_theme(app.handle(), settings.theme);
             // The startup entry is matched by name, not path: one a dev build
             // (or an older install) wrote still points there. A release build
@@ -82,7 +84,7 @@ pub fn run() {
                         let _ = w.hide();
                     }
                 });
-                if !hidden {
+                if !hidden || ask {
                     tray::show_main_window(app.handle());
                 }
             }

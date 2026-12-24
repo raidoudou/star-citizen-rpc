@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import TelemetryAlert from "./lib/TelemetryAlert.svelte";
+  import TelemetryConsent from "./lib/TelemetryConsent.svelte";
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
   import ErrorBox from "./lib/ErrorBox.svelte";
   import PresenceTab from "./lib/PresenceTab.svelte";
@@ -39,6 +40,7 @@
 <main>
   <h1 class="sr-only">{t("app.title")}</h1>
   <UpdatePrompt />
+  <TelemetryConsent />
   <TelemetryAlert onopen={() => (tab = "telemetry")} />
   {#if app.error}<ErrorBox error={app.error} />{/if}
 

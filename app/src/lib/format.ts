@@ -15,7 +15,9 @@ export function telemetryProblem(status: EngineStatus | null): string | null {
   if (!status?.game) return null;
   const { key } = healthView(status.telemetry);
   if (!key?.startsWith("telemetry.")) return null;
-  return key === "telemetry.waiting_game" || key === "telemetry.unavailable_build" ? null : key;
+  // Not problems: no game yet, nothing to connect to, or the player's own choice.
+  const expected = ["telemetry.waiting_game", "telemetry.unavailable_build", "telemetry.not_allowed"];
+  return expected.includes(key) ? null : key;
 }
 
 /** `m:ss` under an hour, `h:mm:ss` otherwise. */

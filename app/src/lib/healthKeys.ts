@@ -10,4 +10,5 @@ export const HEALTH_KEYS = [
   "telemetry.unavailable_build",
   "telemetry.no_passphrase",
   "telemetry.bad_passphrase",
+  "telemetry.not_allowed",
 ] as const;
