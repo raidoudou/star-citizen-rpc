@@ -59,6 +59,7 @@ L'onglet **Session** garde le bilan de ta dernière session : véhicules piloté
 
 <p align="center">
   <img src="docs/screenshot-app.fr.png" alt="L'onglet Présence de l'application : l'image du vaisseau, l'aperçu Discord, le choix du profil et ce qu'il montre ou masque" width="380">
+  <img src="docs/screenshot-session.fr.png" alt="L'onglet Session en thème sombre : durée de la session, sauts quantiques, kills et morts, véhicules pilotés et lieux visités" width="380">
 </p>
 
 ## Installation
@@ -67,7 +68,9 @@ L'onglet **Session** garde le bilan de ta dernière session : véhicules piloté
 2. Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'installeur n'est pas encore signé avec un certificat payant. Clique sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Lance l'application. Elle tourne dans la zone de notification, et l'application Discord pour ordinateur doit être ouverte.
 
-L'application cherche les mises à jour au démarrage, puis toutes les 6 heures, et propose de les installer. Tu peux aussi vérifier à tout moment dans **Réglages**, section **Mises à jour**.
+L'application cherche les mises à jour au démarrage, puis toutes les 6 heures. Par défaut, elle te demande avant d'en installer une. Dans **Réglages**, section **Mises à jour**, tu peux choisir de les installer quand le jeu est fermé ou tout de suite, et vérifier à tout moment. L'installation redémarre l'application en quelques secondes.
+
+Pour qu'elle démarre avec Windows, coche **Lancer au démarrage de Windows** dans **Réglages**.
 
 ## Activer la télémétrie
 

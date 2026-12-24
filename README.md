@@ -59,6 +59,7 @@ The **Session** tab keeps a recap of your last session: vehicles piloted, places
 
 <p align="center">
   <img src="docs/screenshot-app.png" alt="The app's Presence tab: the ship's picture, the Discord preview, the profile choice and what it shows or hides" width="380">
+  <img src="docs/screenshot-session.png" alt="The Session tab in the dark theme: length of the session, quantum jumps, kills and deaths, vehicles piloted and places visited" width="380">
 </p>
 
 ## Installation
@@ -67,7 +68,9 @@ The **Session** tab keeps a recap of your last session: vehicles piloted, places
 2. Windows SmartScreen may say "Windows protected your PC", because the installer is not signed with a paid certificate yet. Click **More info**, then **Run anyway**.
 3. Start the app. It runs from the system tray, and the Discord desktop app must be open.
 
-The app checks for updates when it starts, then every 6 hours, and offers to install them. You can also check at any time from **Settings**, under **Updates**.
+The app checks for updates when it starts, then every 6 hours. By default it asks before installing one. In **Settings**, under **Updates**, you can have it install updates once the game is closed, or right away, and check for one at any time. Installing restarts the app in a few seconds.
+
+To have it start with Windows, tick **Launch at Windows startup** in **Settings**.
 
 ## Turning on telemetry
 

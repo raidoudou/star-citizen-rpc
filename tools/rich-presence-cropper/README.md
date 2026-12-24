@@ -4,6 +4,10 @@ A small desktop tool for cropping a batch of images into squares, one image at a
 
 It was built for the images of the Star Citizen Rich Presence, but works for any image. It lives here for now and is meant to move to its own repository later.
 
+![The cropper: a landscape with a square frame around a planet, the result on the right with its name and format, and the strip of eight images under it](docs/screenshot.png)
+
+The interface is in French for now.
+
 ## How it works
 
 1. Open one or more images, or a whole folder, subfolders included. You can also drag and drop them onto the window.
