@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fileStem, matches, originalStem, slugify, stemOf } from "./names";
-import { doneIn, foldersOf, forget, markedIn, nextTodo, remember, replacement, settle, share, toItem, unmark, type Item, type Progress } from "./progress";
-import { suggest } from "./suggest";
+import { baseOf, extraOf, fileStem, matches, originalStem, slugify, stemOf } from "./names";
+import { doneIn, extrasIn, foldersOf, forget, isExtra, markedIn, nextTodo, remember, replacement, settle, share, toItem, unmark, type Item, type Progress } from "./progress";
+import { imagesNote, suggest, type Known } from "./suggest";
 import { fullSquare, resizeFrom, scaleAround } from "./geometry";
 
 describe("names", () => {
@@ -23,6 +23,15 @@ describe("names", () => {
     expect(fileStem("!!!", true)).toBe("");
     expect(originalStem("C:\\imgs\\Drake Cutlass.PNG")).toBe("drake_cutlass");
     expect(originalStem("C:\\imgs\\???.png")).toBe("image");
+  });
+  it("tells an extra image by its dash and number", () => {
+    expect([extraOf("anvl_carrack-2"), baseOf("anvl_carrack-2")]).toEqual([2, "anvl_carrack"]);
+    expect([extraOf("anvl_carrack-12"), baseOf("anvl_carrack-12")]).toEqual([12, "anvl_carrack"]);
+    // A class ending in digits, or a name numbered after a collision, is not one.
+    expect([extraOf("aegs_idris_p_fw_25"), baseOf("aegs_idris_p_fw_25")]).toEqual([0, "aegs_idris_p_fw_25"]);
+    expect(extraOf("ship_2")).toBe(0);
+    // A typed name never gets the dash through.
+    expect(fileStem("anvl_carrack-2", false)).toBe("anvl_carrack_2");
   });
 });
 
@@ -106,6 +115,47 @@ describe("progress", () => {
     expect(copy).not.toHaveProperty("shared");
     expect(toItem(progress, source("a.png"), false).links).toEqual([]);
   });
+  it("keeps the extra tick with the image, and through a replacement", () => {
+    const progress: Progress = {};
+    const extra: Item = { ...saved("a.png", "o\\ita-2.jpg"), extra: true };
+    extra.out = { ...extra.out!, fileName: "ita-2.jpg" };
+    remember(progress, extra);
+    remember(progress, saved("b.png", "o\\ita.jpg"));
+    expect(toItem(progress, source("a.png"), false)).toMatchObject({ extra: true, name: "ita", out: { fileName: "ita-2.jpg" } });
+    expect(toItem(progress, source("b.png"), false)).not.toHaveProperty("extra");
+    // The next image starts unticked; a description is never an extra image.
+    expect(isExtra(toItem(progress, source("c.png"), false))).toBe(false);
+    expect(isExtra({ extra: true, temp: true })).toBe(false);
+
+    remember(progress, { ...extra, status: "replace" }, "o");
+    const [m] = markedIn(progress);
+    expect(m.extra).toBe(true);
+    expect(replacement(source("new.png"), m)).toMatchObject({ extra: true, replaces: { files: ["o\\ita-2.jpg"] } });
+  });
+  it("lists the extra numbers other images took in a folder", () => {
+    const progress: Progress = {};
+    const extra = (path: string, out: string, links: string[] = []): Item => ({
+      ...saved(path, out), extra: true,
+      out: { path: out, fileName: out.split("\\").pop()!, upscaled: false, links: links.map((l) => ({ path: l, fileName: l.split("\\").pop()! })) },
+    });
+    remember(progress, extra("a.png", "C:\\Out\\ships\\ita-2.jpg", ["C:\\Out\\ships\\ita_gs-3.jpg"]));
+    remember(progress, extra("b.png", "C:\\out\\ships\\ita-3.png"));
+    remember(progress, extra("c.png", "C:\\out\\places\\ita-4.jpg"));
+    remember(progress, saved("d.png", "C:\\out\\ships\\ita.jpg"));
+    expect(extrasIn(progress, "C:\\out", "ships", "z.png").sort()).toEqual(["ita-2", "ita-3", "ita_gs-3"]);
+    // Its own files are not in the way of the image being saved again.
+    expect(extrasIn(progress, "C:\\out", "ships", "A.png")).toEqual(["ita-3"]);
+    expect(extrasIn(progress, "C:/out/places/", "", "z.png")).toEqual(["ita-4"]);
+  });
+  it("keeps a copy apart when one of the two is an extra image", () => {
+    const progress: Progress = {};
+    remember(progress, saved("a.png", "o\\ita.jpg"));
+    const from = doneIn(progress, "", "")[0];
+    const copy = { path: "o\\ita-2.jpg", fileName: "ita-2.jpg", upscaled: false, links: [] };
+    share(progress, [], from, copy, ["ita"]);
+    expect(copy).not.toHaveProperty("shared");
+    expect(toItem(progress, source("a.png"), false)).toMatchObject({ links: [], out: { path: "o\\ita.jpg" } });
+  });
   it("lists the images to replace and hands their names and files over", () => {
     const progress: Progress = {};
     const bad: Item = { ...saved("C:\\Ships\\a.png", "o\\ita.jpg"), subDir: "ships", links: ["ita_gs"], status: "replace" };
@@ -155,5 +205,12 @@ describe("suggestions", () => {
     expect(suggest("Avenger Stalker")[0].key).toBe("aegs_avenger_stalker");
     expect(suggest("new babb")[0]).toMatchObject({ key: "new_babbage", hasImage: true });
     expect(suggest("a")).toEqual([]);
+  });
+  it("never offers an extra image as a name", () => {
+    expect(suggest("carrack", undefined, 50).filter((k) => k.key.includes("-"))).toEqual([]);
+  });
+  it("says how many images a name has", () => {
+    const k = (images: number): Known => ({ key: "x", label: "", kind: "vaisseau", hasImage: images > 0, images });
+    expect([k(0), k(1), k(3)].map(imagesNote)).toEqual(["", " · a déjà une image", " · a déjà 3 images"]);
   });
 });

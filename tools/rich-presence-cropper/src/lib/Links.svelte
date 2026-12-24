@@ -1,6 +1,6 @@
 <script lang="ts">
   import { slugify } from "./names";
-  import { KNOWN, suggest } from "./suggest";
+  import { imagesNote, KNOWN, suggest } from "./suggest";
 
   let {
     links = $bindable(),
@@ -69,7 +69,7 @@
           <div class="option" class:on={i === picked} id="link-{i}" role="option" tabindex="-1" aria-selected={i === picked}
             onpointerdown={(e) => { e.preventDefault(); add(k.key); picked = 0; if (!suggest(text, free).length) text = ""; }}>
             <span>{k.key}</span>
-            <span class="muted small">{k.label || k.kind}{k.hasImage ? " · a déjà une image" : ""}</span>
+            <span class="muted small">{k.label || k.kind}{imagesNote(k)}</span>
           </div>
         {/each}
       </div>

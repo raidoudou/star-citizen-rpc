@@ -13,10 +13,10 @@
   import { fullSquare, scaleAround, type Size } from "./lib/geometry";
   import { fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
   import {
-    disown, doneIn, foldersOf, forget, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, toItem, unmark, writeProgress,
+    disown, doneIn, extrasIn, foldersOf, forget, isExtra, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, toItem, unmark, writeProgress,
     type Done, type Folder, type Item, type Marked, type Saved, type Source,
   } from "./lib/progress";
-  import { suggest, type Known } from "./lib/suggest";
+  import { EXTRA_KEYS, imagesNote, suggest, type Known } from "./lib/suggest";
 
   const OUT_SIZE = 1024;
   const EXTENSIONS = ["jpg", "jpeg", "png", "webp", "bmp"];
@@ -325,13 +325,41 @@
     return true;
   }
 
+  /** The files an image replaces when saved: its own earlier ones, or those of the image it takes the place of. */
+  function previousOf(it: Item): string[] {
+    return [...outFiles(it.out), ...(it.replaces?.files ?? [])];
+  }
+
+  /** How the names of an image become files: as its main image, or as an extra one with the next free number. */
+  function naming(it: Item, dir: string) {
+    const extra = isExtra(it);
+    // Numbers used by the RPC or by other images stay taken, even once `output` is emptied.
+    return { extra, taken: extra ? [...EXTRA_KEYS, ...extrasIn(progress, dir, it.subDir, it.path)] : [] };
+  }
+
+  function toggleExtra() {
+    if (item && !item.temp) item.extra = !item.extra;
+  }
+
+  /** The numbers the image on screen and its other names would get as extra images. */
+  let numbers = $state.raw<number[] | null>(null);
+  $effect(() => {
+    const it = item;
+    void saving; // An image saved just before may have taken a number.
+    if (view !== "crop" || !it || !isExtra(it) || !outDir || !stem) return void (numbers = null);
+    const req = { stems: [stem, ...it.links], outDir, subDir: it.subDir, taken: naming(it, outDir).taken, previous: previousOf(it) };
+    let stale = false;
+    invoke<number[]>("extra_numbers", { req }).then((n) => !stale && (numbers = n), () => !stale && (numbers = null));
+    return () => void (stale = true);
+  });
+
   async function save() {
     const it = item;
     if (!it || !it.crop || !natural || busy || !outDir || !namesReady(it)) return;
     const { x, y, size } = it.crop;
     const req = {
       source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), links: [...it.links],
-      outDir, subDir: it.subDir, outSize: OUT_SIZE,
+      outDir, subDir: it.subDir, outSize: OUT_SIZE, ...naming(it, outDir),
     };
     await finish(it, () => write(it, "export_crop", req));
   }
@@ -356,11 +384,12 @@
     if (!it || !outDir) return;
     const stem = fileStem(it.name, it.temp);
     const names = [stem, ...it.links];
-    if (names.includes(from.name)) {
+    // An extra image gets a file of its own, whatever the image it is taken from.
+    if (!isExtra(it) && names.includes(from.name)) {
       error = `${from.name} est déjà le nom de cette image : donne un autre nom à celle-ci.`;
       return;
     }
-    const req = { image: from.path, fileStem: stem, links: [...it.links], outDir, subDir: it.subDir };
+    const req = { image: from.path, fileStem: stem, links: [...it.links], outDir, subDir: it.subDir, ...naming(it, outDir) };
     await finish(it, () => write(it, "copy_image", req, (res) => share(progress, items, from, res, names)));
   }
 
@@ -375,7 +404,7 @@
 
   async function write(it: Item, command: "export_crop" | "copy_image", req: object, done?: (res: Saved) => void) {
     try {
-      const previous = [...outFiles(it.out), ...(it.replaces?.files ?? [])];
+      const previous = previousOf(it);
       const res = await invoke<Saved>(command, { req: { ...req, previous } });
       for (const other of items) if (other !== it) disown(other, outFiles(res));
       done?.(res);
@@ -536,6 +565,7 @@
     else if (k === "m") toggleMark();
     else if (k === "l") linkInput?.focus();
     else if (k === "i") chooseDone();
+    else if (k === "e") toggleExtra();
     else if (k === "r" && natural && item) item.crop = fullSquare(natural);
     else if (k === "n") {
       nameInput?.focus();
@@ -711,7 +741,7 @@
                   <div class="option" class:on={i === picked} id="known-{i}" role="option" tabindex="-1" aria-selected={i === picked}
                     onpointerdown={(e) => { e.preventDefault(); useName(k); }}>
                     <span>{k.key}</span>
-                    <span class="muted small">{k.label || k.kind}{k.hasImage ? " · a déjà une image" : ""}</span>
+                    <span class="muted small">{k.label || k.kind}{imagesNote(k)}</span>
                   </div>
                 {/each}
               </div>
@@ -724,8 +754,12 @@
               Minuscules, sans accents, <code>_</code> à la place des espaces. Vide : le nom d'origine est gardé.
             {/if}
           </p>
+          <label class="inline" title="Enregistre le recadrage comme une image de plus pour ce nom, sans toucher à son image principale (E)">
+            <input type="checkbox" checked={isExtra(item)} disabled={item.temp} onchange={toggleExtra} /> Image supplémentaire
+          </label>
           <p class="out small">
-            → <code>{stem || "…"}.{format === "auto" ? "jpg/png" : format}</code>
+            → <code>{stem || "…"}{isExtra(item) ? `-${numbers?.[0] ?? "n"}` : ""}.{format === "auto" ? "jpg/png" : format}</code>
+            {#if isExtra(item)}<span class="muted">· premier numéro libre{item.links.length ? ", pour chaque nom" : ""}</span>{/if}
           </p>
           <Links bind:links={item.links} bind:text={linkText} bind:input={linkInput} main={stem} />
           <button onclick={chooseDone} disabled={busy} title="Prend l'image d'un vaisseau déjà fait pour ce nom (I)">Reprendre une image déjà faite</button>
@@ -773,6 +807,7 @@
           <dt>M</dt><dd>marquer à remplacer</dd>
           <dt>N · L</dt><dd>nom · même image pour d'autres</dd>
           <dt>I</dt><dd>reprendre une image déjà faite</dd>
+          <dt>E</dt><dd>image supplémentaire (nom-2, nom-3…)</dd>
           <dt>Ctrl+F</dt><dd>chercher dans le lot</dd>
           <dt>T · C · R</dt><dd>description · rond · tout le cadre</dd>
           <dt>Échap</dt><dd>terminer</dd>

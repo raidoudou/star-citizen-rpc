@@ -155,6 +155,12 @@ pub struct ExportRequest {
     pub out_size: u32,
     /// The files to replace: this image saved before, or the one it takes the place of.
     pub previous: Vec<String>,
+    /// Saved as an extra image of its names (`stem-2`, `stem-3`…), next to their main image.
+    #[serde(default)]
+    pub extra: bool,
+    /// Extra names (`stem-2`) that are taken even when no such file is in the folder.
+    #[serde(default)]
+    pub taken: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -185,6 +191,21 @@ pub struct CopyRequest {
     pub links: Vec<String>,
     pub out_dir: String,
     pub sub_dir: String,
+    pub previous: Vec<String>,
+    #[serde(default)]
+    pub extra: bool,
+    #[serde(default)]
+    pub taken: Vec<String>,
+}
+
+/// Asks which numbers extra images would get, to show the file names before saving.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraRequest {
+    pub stems: Vec<String>,
+    pub out_dir: String,
+    pub sub_dir: String,
+    pub taken: Vec<String>,
     pub previous: Vec<String>,
 }
 
@@ -241,6 +262,36 @@ fn free_path(dir: &Path, stem: &str, ext: &str, replaced: &[PathBuf], written: &
     }
 }
 
+/// Number of the extra image `stem-<n>`: the one this image already has among `previous`,
+/// else the first free one from 2. The main image `stem.ext` is never touched.
+/// Taken: an image file of that name in `dir` whatever its format, and the names in `taken`
+/// (the frontend lists the ones of the batch and of the RPC data, as `output` gets emptied).
+fn extra_number(dir: &Path, stem: &str, taken: &[String], previous: &[PathBuf]) -> u32 {
+    let own = previous
+        .iter()
+        .filter(|p| p.parent() == Some(dir))
+        .filter_map(|p| p.file_stem()?.to_str()?.strip_prefix(stem)?.strip_prefix('-')?.parse::<u32>().ok())
+        .filter(|n| *n >= 2)
+        .min();
+    own.unwrap_or_else(|| {
+        let mut n = 2;
+        loop {
+            let name = format!("{stem}-{n}");
+            if !taken.contains(&name) && !EXTENSIONS.iter().any(|e| dir.join(format!("{name}.{e}")).exists()) {
+                return n;
+            }
+            n += 1;
+        }
+    })
+}
+
+/// The number each name would get if saved as an extra image now.
+pub fn extra_numbers(req: &ExtraRequest) -> Vec<u32> {
+    let dir = Path::new(&req.out_dir).join(&req.sub_dir);
+    let previous: Vec<PathBuf> = req.previous.iter().map(PathBuf::from).collect();
+    req.stems.iter().map(|stem| extra_number(&dir, stem.trim(), &req.taken, &previous)).collect()
+}
+
 /// The names to save under, without repeats; refuses the ones that are not plain file names.
 fn stems<'a>(main: &'a str, links: &'a [String]) -> Result<Vec<&'a str>, String> {
     let mut stems: Vec<&str> = Vec::new();
@@ -257,12 +308,23 @@ fn stems<'a>(main: &'a str, links: &'a [String]) -> Result<Vec<&'a str>, String>
 }
 
 /// Writes the same bytes under each name, then removes the replaced files that are left over.
-fn write_all(dir: &Path, stems: &[&str], ext: &str, bytes: &[u8], previous: &[String]) -> Result<Vec<SavedFile>, String> {
+/// With `extra` (the names taken elsewhere), each name is saved as its next extra image instead.
+fn write_all(
+    dir: &Path,
+    stems: &[&str],
+    ext: &str,
+    bytes: &[u8],
+    previous: &[String],
+    extra: Option<&[String]>,
+) -> Result<Vec<SavedFile>, String> {
     fs::create_dir_all(dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
     let previous: Vec<PathBuf> = previous.iter().map(PathBuf::from).collect();
     let mut written: Vec<PathBuf> = Vec::new();
     for stem in stems {
-        let path = free_path(dir, stem, ext, &previous, &written);
+        let path = match extra {
+            Some(taken) => dir.join(format!("{stem}-{}.{ext}", extra_number(dir, stem, taken, &previous))),
+            None => free_path(dir, stem, ext, &previous, &written),
+        };
         fs::write(&path, bytes).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
         written.push(path);
     }
@@ -307,7 +369,8 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
 
     let dir = Path::new(&req.out_dir).join(&req.sub_dir);
     let ext = if png { "png" } else { "jpg" };
-    let saved = write_all(&dir, &stems, ext, &writer.into_inner(), &req.previous)?;
+    let extra = req.extra.then_some(req.taken.as_slice());
+    let saved = write_all(&dir, &stems, ext, &writer.into_inner(), &req.previous, extra)?;
     Ok(result(saved, side < req.out_size))
 }
 
@@ -317,8 +380,10 @@ pub fn copy(req: &CopyRequest) -> Result<ExportResult, String> {
     let bytes = fs::read(image).map_err(|e| format!("Lecture de {} impossible : {e}", image.display()))?;
     let ext = image.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
     let dir = Path::new(&req.out_dir).join(&req.sub_dir);
-    Ok(result(write_all(&dir, &stems, ext, &bytes, &req.previous)?, false))
+    let extra = req.extra.then_some(req.taken.as_slice());
+    Ok(result(write_all(&dir, &stems, ext, &bytes, &req.previous, extra)?, false))
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,7 +415,77 @@ mod tests {
             sub_dir: String::new(),
             out_size: 64,
             previous: previous.iter().map(|f| f.path.clone()).collect(),
+            extra: false,
+            taken: Vec::new(),
         }
+    }
+
+    #[test]
+    fn saves_extra_images_under_the_next_free_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("s.png");
+        RgbaImage::from_pixel(400, 200, Rgba([1, 1, 1, 255])).save(&src).unwrap();
+        let out = dir.path().join(OUTPUT_DIR);
+        let extra = |stem: &str, format: Format, previous: &[&SavedFile], taken: &[&str]| {
+            let mut req = request(dir.path(), &src, stem, format, previous);
+            req.extra = true;
+            req.taken = taken.iter().map(|t| t.to_string()).collect();
+            req
+        };
+
+        // Numbers start at 2, with or without a main image, which is left alone.
+        let main = export(&request(dir.path(), &src, "ship", Format::Auto, &[])).unwrap();
+        let before = fs::read(&main.main.path).unwrap();
+        let a = export(&extra("ship", Format::Auto, &[], &[])).unwrap();
+        assert_eq!(a.main.file_name, "ship-2.jpg");
+        assert_eq!(export(&extra("other", Format::Auto, &[], &[])).unwrap().main.file_name, "other-2.jpg");
+
+        // A number is taken by a file of any format, or by a name listed as taken.
+        let b = export(&extra("ship", Format::Png, &[], &["ship-3", "ship-4"])).unwrap();
+        assert_eq!(b.main.file_name, "ship-5.png");
+        assert_eq!(export(&extra("ship", Format::Auto, &[], &[])).unwrap().main.file_name, "ship-3.jpg");
+
+        // Saved again: it keeps its number, also in another format or once the folder was emptied.
+        let again = export(&extra("ship", Format::Auto, &[&b.main], &["ship-3", "ship-4"])).unwrap();
+        assert_eq!(again.main.file_name, "ship-5.jpg");
+        assert!(!out.join("ship-5.png").exists());
+        fs::remove_file(&again.main.path).unwrap();
+        assert_eq!(export(&extra("ship", Format::Auto, &[&again.main], &[])).unwrap().main.file_name, "ship-5.jpg");
+
+        // Each linked name gets its own number; what the panel shows before saving is the same.
+        let mut req = extra("ship", Format::Auto, &[], &["ship_gs-2"]);
+        req.links = vec!["ship_gs".into(), "ship_px".into()];
+        let ask = ExtraRequest {
+            stems: vec!["ship".into(), "ship_gs".into(), "ship_px".into()],
+            out_dir: req.out_dir.clone(),
+            sub_dir: String::new(),
+            taken: req.taken.clone(),
+            previous: Vec::new(),
+        };
+        assert_eq!(extra_numbers(&ask), [4, 3, 2]);
+        let linked = export(&req).unwrap();
+        let names: Vec<_> = linked.links.iter().map(|f| f.file_name.as_str()).collect();
+        assert_eq!((linked.main.file_name.as_str(), names), ("ship-4.jpg", vec!["ship_gs-3.jpg", "ship_px-2.jpg"]));
+
+        // Turned back into a main image: the extra file goes, the name follows the usual rule.
+        let plain = export(&request(dir.path(), &src, "ship", Format::Auto, &[&a.main])).unwrap();
+        assert_eq!(plain.main.file_name, "ship_2.jpg");
+        assert!(!out.join("ship-2.jpg").exists());
+        assert_eq!(fs::read(&main.main.path).unwrap(), before);
+
+        // A copy of an exported image follows the same numbering.
+        let copied = copy(&CopyRequest {
+            image: main.main.path.clone(),
+            file_stem: "ship".into(),
+            links: Vec::new(),
+            out_dir: out.to_string_lossy().into(),
+            sub_dir: String::new(),
+            previous: Vec::new(),
+            extra: true,
+            taken: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(copied.main.file_name, "ship-2.jpg");
     }
 
     #[test]
@@ -473,6 +608,8 @@ mod tests {
             out_dir: dir.path().to_string_lossy().into(),
             sub_dir: String::new(),
             previous: vec![dir.path().join("old.jpg").to_string_lossy().into()],
+            extra: false,
+            taken: Vec::new(),
         };
         let done = copy(&req).unwrap();
         assert_eq!((done.main.file_name.as_str(), done.links[0].file_name.as_str()), ("corsair_se.jpg", "corsair_px.jpg"));

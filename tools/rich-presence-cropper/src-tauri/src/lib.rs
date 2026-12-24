@@ -20,6 +20,12 @@ fn copy_image(req: crop::CopyRequest) -> Result<crop::ExportResult, String> {
     crop::copy(&req)
 }
 
+/// The numbers extra images would get if saved now (`name-2`, `name-3`…).
+#[tauri::command(async)]
+fn extra_numbers(req: crop::ExtraRequest) -> Vec<u32> {
+    crop::extra_numbers(&req)
+}
+
 /// Which of these files are still there.
 #[tauri::command(async)]
 fn files_exist(paths: Vec<String>) -> Vec<bool> {
@@ -64,7 +70,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, copy_image, files_exist, open_folder, startup_paths, trash_file, restore_file])
+        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, copy_image, extra_numbers, files_exist, open_folder, startup_paths, trash_file, restore_file])
         .run(tauri::generate_context!())
         .expect("error while running Rich Presence Cropper");
 }

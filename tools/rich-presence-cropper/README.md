@@ -41,6 +41,22 @@ Known names of the RPC are suggested while you type (↑ ↓ to choose, Enter to
 
 If a name is already taken in the output folder, the file gets a number (`_2`, `_3`, …) so nothing is overwritten. If you go back to an image you already saved and save it again, the earlier file is replaced.
 
+### Extra images
+
+A name can have several images: the main one, `anvl_carrack.jpg`, and extra ones, `anvl_carrack-2.jpg`, `anvl_carrack-3.jpg`, … (a dash, then a number from 2). The RPC picks one of them.
+
+Tick **Image supplémentaire** (**E**) and type the name as usual: the crop is saved under the next free number, and the main image is left alone. The line under the checkbox shows the file name it will get. A number counts as taken when:
+
+- a file with that name is in the same output folder, in any format;
+- another image you cropped got it, even if the `output` folder was emptied since;
+- it is listed under `images` in `data/sc-rpc-data.json` (read when the tool is built).
+
+The tick is for the image on screen only; the next image starts unticked. Saving the same image again keeps its number. It has no effect on a description (`TMP_…`).
+
+With **Même image aussi pour**, each name gets its own next free number. With **Reprendre une image déjà faite**, the chosen image is copied as an extra one; this copy is not kept up to date with the first image. An extra image marked **À remplacer** gives its number to the image that replaces it.
+
+In the suggestions, extra images are not listed as names: the name says how many images it already has.
+
 ### One image for several ships
 
 Under **Même image aussi pour**, add the other names the image is for (**L**): the crop is saved once per name. When you click suggestions, the list stays open so you can add several variants in a row. If you save the image again without one of the names, that file is removed.
@@ -69,6 +85,7 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | `N` | edit the name |
 | `L` | add another name for the same image |
 | `I` | use an image already done for this name |
+| `E` | save as an extra image of the name (`name-2`, `name-3`, …) |
 | Ctrl+F | search the batch |
 | `M` | mark the image as to replace, or take the mark off |
 | `T` | switch between final name and description |
