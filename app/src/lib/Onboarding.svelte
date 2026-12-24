@@ -3,6 +3,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fade, fly } from "svelte/transition";
   import { api, type Presence, type Settings } from "./api";
+  import CardLinks from "./CardLinks.svelte";
   import ErrorBox from "./ErrorBox.svelte";
   import GameSetup from "./GameSetup.svelte";
   import Preview from "./Preview.svelte";
@@ -10,11 +11,13 @@
   import { app, t, update } from "./store.svelte";
   import Voyage from "./Voyage.svelte";
 
-  const STEPS = ["welcome", "profile", "telemetry", "game", "ready"] as const;
+  const STEPS = ["welcome", "profile", "links", "telemetry", "game", "ready"] as const;
   let index = $state(0);
   let direction = $state(1);
   /** The telemetry step shows the card with it or without it. */
   let compareWith = $state(true);
+  /** A link typed on the buttons step was not understood. */
+  let badLink = $state(false);
   let sample = $state<Presence | null>(null);
   let heading = $state<HTMLElement>();
 
@@ -98,6 +101,9 @@
             </p>
           </section>
           {@render card()}
+        {:else if id === "links"}
+          {@render card()}
+          <section class="fields"><CardLinks bind:invalid={badLink} /></section>
         {:else if id === "telemetry"}
           <section>
             <div class="profiles two" role="group" aria-label={t("onb.compare")}>
@@ -152,7 +158,7 @@
     {#if index > 0}<button onclick={() => go(index - 1)}>{t("onb.back")}</button>{/if}
     {#if index < STEPS.length - 1}
       {#if !blocked}
-        <button class="primary" onclick={() => go(index + 1)}>{t(index === 0 ? "onb.start" : "onb.next")}</button>
+        <button class="primary" disabled={badLink} onclick={() => go(index + 1)}>{t(index === 0 ? "onb.start" : "onb.next")}</button>
       {/if}
     {:else}
       <button class="primary" onclick={() => (app.onboarding = false)}>{t("onb.finish")}</button>

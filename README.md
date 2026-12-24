@@ -76,7 +76,7 @@ To have it start with Windows, tick **Launch at Windows startup** in **Settings*
 
 The app works with `Game.log` alone, but most of what's above comes from telemetry, so it's worth the two minutes.
 
-At first launch, a short introduction helps you pick a profile and set up the game, and asks whether the app may send this telemetry to Discord. You can replay it from **Settings**. Until you allow it, it does not read telemetry at all and only uses `Game.log`. You can change your answer at any time in the **Telemetry** tab.
+At first launch, a short introduction helps you pick a profile, choose the buttons under your card and set up the game, and asks whether the app may send this telemetry to Discord. You can replay it from **Settings**. Until you allow it, it does not read telemetry at all and only uses `Game.log`. You can change your answer at any time in the **Telemetry** tab.
 
 Then open the **Telemetry** tab and click **Enable**. The app adds four keys to `user.cfg`: `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, so only your own machine can connect), `grpc.client.server.port` and `server.game.telemetry.enabled`. Each game version ignores the keys it does not know. Restart the game afterwards. The app reads the actual port from `Game.log`.
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Settings } from "./api";
-  import { referralCode } from "./format";
+  import CardLinks from "./CardLinks.svelte";
   import { app, checkUpdate, t, update } from "./store.svelte";
 
   const channels: [string, string][] = [
@@ -9,15 +9,6 @@
     ["EPTU", "EPTU"],
     ["TECH-PREVIEW", "Tech Preview"],
   ];
-
-  const enlistChoices: Settings["enlist"][] = ["official", "own", "support", "hidden"];
-  let badCode = $state(false);
-
-  function setReferral(text: string) {
-    const code = referralCode(text);
-    badCode = !code && text.trim() !== "";
-    if (!badCode) update({ referral_code: code });
-  }
 
   function toggleChannel(list: string[], channel: string, on: boolean) {
     update({ show_channel: on ? [...list, channel] : list.filter((c) => c !== channel) });
@@ -46,41 +37,7 @@
         </div>
       </fieldset>
 
-      <label class="field">
-        <span>{t("settings.org_url")}</span>
-        <input
-          type="url"
-          placeholder="https://"
-          value={s.org_url ?? ""}
-          onchange={(e) => update({ org_url: e.currentTarget.value.trim() || null })}
-        />
-        <small class="muted">{t("settings.org_url_hint")}</small>
-      </label>
-
-      <fieldset>
-        <legend>{t("enlist.title")}</legend>
-        {#each enlistChoices as id (id)}
-          <label class="inline">
-            <input type="radio" name="enlist" checked={s.enlist === id} onchange={() => update({ enlist: id })} />
-            <span>{t(`enlist.${id}`)}</span>
-          </label>
-          {#if id === "own" && s.enlist === "own"}
-            <input
-              type="text"
-              aria-label={t("enlist.own")}
-              aria-invalid={badCode}
-              aria-describedby="referral-note"
-              placeholder="STAR-XXXX-XXXX"
-              value={s.referral_code ?? ""}
-              onchange={(e) => setReferral(e.currentTarget.value)}
-            />
-            <small id="referral-note" class={badCode ? "warn" : "muted"} role="status">
-              {t(badCode ? "enlist.bad_code" : "enlist.own_hint")}
-            </small>
-          {/if}
-        {/each}
-        <small class="muted">{t("enlist.hint")}</small>
-      </fieldset>
+      <CardLinks />
     </section>
 
     <section class="fields">
