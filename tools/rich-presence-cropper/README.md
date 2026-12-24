@@ -15,7 +15,7 @@ The interface is in French for now.
    - drag the frame to move it;
    - drag a corner or turn the mouse wheel to resize it;
    - click outside the frame to centre it there.
-3. Give the image a name, then press **Enter**. The crop is saved and the next image opens.
+3. Give the image a name, then press **Enter**. The next image opens at once while the crop is saved in the background.
 4. Press **Esc** to finish early. A summary lists everything that was saved.
 
 When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped).

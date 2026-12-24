@@ -238,15 +238,15 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
     let previous = req.previous.as_deref().map(Path::new);
     let path = free_path(&dir, stem, ext, previous);
 
-    let file = fs::File::create(&path).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
+    // Encoded in memory first, so an error never leaves half a file behind.
+    let mut writer = std::io::Cursor::new(Vec::new());
     let written = if png {
         out.to_rgba8().write_with_encoder(PngEncoder::new(&mut writer))
     } else {
         flatten_on_black(&out).write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
     };
     written.map_err(|e| format!("Encodage de {} impossible : {e}", path.display()))?;
-    drop(writer);
+    fs::write(&path, writer.into_inner()).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
 
     // Saved again under another name or format: the old file goes.
     if let Some(prev) = previous {
