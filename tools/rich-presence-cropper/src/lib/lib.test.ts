@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileStem, slugify, stemOf } from "./names";
+import { fileStem, originalStem, slugify, stemOf } from "./names";
 import { foldersOf, forget, nextTodo, remember, toItem, type Item, type Progress } from "./progress";
 import { suggest } from "./suggest";
 import { fullSquare, resizeFrom, scaleAround } from "./geometry";
@@ -16,6 +16,8 @@ describe("names", () => {
     expect(fileStem("Vaisseau rouge Drake", true)).toBe("TMP_vaisseau_rouge_drake");
     expect(fileStem("anvl carrack", false)).toBe("anvl_carrack");
     expect(fileStem("!!!", true)).toBe("");
+    expect(originalStem("C:\\imgs\\Drake Cutlass.PNG")).toBe("drake_cutlass");
+    expect(originalStem("C:\\imgs\\???.png")).toBe("image");
   });
 });
 

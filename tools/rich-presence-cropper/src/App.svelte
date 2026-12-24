@@ -7,9 +7,9 @@
   import Picker from "./lib/Picker.svelte";
   import Strip from "./lib/Strip.svelte";
   import { fullSquare, scaleAround, type Size } from "./lib/geometry";
-  import { fileName, fileStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
+  import { fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
   import {
-    foldersOf, forget, isHandled, nextTodo, readProgress, remember, toItem, writeProgress,
+    foldersOf, forget, nextTodo, readProgress, remember, toItem, writeProgress,
     type Folder, type Item, type Saved, type Source,
   } from "./lib/progress";
   import { suggest, type Known } from "./lib/suggest";
@@ -47,11 +47,13 @@
 
   /** Suggestions show while a name is being typed. */
   let typed = $state(false);
+  /** The name of the image on screen was changed: the arrows then move in the text. */
+  let edited = false;
   let nameFocused = $state(false);
   let picked = $state(-1);
 
   let item = $derived(items[index] as Item | undefined);
-  let stem = $derived(item ? fileStem(item.name, item.temp) : "");
+  let stem = $derived(item ? fileStem(item.name, item.temp) || originalStem(item.path) : "");
   let known = $derived(typed && nameFocused && item ? suggest(item.name).filter((k) => k.key !== item.name || item.temp) : []);
   let lastTodo = $derived(!items.some((it, i) => i !== index && it.status === "todo"));
   let savedCount = $derived(items.filter((i) => i.status === "saved").length);
@@ -70,6 +72,7 @@
   async function go(i: number) {
     error = null;
     typed = false;
+    edited = false;
     picked = -1;
     if (i < 0 || i >= items.length) {
       view = "done";
@@ -166,10 +169,10 @@
   async function save() {
     const it = item;
     if (!it || !it.crop || !natural || busy || !outDir) return;
-    if (!stem) {
-      error = it.temp ? "Écris une petite description de l'image." : "Donne un nom à l'image.";
-      nameInput?.focus();
-      return;
+    // Left empty: the original name is kept.
+    if (!fileStem(it.name, it.temp)) {
+      it.temp = false;
+      it.name = originalStem(it.path);
     }
     busy = true;
     error = null;
@@ -181,7 +184,7 @@
           y: it.crop.y,
           size: it.crop.size,
           format,
-          fileStem: stem,
+          fileStem: fileStem(it.name, it.temp),
           outDir,
           subDir: it.subDir,
           outSize: OUT_SIZE,
@@ -315,7 +318,10 @@
       else view = "done";
       return;
     }
-    if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const arrow = (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey;
+    const freeName = e.target === nameInput && (!edited || !nameInput?.value);
+    if (typing(e.target) && !(arrow && freeName)) return;
     const k = e.key.toLowerCase();
     if (e.key === "ArrowLeft") go(Math.max(0, index - 1));
     else if (e.key === "ArrowRight" || k === "s") skip();
@@ -349,7 +355,7 @@
   });
 
   // Preview: the crop scaled to a fixed box with CSS.
-  const PREVIEW = 220;
+  const PREVIEW = 150;
   let pv = $derived(item?.crop && natural ? PREVIEW / item.crop.size : 0);
 </script>
 
@@ -412,17 +418,27 @@
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
         </div>
 
-        <span class="muted small">Aperçu du résultat</span>
-        <div class="preview" class:round={circle} style:width="{PREVIEW}px" style:height="{PREVIEW}px">
-          {#if item.crop && natural}
-            <img
-              src={convertFileSrc(item.path)}
-              alt="Aperçu"
-              style:width="{natural.w * pv}px"
-              style:left="{-item.crop.x * pv}px"
-              style:top="{-item.crop.y * pv}px"
-            />
-          {/if}
+        <div class="previews">
+          <figure>
+            <figcaption class="muted small">Image d'origine</figcaption>
+            <div class="preview whole" style:width="{PREVIEW}px" style:height="{PREVIEW}px">
+              <img src={convertFileSrc(item.path)} alt="Origine" />
+            </div>
+          </figure>
+          <figure>
+            <figcaption class="muted small">Résultat</figcaption>
+            <div class="preview" class:round={circle} style:width="{PREVIEW}px" style:height="{PREVIEW}px">
+              {#if item.crop && natural}
+                <img
+                  src={convertFileSrc(item.path)}
+                  alt="Aperçu"
+                  style:width="{natural.w * pv}px"
+                  style:left="{-item.crop.x * pv}px"
+                  style:top="{-item.crop.y * pv}px"
+                />
+              {/if}
+            </div>
+          </figure>
         </div>
         {#if item.crop && item.crop.size < OUT_SIZE}
           <p class="warn small">
@@ -440,10 +456,10 @@
             <input
               bind:this={nameInput}
               bind:value={item.name}
-              oninput={() => { typed = true; picked = -1; }}
+              oninput={() => { typed = true; edited = true; picked = -1; }}
               onfocus={() => (nameFocused = true)}
               onblur={() => (nameFocused = false)}
-              placeholder={item.temp ? "ex. vaisseau rouge Drake vu de face" : "ex. anvl_carrack"}
+              placeholder={item.temp ? "ex. vaisseau rouge Drake vu de face" : originalStem(item.path)}
               spellcheck="false"
               autocomplete="off"
               aria-label="Nom de l'image"
@@ -466,9 +482,9 @@
           </div>
           <p class="muted small">
             {#if item.temp}
-              Décris ce que c'est : le fichier commence par <code>{TEMP_PREFIX}</code> pour être renommé plus tard.
+              Décris ce que c'est : le fichier commence par <code>{TEMP_PREFIX}</code> pour être renommé plus tard. Vide : le nom d'origine est gardé.
             {:else}
-              Minuscules, sans accents, <code>_</code> à la place des espaces.
+              Minuscules, sans accents, <code>_</code> à la place des espaces. Vide : le nom d'origine est gardé.
             {/if}
           </p>
           <p class="out small">
