@@ -41,6 +41,8 @@ export interface Settings {
   update_mode: "ask" | "when_game_closed" | "immediate";
   /** "auto" follows the system. */
   theme: "auto" | "light" | "dark";
+  /** Sending telemetry to Discord: `null` until the player answers. */
+  telemetry_consent: boolean | null;
 }
 
 export type Health = "Ok" | { Waiting: string } | { Off: string };
@@ -125,6 +127,9 @@ export const api = {
   saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
   getStatus: () => invoke<EngineStatus>("get_status"),
   platformInfo: () => invoke<PlatformInfo>("platform_info"),
+  /** A sample flight with these settings; without telemetry, what `Game.log` alone gives. */
+  samplePresence: (s: Settings, telemetry: boolean) =>
+    invoke<Presence | null>("sample_presence", { s, telemetry }),
   telemetryOverview: () => invoke<TelemetryOverview>("telemetry_overview"),
   enableTelemetry: (channel: string) => invoke<TelemetryReport>("enable_telemetry", { channel }),
   disableTelemetry: (channel: string) => invoke<void>("disable_telemetry", { channel }),

@@ -4,6 +4,7 @@
 //! is only attached in `details` (shown in a collapsible section).
 
 use sc_rpc_core::engine::EngineStatus;
+use sc_rpc_core::presence::Presence;
 use sc_rpc_core::process::{channels_in, root_of};
 use sc_rpc_core::settings::{Settings, Theme};
 use sc_rpc_core::setup::{self, SetupReport, SetupStatus};
@@ -162,6 +163,15 @@ pub fn save_settings(
 #[tauri::command]
 pub fn get_status(state: State<'_, AppState>) -> EngineStatus {
     state.status()
+}
+
+#[tauri::command]
+pub fn sample_presence(
+    state: State<'_, AppState>,
+    s: Settings,
+    telemetry: bool,
+) -> Option<Presence> {
+    state.sample_presence(&s, telemetry)
 }
 
 #[tauri::command]

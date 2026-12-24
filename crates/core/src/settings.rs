@@ -108,6 +108,9 @@ pub struct Settings {
     pub game_dir: Option<PathBuf>,
     pub update_mode: UpdateMode,
     pub theme: Theme,
+    /// The player's answer about sending the game's telemetry to Discord.
+    /// `None` until they answer; telemetry is only read after a yes.
+    pub telemetry_consent: Option<bool>,
 }
 
 impl Default for Settings {
@@ -144,11 +147,15 @@ impl Default for Settings {
             game_dir: None,
             update_mode: UpdateMode::Ask,
             theme: Theme::Auto,
+            telemetry_consent: None,
         }
     }
 }
 
 impl Settings {
+    pub fn telemetry_allowed(&self) -> bool {
+        self.telemetry_consent == Some(true)
+    }
     /// Default settings in French (tests).
     pub fn default_fr() -> Settings {
         Settings {
@@ -177,6 +184,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telemetry_needs_an_explicit_yes() {
+        let old: Settings = serde_json::from_str(r#"{"lang":"fr"}"#).unwrap();
+        assert_eq!(old.telemetry_consent, None);
+        assert!(!old.telemetry_allowed());
+        for answer in [true, false] {
+            let s = Settings {
+                telemetry_consent: Some(answer),
+                ..Settings::default_fr()
+            };
+            let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.telemetry_allowed(), answer);
+            assert_eq!(back, s);
+        }
+    }
 
     #[test]
     fn theme_follows_the_system_by_default_and_round_trips() {

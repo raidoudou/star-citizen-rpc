@@ -112,6 +112,7 @@
         />
         <span>{t("settings.autostart")}</span>
       </label>
+      <div><button onclick={() => (app.onboarding = true)}>{t("onb.replay")}</button></div>
     </section>
 
     <section class="fields">

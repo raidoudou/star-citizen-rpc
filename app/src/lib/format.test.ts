@@ -27,6 +27,7 @@ describe("format helpers", () => {
     expect(telemetryProblem(status(null, { Waiting: "telemetry.no_port" }))).toBeNull();
     expect(telemetryProblem(status("LIVE", { Waiting: "telemetry.no_port" }))).toBe("telemetry.no_port");
     expect(telemetryProblem(status("LIVE", { Off: "telemetry.unavailable_build" }))).toBeNull();
+    expect(telemetryProblem(status("LIVE", { Off: "telemetry.not_allowed" }))).toBeNull();
     expect(telemetryProblem(status("LIVE", { Off: "app.paused" }))).toBeNull();
   });
 
