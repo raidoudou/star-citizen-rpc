@@ -22,6 +22,11 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** Name of the source file, cleaned: used when no name is given. */
+export function originalStem(path: string): string {
+  return slugify(stemOf(path)) || "image";
+}
+
 /** The file name (without extension) an image is saved under; empty when there is no usable name. */
 export function fileStem(name: string, temp: boolean): string {
   const slug = slugify(name);

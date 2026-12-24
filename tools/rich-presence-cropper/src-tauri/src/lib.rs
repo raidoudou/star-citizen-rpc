@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri_plugin_opener::OpenerExt;
 
-#[tauri::command]
+#[tauri::command(async)]
 fn expand_paths(paths: Vec<String>) -> crop::Batch {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     crop::expand(&paths)
@@ -27,6 +27,22 @@ fn trash_file(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(|e| e.to_string())
 }
 
+/// Takes back the last file sent to the recycle bin from `path`.
+#[tauri::command(async)]
+fn restore_file(path: String) -> Result<(), String> {
+    restore(std::path::Path::new(&path))
+}
+
+fn restore(path: &std::path::Path) -> Result<(), String> {
+    let item = trash::os_limited::list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|i| i.original_path() == path)
+        .max_by_key(|i| i.time_deleted)
+        .ok_or("L'image n'est plus dans la corbeille.")?;
+    trash::os_limited::restore_all([item]).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
@@ -37,7 +53,22 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, open_folder, startup_paths, trash_file])
+        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, open_folder, startup_paths, trash_file, restore_file])
         .run(tauri::generate_context!())
         .expect("error while running Rich Presence Cropper");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_trashed_file_can_be_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cropper restore test.png");
+        std::fs::write(&file, b"image").unwrap();
+        trash::delete(&file).unwrap();
+        assert!(!file.exists());
+        super::restore(&file).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"image");
+        assert!(super::restore(&file).is_err());
+    }
 }
