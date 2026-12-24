@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fileStem, originalStem, slugify, stemOf } from "./names";
-import { foldersOf, forget, nextTodo, remember, toItem, type Item, type Progress } from "./progress";
+import { foldersOf, forget, markedIn, nextTodo, remember, replacement, settle, toItem, unmark, type Item, type Progress } from "./progress";
 import { suggest } from "./suggest";
 import { fullSquare, resizeFrom, scaleAround } from "./geometry";
 
@@ -40,7 +40,7 @@ describe("geometry", () => {
 describe("progress", () => {
   const source = (path: string, modified = 1, subDir = "") => ({ path, subDir, modified });
   const saved = (path: string, out: string): Item => ({
-    ...source(path), crop: { x: 1, y: 2, size: 3 }, name: "ita", temp: false, status: "saved",
+    ...source(path), crop: { x: 1, y: 2, size: 3 }, name: "ita", temp: false, links: [], status: "saved",
     out: { path: out, fileName: "ita.jpg", upscaled: false },
   });
   it("takes back earlier work, unless the file was replaced", () => {
@@ -57,6 +57,44 @@ describe("progress", () => {
     remember(progress, saved("b.png", "o\\ita.jpg"));
     expect(toItem(progress, source("a.png"), false).out?.path).toBe("");
     expect(toItem(progress, source("b.png"), false).out?.path).toBe("o\\ita.jpg");
+  });
+  it("reads progress kept before linked names existed", () => {
+    const progress = { "a.png": { modified: 1, crop: null, name: "ita", temp: false, status: "saved" } } as Progress;
+    expect(toItem(progress, source("a.png"), false)).toMatchObject({ status: "saved", links: [] });
+  });
+  it("takes a linked file back from the image that had it", () => {
+    const progress: Progress = {};
+    const out = { path: "o\\x.jpg", fileName: "x.jpg", upscaled: false, links: [{ path: "o\\ita.jpg", fileName: "ita.jpg" }] };
+    remember(progress, { ...saved("a.png", ""), links: ["ita"], out });
+    remember(progress, saved("b.png", "o\\ita.jpg"));
+    expect(toItem(progress, source("a.png"), false).out).toMatchObject({ path: "o\\x.jpg", links: [] });
+  });
+  it("lists the images to replace and hands their names and files over", () => {
+    const progress: Progress = {};
+    const bad: Item = { ...saved("C:\\Ships\\a.png", "o\\ita.jpg"), subDir: "ships", links: ["ita_gs"], status: "replace" };
+    remember(progress, bad, "o");
+    const [m] = markedIn(progress);
+    expect(m).toMatchObject({ path: "C:\\Ships\\a.png", subDir: "ships", outDir: "o", name: "ita", links: ["ita_gs"] });
+
+    const replaces = { path: bad.path, files: ["o\\ita.jpg"] };
+    const expected = { status: "todo", name: "ita", links: ["ita_gs"], crop: null, replaces };
+    expect(replacement(source("new.png"), m)).toMatchObject({ path: "new.png", ...expected });
+    // The marked file overwritten by a new one counts as its replacement.
+    expect(toItem(progress, source(bad.path, 2), false)).toMatchObject(expected);
+
+    settle(progress, bad.path);
+    expect(markedIn(progress)).toEqual([]);
+    expect(toItem(progress, source(bad.path), false)).toMatchObject({ status: "skipped", out: undefined });
+  });
+  it("takes the mark off", () => {
+    const progress: Progress = {};
+    remember(progress, { ...saved("a.png", "x"), status: "replace" });
+    remember(progress, { ...saved("b.png", "y"), status: "replace", out: undefined });
+    unmark(progress, "a.png");
+    unmark(progress, "b.png");
+    expect(markedIn(progress)).toEqual([]);
+    expect(toItem(progress, source("a.png"), false).status).toBe("saved");
+    expect(toItem(progress, source("b.png"), false).status).toBe("todo");
   });
   it("finds the next image to do, wrapping around", () => {
     const items = (["todo", "saved", "todo", "skipped"] as const).map((status) => ({ status }));

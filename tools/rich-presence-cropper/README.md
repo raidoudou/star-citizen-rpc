@@ -18,9 +18,11 @@ The interface is in French for now.
 3. Give the image a name, then press **Enter**. The next image opens at once while the crop is saved in the background.
 4. Press **Esc** to finish early. A summary lists everything that was saved.
 
-When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped).
+When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped, ! to replace).
 
 You can close the app at any time. When you open the same images again, it resumes at the first one left, even if the `output` folder was emptied since. An image that was replaced by a newer file counts as not done. **Repartir de zéro** forgets the earlier work; it never deletes exported files.
+
+Once a crop is saved and you move on, its source image goes to the recycle bin, so the source folder only holds what is left to do. Going back to the image takes it out of the bin again. Untick **Mettre l'original à la corbeille après validation** to keep the sources. The summary has a button for the originals saved earlier that are still in the folder.
 
 To get rid of a source image, press **Delete** or click **Supprimer l'image**: it goes to the recycle bin, never deleted for good, and the next image opens. **Ctrl+Z** takes it back. The summary counts them.
 
@@ -39,6 +41,14 @@ Known names of the RPC are suggested while you type (↑ ↓ to choose, Enter to
 
 If a name is already taken in the output folder, the file gets a number (`_2`, `_3`, …) so nothing is overwritten. If you go back to an image you already saved and save it again, the earlier file is replaced.
 
+### One image for several ships
+
+Under **Même image aussi pour**, add the other names the image is for (**L**): the crop is saved once per name. When you click suggestions, the list stays open so you can add several variants in a row. If you save the image again without one of the names, that file is removed.
+
+### Images to replace
+
+Press **M** or click **À remplacer** when an image isn't good enough. It keeps its name, and any crop already exported stays in place for now. The start screen and the **À remplacer** button at the top list these images, all folders together, even after a restart. **Choisir une image** opens a new picture under the same names; saving it replaces the exported files and takes the image off the list. The old source image is not deleted.
+
 ### Format
 
 - **Auto:** saves as PNG when the crop has transparent pixels, and as JPG (quality 90) otherwise.
@@ -55,6 +65,8 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | ← / → or `S` | previous image / skip this one (the arrows also work in the name field, until you change the name) |
 | Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
+| `L` | add another name for the same image |
+| `M` | mark the image as to replace, or take the mark off |
 | `T` | switch between final name and description |
 | `C` | round guide |
 | `R` | frame the whole image again (also: double-click) |

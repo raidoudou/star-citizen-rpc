@@ -5,13 +5,15 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open } from "@tauri-apps/plugin-dialog";
   import Cropper from "./lib/Cropper.svelte";
+  import Links from "./lib/Links.svelte";
   import Picker from "./lib/Picker.svelte";
   import Strip from "./lib/Strip.svelte";
+  import ToReplace from "./lib/ToReplace.svelte";
   import { fullSquare, scaleAround, type Size } from "./lib/geometry";
   import { fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
   import {
-    foldersOf, forget, nextTodo, readProgress, remember, toItem, writeProgress,
-    type Folder, type Item, type Saved, type Source,
+    disown, foldersOf, forget, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, toItem, unmark, writeProgress,
+    type Folder, type Item, type Marked, type Saved, type Source,
   } from "./lib/progress";
   import { suggest, type Known } from "./lib/suggest";
 
@@ -24,10 +26,13 @@
 
   let items = $state<Item[]>([]);
   let index = $state(0);
-  let view = $state<"empty" | "pick" | "crop" | "done">("empty");
+  let view = $state<"empty" | "pick" | "crop" | "done" | "replace">("empty");
   /** Opened folder waiting for the choice of subfolders, and the view to go back to. */
-  let pending = $state.raw<{ batch: Batch; folders: Folder[]; back: "empty" | "crop" | "done" } | null>(null);
+  let pending = $state.raw<{ batch: Batch; folders: Folder[]; back: "empty" | "crop" | "done" | "replace" } | null>(null);
   const progress = readProgress();
+  /** The images waiting for a better one, all folders together. */
+  let marked = $state.raw(markedIn(progress));
+  let beforeReplace: "empty" | "crop" | "done" = "empty";
   let batchId = $state(0);
   let outDir = $state<string | null>(null);
   let natural = $state<Size | null>(null);
@@ -35,6 +40,9 @@
   let format = $state<Format>((localStorage.getItem("format") as Format) ?? "auto");
   let circle = $state(localStorage.getItem("circle") === "1");
   let tempMode = $state(localStorage.getItem("temp") === "1");
+  /** Send each original to the recycle bin once its crop is saved. */
+  let tidy = $state(localStorage.getItem("tidy") !== "0");
+  $effect(() => localStorage.setItem("tidy", tidy ? "1" : "0"));
   $effect(() => localStorage.setItem("format", format));
   $effect(() => localStorage.setItem("circle", circle ? "1" : "0"));
   $effect(() => localStorage.setItem("temp", tempMode ? "1" : "0"));
@@ -57,12 +65,17 @@
   let nameFocused = $state(false);
   let picked = $state(-1);
 
+  let linkText = $state("");
+  let linkInput = $state<HTMLInputElement | null>(null);
+
   let item = $derived(items[index] as Item | undefined);
   let stem = $derived(item ? fileStem(item.name, item.temp) || originalStem(item.path) : "");
   let known = $derived(typed && nameFocused && item ? suggest(item.name).filter((k) => k.key !== item.name || item.temp) : []);
   let lastTodo = $derived(!items.some((it, i) => i !== index && it.status === "todo"));
   let savedCount = $derived(items.filter((i) => i.status === "saved").length);
   let skippedCount = $derived(items.filter((i) => i.status === "skipped").length);
+  let markedCount = $derived(items.filter((i) => i.status === "replace").length);
+  let leftCount = $derived(items.length - savedCount - skippedCount - markedCount);
 
   function prepare(i: number) {
     const it = items[i];
@@ -73,18 +86,79 @@
   }
 
   let shown = "";
+  /** The image on screen, or the last one that was. */
+  let current: Item | null = null;
+  /** Originals in the recycle bin, or about to go there. */
+  let gone = $state<Record<string, boolean>>({});
+  /** Images saved since the app opened: only their originals are cleaned up by themselves. */
+  const validated = new Set<string>();
+  let originals = $derived(items.filter((it) => it.status === "saved" && it.out && !gone[it.path]));
+  let turn = 0;
+
+  /** Runs after the exports already waiting. */
+  function discard(it: Item) {
+    gone[it.path] = true;
+    queue = queue.then(async () => {
+      if (it.status === "saved" && it.out) {
+        try {
+          await invoke("trash_file", { path: it.path });
+          return;
+        } catch (e) {
+          saveError = `L'original de ${fileName(it.path)} n'a pas pu être mis à la corbeille. ${e}`;
+        }
+      }
+      gone[it.path] = false;
+    });
+  }
+
+  function leave() {
+    const it = current;
+    current = null;
+    if (it && tidy && it.status === "saved" && validated.has(it.path) && !gone[it.path]) discard(it);
+  }
+
+  /** Takes an original back from the recycle bin, to show its image again. */
+  async function bringBack(it: Item): Promise<boolean> {
+    await queue;
+    if (!gone[it.path]) return true;
+    try {
+      await invoke("restore_file", { path: it.path });
+      gone[it.path] = false;
+      return true;
+    } catch (e) {
+      error = `L'original de ${fileName(it.path)} n'est plus disponible. ${e}`;
+      return false;
+    }
+  }
 
   async function go(i: number) {
+    const mine = ++turn;
     error = null;
-    typed = false;
-    edited = false;
-    picked = -1;
     if (i < 0 || i >= items.length) {
+      leave();
       view = "done";
       return;
     }
     const key = `${batchId}:${items[i].path}`;
     if (view === "crop" && shown === key) return;
+    const target = items[i];
+    if (gone[target.path]) {
+      const back = await bringBack(target);
+      if (mine !== turn) return;
+      if (!back) {
+        // The image on screen may be the one that was just saved or removed.
+        if (!current || current.status !== "todo") view = "done";
+        return;
+      }
+      i = items.indexOf(target);
+    }
+    if (current !== target) leave();
+    current = target;
+    typed = false;
+    edited = false;
+    picked = -1;
+    linkText = "";
+    linkInput?.blur(); // So the shortcuts work on the next image.
     shown = key;
     index = i;
     natural = null;
@@ -115,8 +189,15 @@
     }
   }
 
-  async function start(batch: Batch, subDirs?: string[]) {
-    items = batch.files.filter((f) => !subDirs || subDirs.includes(f.subDir)).map((f) => toItem(progress, f, tempMode));
+  function start(batch: Batch, subDirs?: string[]) {
+    const files = batch.files.filter((f) => !subDirs || subDirs.includes(f.subDir));
+    return begin(batch, files.map((f) => toItem(progress, f, tempMode)));
+  }
+
+  async function begin(batch: Batch, list: Item[]) {
+    leave();
+    items = list;
+    for (const it of list) gone[it.path] = false;
     removed = [];
     outDir = batch.outDir;
     pending = null;
@@ -141,8 +222,61 @@
     view = back;
   }
 
+  function openReplace() {
+    if (view === "empty" || view === "crop" || view === "done") beforeReplace = view;
+    pending = null;
+    view = "replace";
+  }
+
+  function closeReplace() {
+    shown = "";
+    natural = null;
+    view = beforeReplace;
+  }
+
+  /** Crops a new image under the names of a marked one. */
+  async function replace(m: Marked) {
+    const path = await open({ multiple: false, filters: [{ name: "Images", extensions: EXTENSIONS }] });
+    if (typeof path !== "string") return;
+    try {
+      const { files } = await invoke<Batch>("expand_paths", { paths: [path] });
+      if (!files.length) return void (error = "Ce fichier n'est pas une image acceptée.");
+      const source = { ...files[0], subDir: m.subDir };
+      await begin({ files: [source], outDir: m.outDir }, [replacement(source, m)]);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function unmarkOne(m: Marked) {
+    unmark(progress, m.path);
+    for (const it of items) if (it.path === m.path && it.status === "replace") it.status = it.out ? "saved" : "todo";
+    keep();
+    if (!marked.length && view === "replace") closeReplace();
+  }
+
+  /** Marks the image on screen as "to replace" and goes on, or takes the mark off. */
+  async function toggleMark() {
+    const it = item;
+    if (!it || busy) return;
+    if (it.status === "replace") {
+      const m = marked.find((x) => x.path === it.path);
+      if (m) unmarkOne(m);
+      return;
+    }
+    if (!fileStem(it.name, it.temp)) {
+      it.temp = false;
+      it.name = originalStem(it.path);
+    }
+    it.status = "replace";
+    keep(it);
+    flash(`À remplacer : ${fileStem(it.name, it.temp)}`);
+    await go(nextTodo(items, index + 1));
+  }
+
   function keep(it?: Item) {
-    if (it) remember(progress, $state.snapshot(it) as Item);
+    if (it) remember(progress, $state.snapshot(it) as Item, outDir ?? "");
+    marked = markedIn(progress);
     try {
       writeProgress(progress);
     } catch (e) {
@@ -174,14 +308,23 @@
   async function save() {
     const it = item;
     if (!it || !it.crop || !natural || busy || !outDir) return;
+    if (linkText.trim()) {
+      error = `« ${linkText.trim()} » n'est pas encore ajouté : Entrée dans ce champ pour l'ajouter, Échap pour le vider.`;
+      linkInput?.focus();
+      return;
+    }
     // Left empty: the original name is kept.
     if (!fileStem(it.name, it.temp)) {
       it.temp = false;
       it.name = originalStem(it.path);
     }
     const { x, y, size } = it.crop;
-    const req = { source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), outDir, subDir: it.subDir, outSize: OUT_SIZE };
+    const req = {
+      source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), links: [...it.links],
+      outDir, subDir: it.subDir, outSize: OUT_SIZE,
+    };
     it.status = "saved";
+    validated.add(it.path);
     saving++;
     queue = queue.then(() => write(it, req)).finally(() => saving--);
     await go(nextTodo(items, index + 1));
@@ -189,13 +332,17 @@
 
   async function write(it: Item, req: object) {
     try {
-      const res = await invoke<Saved>("export_crop", { req: { ...req, previous: it.out?.path || null } });
-      for (const other of items) if (other !== it && other.out?.path === res.path) other.out.path = "";
+      const previous = [...outFiles(it.out), ...(it.replaces?.files ?? [])];
+      const res = await invoke<Saved>("export_crop", { req: { ...req, previous } });
+      for (const other of items) if (other !== it) disown(other.out, outFiles(res));
       it.out = res;
-      flash(`Enregistrée : ${res.fileName}`);
+      if (it.replaces && it.replaces.path !== it.path) settle(progress, it.replaces.path);
+      it.replaces = undefined;
+      const more = res.links?.length ?? 0;
+      flash(`Enregistrée : ${res.fileName}${more ? ` et ${more} autre${more > 1 ? "s" : ""} nom${more > 1 ? "s" : ""}` : ""}`);
       keep(it);
     } catch (e) {
-      it.status = "todo";
+      if (it.status === "saved") it.status = "todo";
       saveError = `${fileName(it.path)} n'a pas été enregistrée, elle reste à faire. ${e}`;
     }
   }
@@ -218,10 +365,12 @@
       await queue; // The export may still be reading this image.
       await invoke("trash_file", { path: it.path });
       items.splice(index, 1);
+      current = null;
       removed.push({ item: it, index });
       flash(`Mise à la corbeille : ${fileName(it.path)}`, true);
       await go(it.status === "todo" ? nextTodo(items, index) : index);
-      forget(progress, [it.path]);
+      // A marked image stays on the list: a new one is still to be found.
+      if (it.status !== "replace") forget(progress, [it.path]);
       keep();
     } catch (e) {
       error = String(e);
@@ -241,7 +390,7 @@
       items.splice(last.index, 0, last.item);
       flash(`Image récupérée : ${fileName(last.item.path)}`);
       await go(last.index);
-      if (last.item.status !== "todo") keep(last.item);
+      if (last.item.status !== "todo" && last.item.status !== "replace") keep(last.item);
     } catch (e) {
       error = `Récupération impossible : ${e}`;
     } finally {
@@ -302,6 +451,7 @@
       return;
     }
     if (view !== "crop") {
+      if (view === "replace" && e.key === "Escape") closeReplace();
       if (view === "done" && e.key === "Escape" && items.length) go(Math.min(index, items.length - 1));
       return;
     }
@@ -332,6 +482,8 @@
     else if (e.key === "-") zoom(1.06);
     else if (k === "c") circle = !circle;
     else if (k === "t") toggleTemp();
+    else if (k === "m") toggleMark();
+    else if (k === "l") linkInput?.focus();
     else if (k === "r" && natural && item) item.crop = fullSquare(natural);
     else if (k === "n") {
       nameInput?.focus();
@@ -381,14 +533,17 @@
 <main>
   <header>
     <h1>Rich Presence Cropper</h1>
-    {#if items.length && view !== "pick"}
+    {#if items.length && view !== "pick" && view !== "replace"}
       <span class="count">
         {#if view === "crop"}Image {index + 1} / {items.length}{:else}{items.length} images{/if}
-        <span class="muted">· {savedCount} enregistrée{savedCount > 1 ? "s" : ""}{skippedCount ? ` · ${skippedCount} passée${skippedCount > 1 ? "s" : ""}` : ""}</span>
+        <span class="muted">· {savedCount} enregistrée{savedCount > 1 ? "s" : ""}{skippedCount ? ` · ${skippedCount} passée${skippedCount > 1 ? "s" : ""}` : ""}{markedCount ? ` · ${markedCount} à remplacer` : ""}</span>
       </span>
-      <div class="progress"><span style:width="{(savedCount + skippedCount) / items.length * 100}%"></span></div>
+      <div class="progress"><span style:width="{(items.length - leftCount) / items.length * 100}%"></span></div>
     {/if}
     <div class="spacer"></div>
+    {#if marked.length && view !== "empty" && view !== "replace"}
+      <button onclick={openReplace}>À remplacer ({marked.length})</button>
+    {/if}
     <button onclick={openFiles}>Ouvrir des images</button>
     <button onclick={openFolder}>Ouvrir un dossier</button>
   </header>
@@ -415,6 +570,12 @@
           <code>output</code> à côté des images. Les sous-dossiers sont inclus, et repris dans <code>output</code>.
         </p>
       </div>
+      {#if marked.length}<ToReplace {marked} onreplace={replace} onunmark={unmarkOne} />{/if}
+    </section>
+  {:else if view === "replace"}
+    <section class="done">
+      <ToReplace {marked} onreplace={replace} onunmark={unmarkOne} />
+      <div class="row"><button onclick={closeReplace}>Retour</button></div>
     </section>
   {:else if view === "pick" && pending}
     {#key pending.batch}
@@ -437,6 +598,8 @@
           {#if natural}<span class="muted small">{natural.w} × {natural.h}</span>{/if}
           {#if item.status === "saved"}<span class="tag ok">{item.out ? `déjà enregistrée : ${item.out.fileName}` : "enregistrement en cours"}</span>{/if}
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
+          {#if item.status === "replace"}<span class="tag warn">à remplacer</span>{/if}
+          {#if item.replaces}<span class="tag warn">remplace : {fileName(item.replaces.path)}</span>{/if}
         </div>
 
         <div class="previews">
@@ -511,6 +674,7 @@
           <p class="out small">
             → <code>{stem || "…"}.{format === "auto" ? "jpg/png" : format}</code>
           </p>
+          <Links bind:links={item.links} bind:text={linkText} bind:input={linkInput} main={stem} />
         </fieldset>
 
         <fieldset>
@@ -526,6 +690,9 @@
         <div class="actions">
           <button onclick={() => go(index - 1)} disabled={index === 0}>← Précédente</button>
           <button onclick={skip}>Passer</button>
+          <button onclick={toggleMark} disabled={busy} title="Garde le nom et passe à la suivante : l'image attend une remplaçante (M)">
+            {item.status === "replace" ? "Garder" : "À remplacer"}
+          </button>
           <button class="primary" onclick={save} disabled={busy || !item.crop}>
             {lastTodo ? "Valider et terminer" : "Valider"} ⏎
           </button>
@@ -534,6 +701,7 @@
           <button class="link danger" onclick={remove} disabled={busy} title="Met l'image source à la corbeille et passe à la suivante (Suppr)">Supprimer l'image</button>
           <button class="link" onclick={() => (view = "done")}>Terminer maintenant</button>
         </div>
+        <label class="inline"><input type="checkbox" bind:checked={tidy} /> Mettre l'original à la corbeille après validation</label>
 
         <div class="outdir small">
           <span class="muted">Sortie :</span>
@@ -548,7 +716,9 @@
           <dt>← / → ou S</dt><dd>précédente / passer</dd>
           <dt>Suppr</dt><dd>mettre la source à la corbeille</dd>
           <dt>Ctrl+Z</dt><dd>récupérer la dernière supprimée</dd>
-          <dt>N · T · C · R</dt><dd>nom · description · rond · tout le cadre</dd>
+          <dt>M</dt><dd>marquer à remplacer</dd>
+          <dt>N · L</dt><dd>nom · même image pour d'autres</dd>
+          <dt>T · C · R</dt><dd>description · rond · tout le cadre</dd>
           <dt>Échap</dt><dd>terminer</dd>
         </dl>
       </aside>
@@ -560,7 +730,8 @@
         {savedCount} image{savedCount > 1 ? "s" : ""} enregistrée{savedCount > 1 ? "s" : ""}
         {#if skippedCount}· {skippedCount} passée{skippedCount > 1 ? "s" : ""}{/if}
         {#if removed.length}· {removed.length} mise{removed.length > 1 ? "s" : ""} à la corbeille{/if}
-        {#if items.length - savedCount - skippedCount}· {items.length - savedCount - skippedCount} pas encore vue{items.length - savedCount - skippedCount > 1 ? "s" : ""}{/if}
+        {#if markedCount}· {markedCount} à remplacer{/if}
+        {#if leftCount}· {leftCount} pas encore vue{leftCount > 1 ? "s" : ""}{/if}
       </p>
       {#if saving}<p class="muted" role="status">Enregistrement en cours, encore {saving} image{saving > 1 ? "s" : ""}.</p>{/if}
       <p class="muted small">Dans <code>{outDir}</code></p>
@@ -569,6 +740,7 @@
           {#if it.status === "saved" && it.out}
             <li>
               <button class="link" onclick={() => go(i)}>{it.out.fileName}</button>
+              {#if it.out.links?.length}<span class="small">+ {it.out.links.map((l) => l.fileName).join(", ")}</span>{/if}
               {#if it.out.fileName.startsWith(TEMP_PREFIX)}<span class="tag">à renommer</span>{/if}
               {#if it.out.upscaled}<span class="tag warn">agrandie</span>{/if}
               <span class="muted small">← {it.subDir ? `${it.subDir}\\` : ""}{fileName(it.path)}</span>
@@ -580,6 +752,12 @@
         {#if outDir}<button class="primary" onclick={() => invoke("open_folder", { path: outDir })}>Ouvrir le dossier output</button>{/if}
         {#if items.length}<button onclick={() => go(Math.min(index, items.length - 1))}>Revenir aux images</button>{/if}
         {#if removed.length}<button onclick={undoRemove} disabled={busy}>Récupérer la dernière supprimée</button>{/if}
+        {#if marked.length}<button onclick={openReplace}>Images à remplacer ({marked.length})</button>{/if}
+        {#if originals.length && !saving}
+          <button onclick={() => originals.forEach(discard)}>
+            Mettre {originals.length} {originals.length > 1 ? "originaux enregistrés" : "original enregistré"} à la corbeille
+          </button>
+        {/if}
         <button onclick={openFolder}>Nouveau lot</button>
       </div>
     </section>

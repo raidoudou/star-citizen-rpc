@@ -6,7 +6,8 @@
 
   let { items, index, onpick }: { items: Item[]; index: number; onpick: (i: number) => void } = $props();
 
-  const LABEL = { todo: "à faire", saved: "enregistrée", skipped: "passée" };
+  const LABEL = { todo: "à faire", saved: "enregistrée", skipped: "passée", replace: "à remplacer" };
+  const MARK = { todo: "", saved: "✓", skipped: "–", replace: "!" };
   let strip: HTMLElement;
 
   $effect(() => {
@@ -34,7 +35,7 @@
       onclick={() => onpick(i)}
     >
       <canvas width="112" height="112" use:thumbnail={convertFileSrc(it.path)}></canvas>
-      {#if it.status !== "todo"}<span class="mark">{it.status === "saved" ? "✓" : "–"}</span>{/if}
+      {#if it.status !== "todo"}<span class="mark">{MARK[it.status]}</span>{/if}
     </button>
   {/each}
 </nav>
@@ -55,4 +56,5 @@
   }
   .saved .mark { background: var(--ok); }
   .skipped .mark { background: var(--muted); }
+  .replace .mark { background: var(--warn); }
 </style>
