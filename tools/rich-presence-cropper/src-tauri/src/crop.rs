@@ -146,20 +146,31 @@ pub struct ExportRequest {
     pub format: Format,
     /// File name without extension, already cleaned by the frontend.
     pub file_stem: String,
+    /// Other names the same image is saved under (one image for several ships).
+    pub links: Vec<String>,
     pub out_dir: String,
     /// Subfolder of `out_dir` to write to, mirroring the source folder; may be empty.
     pub sub_dir: String,
     /// Side of the exported square.
     pub out_size: u32,
-    /// The file this image was saved as before (going back and saving again): replaced.
-    pub previous: Option<String>,
+    /// The files to replace: this image saved before, or the one it takes the place of.
+    pub previous: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFile {
+    pub path: String,
+    pub file_name: String,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportResult {
-    pub path: String,
-    pub file_name: String,
+    #[serde(flatten)]
+    pub main: SavedFile,
+    /// The copies under the other names, in the order asked for.
+    pub links: Vec<SavedFile>,
     /// The crop had fewer source pixels than the output: it was enlarged.
     pub upscaled: bool,
 }
@@ -204,12 +215,13 @@ fn flatten_on_black(img: &DynamicImage) -> RgbImage {
 }
 
 /// `stem.ext`, or `stem_2.ext`, `stem_3.ext`… when taken by another image of the batch.
-fn free_path(dir: &Path, stem: &str, ext: &str, previous: Option<&Path>) -> PathBuf {
+/// Files in `replaced` count as free, unless they were just written (`written`).
+fn free_path(dir: &Path, stem: &str, ext: &str, replaced: &[PathBuf], written: &[PathBuf]) -> PathBuf {
     let mut n = 1;
     loop {
         let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}_{n}.{ext}") };
         let candidate = dir.join(name);
-        if !candidate.exists() || previous == Some(candidate.as_path()) {
+        if !candidate.exists() || (replaced.contains(&candidate) && !written.contains(&candidate)) {
             return candidate;
         }
         n += 1;
@@ -217,9 +229,15 @@ fn free_path(dir: &Path, stem: &str, ext: &str, previous: Option<&Path>) -> Path
 }
 
 pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
-    let stem = req.file_stem.trim();
-    if stem.is_empty() || stem.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        return Err(format!("Nom de fichier invalide : « {stem} »"));
+    let mut stems: Vec<&str> = Vec::new();
+    for stem in std::iter::once(&req.file_stem).chain(&req.links) {
+        let stem = stem.trim();
+        if stem.is_empty() || stem.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+            return Err(format!("Nom de fichier invalide : « {stem} »"));
+        }
+        if !stems.contains(&stem) {
+            stems.push(stem);
+        }
     }
     let img = load(Path::new(&req.source))?;
     let (x, y, side) = clamp_square(img.width(), img.height(), req.x, req.y, req.size);
@@ -235,33 +253,40 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
 
     let dir = Path::new(&req.out_dir).join(&req.sub_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
-    let previous = req.previous.as_deref().map(Path::new);
-    let path = free_path(&dir, stem, ext, previous);
 
     // Encoded in memory first, so an error never leaves half a file behind.
     let mut writer = std::io::Cursor::new(Vec::new());
-    let written = if png {
+    let encoded = if png {
         out.to_rgba8().write_with_encoder(PngEncoder::new(&mut writer))
     } else {
         flatten_on_black(&out).write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
     };
-    written.map_err(|e| format!("Encodage de {} impossible : {e}", path.display()))?;
-    fs::write(&path, writer.into_inner()).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
+    encoded.map_err(|e| format!("Encodage de {stem} impossible : {e}", stem = stems[0]))?;
+    let bytes = writer.into_inner();
 
-    // Saved again under another name or format: the old file goes.
-    if let Some(prev) = previous {
-        if prev != path && prev.starts_with(&dir) {
-            let _ = fs::remove_file(prev);
-        }
+    let previous: Vec<PathBuf> = req.previous.iter().map(PathBuf::from).collect();
+    let mut written: Vec<PathBuf> = Vec::new();
+    for stem in stems {
+        let path = free_path(&dir, stem, ext, &previous, &written);
+        fs::write(&path, &bytes).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
+        written.push(path);
     }
 
-    Ok(ExportResult {
+    // Saved again under another name or format: the old files go.
+    for old in previous.iter().filter(|p| !written.contains(p) && p.starts_with(&dir)) {
+        let _ = fs::remove_file(old);
+    }
+
+    let mut saved = written.iter().map(|path| SavedFile {
         file_name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         path: path.to_string_lossy().into_owned(),
+    });
+    Ok(ExportResult {
+        main: saved.next().expect("the main name is always written"),
+        links: saved.collect(),
         upscaled: side < req.out_size,
     })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,7 +305,7 @@ mod tests {
         assert_eq!(v, ["a.png", "b2.png", "b10.png"].iter().map(PathBuf::from).collect::<Vec<_>>());
     }
 
-    fn request(dir: &Path, src: &Path, stem: &str, format: Format, previous: Option<String>) -> ExportRequest {
+    fn request(dir: &Path, src: &Path, stem: &str, format: Format, previous: &[&SavedFile]) -> ExportRequest {
         ExportRequest {
             source: src.to_string_lossy().into(),
             x: 100.0,
@@ -288,10 +313,11 @@ mod tests {
             size: 200.0,
             format,
             file_stem: stem.into(),
+            links: Vec::new(),
             out_dir: dir.join(OUTPUT_DIR).to_string_lossy().into(),
             sub_dir: String::new(),
             out_size: 64,
-            previous,
+            previous: previous.iter().map(|f| f.path.clone()).collect(),
         }
     }
 
@@ -303,27 +329,27 @@ mod tests {
         let clear = dir.path().join("clear.png");
         RgbaImage::from_pixel(400, 200, Rgba([0, 0, 0, 0])).save(&clear).unwrap();
 
-        let a = export(&request(dir.path(), &opaque, "ship", Format::Auto, None)).unwrap();
-        assert_eq!(a.file_name, "ship.jpg");
+        let a = export(&request(dir.path(), &opaque, "ship", Format::Auto, &[])).unwrap();
+        assert_eq!(a.main.file_name, "ship.jpg");
         assert!(a.upscaled == false);
-        let img = image::open(&a.path).unwrap();
+        let img = image::open(&a.main.path).unwrap();
         assert_eq!((img.width(), img.height()), (64, 64));
 
-        let b = export(&request(dir.path(), &clear, "logo", Format::Auto, None)).unwrap();
-        assert_eq!(b.file_name, "logo.png");
+        let b = export(&request(dir.path(), &clear, "logo", Format::Auto, &[])).unwrap();
+        assert_eq!(b.main.file_name, "logo.png");
 
         // Same name from another image: numbered, not overwritten.
-        let c = export(&request(dir.path(), &opaque, "ship", Format::Auto, None)).unwrap();
-        assert_eq!(c.file_name, "ship_2.jpg");
+        let c = export(&request(dir.path(), &opaque, "ship", Format::Auto, &[])).unwrap();
+        assert_eq!(c.main.file_name, "ship_2.jpg");
 
         // Saved again under a new name: the previous file is removed.
-        let d = export(&request(dir.path(), &opaque, "renamed", Format::Png, Some(c.path.clone()))).unwrap();
-        assert_eq!(d.file_name, "renamed.png");
-        assert!(!Path::new(&c.path).exists());
+        let d = export(&request(dir.path(), &opaque, "renamed", Format::Png, &[&c.main])).unwrap();
+        assert_eq!(d.main.file_name, "renamed.png");
+        assert!(!Path::new(&c.main.path).exists());
 
         // Saved again under the same name: overwritten in place.
-        let e = export(&request(dir.path(), &opaque, "ship", Format::Auto, Some(a.path.clone()))).unwrap();
-        assert_eq!(e.file_name, "ship.jpg");
+        let e = export(&request(dir.path(), &opaque, "ship", Format::Auto, &[&a.main])).unwrap();
+        assert_eq!(e.main.file_name, "ship.jpg");
     }
 
     #[test]
@@ -362,13 +388,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("s.png");
         RgbaImage::from_pixel(400, 200, Rgba([1, 1, 1, 255])).save(&src).unwrap();
-        let mut req = request(dir.path(), &src, "ita", Format::Auto, None);
+        let mut req = request(dir.path(), &src, "ita", Format::Auto, &[]);
         req.sub_dir = "places/moons".into();
         let first = export(&req).unwrap();
-        assert_eq!(Path::new(&first.path), dir.path().join("output/places/moons/ita.jpg"));
+        assert_eq!(Path::new(&first.main.path), dir.path().join("output/places/moons/ita.jpg"));
         // Saving again replaces the file instead of numbering it.
-        req.previous = Some(first.path.clone());
-        assert_eq!(export(&req).unwrap().path, first.path);
+        req.previous = vec![first.main.path.clone()];
+        assert_eq!(export(&req).unwrap().main.path, first.main.path);
+    }
+
+    #[test]
+    fn saves_one_image_under_several_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("s.png");
+        RgbaImage::from_pixel(400, 200, Rgba([1, 1, 1, 255])).save(&src).unwrap();
+        let out = dir.path().join(OUTPUT_DIR);
+        let names = |r: &ExportResult| r.links.iter().map(|f| f.file_name.clone()).collect::<Vec<_>>();
+
+        let mut req = request(dir.path(), &src, "ship", Format::Auto, &[]);
+        req.links = vec!["ship_gs".into(), "ship".into(), "ship_px".into()];
+        let first = export(&req).unwrap();
+        assert_eq!(first.main.file_name, "ship.jpg");
+        assert_eq!(names(&first), ["ship_gs.jpg", "ship_px.jpg"]);
+        // The shape the frontend reads.
+        let json = serde_json::to_value(&first).unwrap();
+        assert_eq!((&json["fileName"], &json["links"][0]["fileName"]), (&"ship.jpg".into(), &"ship_gs.jpg".into()));
+        assert_eq!(fs::read(out.join("ship.jpg")).unwrap(), fs::read(out.join("ship_px.jpg")).unwrap());
+
+        // Saved again with one name less: its file goes, the others are replaced in place.
+        req.links = vec!["ship_px".into()];
+        req.previous = std::iter::once(&first.main).chain(&first.links).map(|f| f.path.clone()).collect();
+        let second = export(&req).unwrap();
+        assert_eq!((second.main.file_name.as_str(), names(&second)), ("ship.jpg", vec!["ship_px.jpg".to_string()]));
+        assert!(!out.join("ship_gs.jpg").exists());
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 2);
+
+        // A bad linked name is refused before anything is written.
+        req.links = vec!["a/b".into()];
+        assert!(export(&req).is_err());
     }
 
     #[test]
@@ -376,7 +433,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("s.png");
         RgbaImage::from_pixel(10, 10, Rgba([1, 1, 1, 255])).save(&src).unwrap();
-        assert!(export(&request(dir.path(), &src, "a/b", Format::Auto, None)).is_err());
-        assert!(export(&request(dir.path(), &src, "  ", Format::Auto, None)).is_err());
+        assert!(export(&request(dir.path(), &src, "a/b", Format::Auto, &[])).is_err());
+        assert!(export(&request(dir.path(), &src, "  ", Format::Auto, &[])).is_err());
     }
 }
