@@ -175,6 +175,19 @@ pub struct ExportResult {
     pub upscaled: bool,
 }
 
+/// Saves an image exported earlier under other names, as is.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyRequest {
+    /// The exported file to copy.
+    pub image: String,
+    pub file_stem: String,
+    pub links: Vec<String>,
+    pub out_dir: String,
+    pub sub_dir: String,
+    pub previous: Vec<String>,
+}
+
 pub const JPEG_QUALITY: u8 = 90;
 
 pub fn load(path: &Path) -> Result<DynamicImage, String> {
@@ -228,9 +241,10 @@ fn free_path(dir: &Path, stem: &str, ext: &str, replaced: &[PathBuf], written: &
     }
 }
 
-pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
+/// The names to save under, without repeats; refuses the ones that are not plain file names.
+fn stems<'a>(main: &'a str, links: &'a [String]) -> Result<Vec<&'a str>, String> {
     let mut stems: Vec<&str> = Vec::new();
-    for stem in std::iter::once(&req.file_stem).chain(&req.links) {
+    for stem in std::iter::once(main).chain(links.iter().map(String::as_str)) {
         let stem = stem.trim();
         if stem.is_empty() || stem.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             return Err(format!("Nom de fichier invalide : « {stem} »"));
@@ -239,6 +253,38 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
             stems.push(stem);
         }
     }
+    Ok(stems)
+}
+
+/// Writes the same bytes under each name, then removes the replaced files that are left over.
+fn write_all(dir: &Path, stems: &[&str], ext: &str, bytes: &[u8], previous: &[String]) -> Result<Vec<SavedFile>, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
+    let previous: Vec<PathBuf> = previous.iter().map(PathBuf::from).collect();
+    let mut written: Vec<PathBuf> = Vec::new();
+    for stem in stems {
+        let path = free_path(dir, stem, ext, &previous, &written);
+        fs::write(&path, bytes).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
+        written.push(path);
+    }
+    // Saved again under another name or format: the old files go.
+    for old in previous.iter().filter(|p| !written.contains(p) && p.starts_with(dir)) {
+        let _ = fs::remove_file(old);
+    }
+    Ok(written
+        .iter()
+        .map(|path| SavedFile {
+            file_name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            path: path.to_string_lossy().into_owned(),
+        })
+        .collect())
+}
+
+fn result(mut saved: Vec<SavedFile>, upscaled: bool) -> ExportResult {
+    ExportResult { main: saved.remove(0), links: saved, upscaled }
+}
+
+pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
+    let stems = stems(&req.file_stem, &req.links)?;
     let img = load(Path::new(&req.source))?;
     let (x, y, side) = clamp_square(img.width(), img.height(), req.x, req.y, req.size);
     let cropped = img.crop_imm(x, y, side, side);
@@ -249,10 +295,6 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
         Format::Jpg => false,
         Format::Auto => has_transparency(&cropped),
     };
-    let ext = if png { "png" } else { "jpg" };
-
-    let dir = Path::new(&req.out_dir).join(&req.sub_dir);
-    fs::create_dir_all(&dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
 
     // Encoded in memory first, so an error never leaves half a file behind.
     let mut writer = std::io::Cursor::new(Vec::new());
@@ -261,31 +303,21 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
     } else {
         flatten_on_black(&out).write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
     };
-    encoded.map_err(|e| format!("Encodage de {stem} impossible : {e}", stem = stems[0]))?;
-    let bytes = writer.into_inner();
+    encoded.map_err(|e| format!("Encodage de {} impossible : {e}", stems[0]))?;
 
-    let previous: Vec<PathBuf> = req.previous.iter().map(PathBuf::from).collect();
-    let mut written: Vec<PathBuf> = Vec::new();
-    for stem in stems {
-        let path = free_path(&dir, stem, ext, &previous, &written);
-        fs::write(&path, &bytes).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))?;
-        written.push(path);
-    }
+    let dir = Path::new(&req.out_dir).join(&req.sub_dir);
+    let ext = if png { "png" } else { "jpg" };
+    let saved = write_all(&dir, &stems, ext, &writer.into_inner(), &req.previous)?;
+    Ok(result(saved, side < req.out_size))
+}
 
-    // Saved again under another name or format: the old files go.
-    for old in previous.iter().filter(|p| !written.contains(p) && p.starts_with(&dir)) {
-        let _ = fs::remove_file(old);
-    }
-
-    let mut saved = written.iter().map(|path| SavedFile {
-        file_name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        path: path.to_string_lossy().into_owned(),
-    });
-    Ok(ExportResult {
-        main: saved.next().expect("the main name is always written"),
-        links: saved.collect(),
-        upscaled: side < req.out_size,
-    })
+pub fn copy(req: &CopyRequest) -> Result<ExportResult, String> {
+    let stems = stems(&req.file_stem, &req.links)?;
+    let image = Path::new(&req.image);
+    let bytes = fs::read(image).map_err(|e| format!("Lecture de {} impossible : {e}", image.display()))?;
+    let ext = image.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
+    let dir = Path::new(&req.out_dir).join(&req.sub_dir);
+    Ok(result(write_all(&dir, &stems, ext, &bytes, &req.previous)?, false))
 }
 #[cfg(test)]
 mod tests {
@@ -426,6 +458,31 @@ mod tests {
         // A bad linked name is refused before anything is written.
         req.links = vec!["a/b".into()];
         assert!(export(&req).is_err());
+    }
+
+    #[test]
+    fn copies_an_exported_image_under_another_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("corsair.jpg");
+        fs::write(&image, b"corsair").unwrap();
+        fs::write(dir.path().join("old.jpg"), b"old").unwrap();
+        let mut req = CopyRequest {
+            image: image.to_string_lossy().into(),
+            file_stem: "corsair_se".into(),
+            links: vec!["corsair_px".into()],
+            out_dir: dir.path().to_string_lossy().into(),
+            sub_dir: String::new(),
+            previous: vec![dir.path().join("old.jpg").to_string_lossy().into()],
+        };
+        let done = copy(&req).unwrap();
+        assert_eq!((done.main.file_name.as_str(), done.links[0].file_name.as_str()), ("corsair_se.jpg", "corsair_px.jpg"));
+        assert_eq!(fs::read(&done.main.path).unwrap(), b"corsair");
+        assert!(image.exists() && !dir.path().join("old.jpg").exists());
+
+        // An image that is gone changes nothing.
+        req.image = dir.path().join("gone.jpg").to_string_lossy().into();
+        req.previous = vec![done.main.path.clone()];
+        assert!(copy(&req).is_err() && Path::new(&done.main.path).exists());
     }
 
     #[test]

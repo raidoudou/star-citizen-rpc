@@ -1,8 +1,10 @@
 import type { Crop } from "./geometry";
+import { slugify, stemOf } from "./names";
 
 export type SavedFile = { path: string; fileName: string };
 /** `links`: the copies saved under other names (missing in progress kept before they existed). */
-export type Saved = SavedFile & { upscaled: boolean; links?: SavedFile[] };
+/** `shared`: the image these files were copied from; that image keeps them up to date. */
+export type Saved = SavedFile & { upscaled: boolean; links?: SavedFile[]; shared?: string };
 export type Source = { path: string; subDir: string; modified: number };
 export type Item = Source & {
   crop: Crop | null;
@@ -65,15 +67,57 @@ export function outFiles(out?: Saved): string[] {
 }
 
 /** An output file belongs to the last image saved there: an older one must not replace it. */
-export function disown(out: Saved | undefined, files: string[]) {
-  if (!out) return;
+export function disown(owner: { links?: string[]; out?: Saved }, files: string[]) {
+  const { out } = owner;
+  if (!out || out.shared) return;
   if (files.includes(out.path)) out.path = "";
-  if (out.links) out.links = out.links.filter((l) => !files.includes(l.path));
+  const lost = (out.links ?? []).filter((l) => files.includes(l.path));
+  if (!lost.length) return;
+  out.links = out.links!.filter((l) => !lost.includes(l));
+  const names = lost.map((l) => stemOf(l.fileName));
+  owner.links = owner.links?.filter((name) => !names.includes(name));
+}
+
+/** An image already exported, to use for other names too. */
+export type Done = { key: string; name: string; path: string; links: string[]; upscaled: boolean };
+
+/** The exported images, the ones named most like `name` first. */
+export function doneIn(progress: Progress, name: string, except: string): Done[] {
+  const words = new Set(slugify(name).split("_"));
+  const alike = (d: Done) => new Set(slugify(d.name).split("_").filter((w) => words.has(w))).size;
+  return Object.entries(progress)
+    .flatMap(([key, { out, links = [], status }]) =>
+      status === "saved" && out?.path && !out.shared && key !== keyOf(except)
+        ? [{ key, name: stemOf(out.fileName), path: out.path, links, upscaled: out.upscaled }]
+        : [],
+    )
+    .sort((a, b) => alike(b) - alike(a) || a.name.localeCompare(b.name));
+}
+
+const dirOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"))).toLowerCase();
+
+/**
+ * Hands the copies of an image over to it: saving or replacing it later updates them too.
+ * Copies made in another folder stay on their own. `items` are the images on screen.
+ */
+export function share(progress: Progress, items: Item[], from: Done, copy: Saved, names: string[]) {
+  const files = outFiles(copy);
+  const owners = [...Object.values(progress), ...items];
+  for (const owner of owners) if (owner.out !== copy) disown(owner, files);
+  copy.upscaled = from.upscaled;
+  if (dirOf(copy.path) !== dirOf(from.path)) return;
+  copy.shared = from.name;
+  const saved = [{ path: copy.path, fileName: copy.fileName }, ...(copy.links ?? [])];
+  for (const owner of [progress[from.key], items.find((it) => keyOf(it.path) === from.key)]) {
+    if (!owner?.out) continue;
+    owner.links = [...new Set([...(owner.links ?? []), ...names])];
+    owner.out.links = [...(owner.out.links ?? []), ...saved.map((f) => ({ ...f }))];
+  }
 }
 
 export function remember(progress: Progress, item: Item, outDir = "") {
-  const files = outFiles(item.out);
-  if (files.length) for (const entry of Object.values(progress)) disown(entry.out, files);
+  const files = item.out?.shared ? [] : outFiles(item.out);
+  if (files.length) for (const entry of Object.values(progress)) disown(entry, files);
   const { path, subDir, modified, crop, name, temp, links, status, out } = item;
   progress[keyOf(path)] = {
     modified, name, temp, status,

@@ -22,6 +22,12 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** Whether every word typed is in one of the texts, written like the RPC keys. */
+export function matches(query: string, texts: string[]): boolean {
+  const all = texts.map(slugify).join(" ");
+  return slugify(query).split("_").every((word) => all.includes(word));
+}
+
 /** Name of the source file, cleaned: used when no name is given. */
 export function originalStem(path: string): string {
   return slugify(stemOf(path)) || "image";
