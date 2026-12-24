@@ -23,41 +23,82 @@ pub fn is_image(path: &Path) -> bool {
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub path: String,
+    /// Subfolder of the opened folder the image is in, empty at its top level.
+    pub sub_dir: String,
+    /// Last change of the file (Unix ms): tells a replaced image from one already handled.
+    pub modified: u64,
+}
+
+fn modified_ms(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Batch {
     /// Images to crop, in order.
-    pub files: Vec<String>,
+    pub files: Vec<Source>,
     /// Where the crops go: `output` next to the first opened file or folder.
     pub out_dir: Option<String>,
 }
 
 /// Turns dropped or picked paths into the ordered list of images to crop.
-/// A folder adds its images (not its subfolders); the `output` folder is never read back.
+/// A folder adds its images, then those of its subfolders; `output` folders are never read back.
 pub fn expand(paths: &[PathBuf]) -> Batch {
-    let mut files: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut base: Option<PathBuf> = None;
     for p in paths {
         if p.is_dir() {
             base.get_or_insert_with(|| p.clone());
-            let Ok(entries) = fs::read_dir(p) else { continue };
-            let mut found: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|f| f.is_file() && is_image(f))
-                .collect();
-            found.sort_by_key(|f| natural_key(f));
-            files.extend(found);
+            collect(p, Path::new(""), &mut files);
         } else if p.is_file() && is_image(p) {
             if base.is_none() {
                 base = p.parent().map(Path::to_path_buf);
             }
-            files.push(p.clone());
+            files.push((p.clone(), PathBuf::new()));
         }
     }
     let mut seen = std::collections::HashSet::new();
-    files.retain(|f| seen.insert(f.clone()));
+    files.retain(|(f, _)| seen.insert(f.clone()));
     Batch {
-        files: files.iter().map(|f| f.to_string_lossy().into_owned()).collect(),
+        files: files
+            .iter()
+            .map(|(f, sub)| Source {
+                path: f.to_string_lossy().into_owned(),
+                sub_dir: sub.to_string_lossy().into_owned(),
+                modified: modified_ms(f),
+            })
+            .collect(),
         out_dir: base.map(|b| b.join(OUTPUT_DIR).to_string_lossy().into_owned()),
+    }
+}
+
+/// Adds the images of `dir`, then of its subfolders. Links to folders are not followed (no loops).
+fn collect(dir: &Path, sub: &Path, files: &mut Vec<(PathBuf, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut images = Vec::new();
+    let mut folders = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            if !entry.file_name().eq_ignore_ascii_case(OUTPUT_DIR) {
+                folders.push(path);
+            }
+        } else if path.is_file() && is_image(&path) {
+            images.push(path);
+        }
+    }
+    images.sort_by_key(|p| natural_key(p));
+    folders.sort_by_key(|p| natural_key(p));
+    files.extend(images.into_iter().map(|p| (p, sub.to_path_buf())));
+    for folder in folders {
+        collect(&folder, &sub.join(folder.file_name().unwrap_or_default()), files);
     }
 }
 
@@ -106,6 +147,8 @@ pub struct ExportRequest {
     /// File name without extension, already cleaned by the frontend.
     pub file_stem: String,
     pub out_dir: String,
+    /// Subfolder of `out_dir` to write to, mirroring the source folder; may be empty.
+    pub sub_dir: String,
     /// Side of the exported square.
     pub out_size: u32,
     /// The file this image was saved as before (going back and saving again): replaced.
@@ -190,7 +233,7 @@ pub fn export(req: &ExportRequest) -> Result<ExportResult, String> {
     };
     let ext = if png { "png" } else { "jpg" };
 
-    let dir = PathBuf::from(&req.out_dir);
+    let dir = Path::new(&req.out_dir).join(&req.sub_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
     let previous = req.previous.as_deref().map(Path::new);
     let path = free_path(&dir, stem, ext, previous);
@@ -246,6 +289,7 @@ mod tests {
             format,
             file_stem: stem.into(),
             out_dir: dir.join(OUTPUT_DIR).to_string_lossy().into(),
+            sub_dir: String::new(),
             out_size: 64,
             previous,
         }
@@ -290,9 +334,41 @@ mod tests {
         }
         fs::create_dir(dir.path().join(OUTPUT_DIR)).unwrap();
         let batch = expand(&[dir.path().to_path_buf()]);
-        let names: Vec<_> = batch.files.iter().map(|f| Path::new(f).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = batch.files.iter().map(|f| Path::new(&f.path).file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["a.PNG", "b.jpg"]);
         assert_eq!(batch.out_dir.unwrap(), dir.path().join(OUTPUT_DIR).to_string_lossy());
+    }
+
+    #[test]
+    fn expand_reads_subfolders_but_not_output() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["top.png", "ships/b10.jpg", "ships/b2.jpg", "places/moons/ita.png", "output/old.jpg", "ships/Output/old.jpg"] {
+            let path = dir.path().join(n);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"x").unwrap();
+        }
+        let batch = expand(&[dir.path().to_path_buf()]);
+        let found: Vec<_> = batch
+            .files
+            .iter()
+            .map(|f| (f.sub_dir.replace('\\', "/"), Path::new(&f.path).file_name().unwrap().to_str().unwrap()))
+            .collect();
+        let expected = [("", "top.png"), ("places/moons", "ita.png"), ("ships", "b2.jpg"), ("ships", "b10.jpg")];
+        assert_eq!(found, expected.map(|(sub, name)| (sub.to_string(), name)));
+    }
+
+    #[test]
+    fn exports_into_the_same_subfolder() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("s.png");
+        RgbaImage::from_pixel(400, 200, Rgba([1, 1, 1, 255])).save(&src).unwrap();
+        let mut req = request(dir.path(), &src, "ita", Format::Auto, None);
+        req.sub_dir = "places/moons".into();
+        let first = export(&req).unwrap();
+        assert_eq!(Path::new(&first.path), dir.path().join("output/places/moons/ita.jpg"));
+        // Saving again replaces the file instead of numbering it.
+        req.previous = Some(first.path.clone());
+        assert_eq!(export(&req).unwrap().path, first.path);
     }
 
     #[test]

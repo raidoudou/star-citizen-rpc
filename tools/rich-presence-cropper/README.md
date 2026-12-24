@@ -6,7 +6,7 @@ It was built for the images of the Star Citizen Rich Presence, but works for any
 
 ## How it works
 
-1. Open one or more images, or a whole folder. You can also drag and drop them onto the window.
+1. Open one or more images, or a whole folder, subfolders included. You can also drag and drop them onto the window.
 2. Each image is shown with a square frame:
    - drag the frame to move it;
    - drag a corner or turn the mouse wheel to resize it;
@@ -14,12 +14,20 @@ It was built for the images of the Star Citizen Rich Presence, but works for any
 3. Give the image a name, then press **Enter**. The crop is saved and the next image opens.
 4. Press **Esc** to finish early. A summary lists everything that was saved.
 
+When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped).
+
+You can close the app at any time. When you open the same images again, it resumes at the first one left, even if the `output` folder was emptied since. An image that was replaced by a newer file counts as not done. **Repartir de zéro** forgets the earlier work; it never deletes exported files.
+
 Every crop is saved as a **1024×1024** image in an `output` folder next to the source images. You can pick another folder at the bottom of the side panel.
+
+When you open a folder, its subfolders are recreated in the output: `ships/carrack.png` is saved in `output/ships/`. Folders named `output` are skipped, so finished crops are never opened again.
 
 ### Names
 
 - **Final name:** this is the file name as it will be used. It is written in lowercase, without accents, with `_` instead of spaces, for example `anvl_carrack`. By default it is taken from the source file name.
 - **Description:** use this when you don't know the final name yet. Write what the image shows. The file is saved as `TMP_<description>` so it can be renamed later.
+
+Known names of the RPC are suggested while you type (↑ ↓ to choose, Enter to accept). They come from `data/sc-rpc-data.json` when the tool is built.
 
 If a name is already taken in the output folder, the file gets a number (`_2`, `_3`, …) so nothing is overwritten. If you go back to an image you already saved and save it again, the earlier file is replaced.
 
@@ -37,6 +45,8 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | Enter | save and go to the next image |
 | Mouse wheel, `+` `-` | resize the frame (hold Shift for small steps) |
 | ← / → or `S` | previous image / skip this one |
+| Delete | send the source image to the recycle bin |
+| Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
 | `T` | switch between final name and description |
 | `C` | round guide |

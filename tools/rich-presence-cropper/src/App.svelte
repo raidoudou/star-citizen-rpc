@@ -4,26 +4,30 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
   import Cropper from "./lib/Cropper.svelte";
-  import { fullSquare, scaleAround, type Crop, type Size } from "./lib/geometry";
+  import Picker from "./lib/Picker.svelte";
+  import Strip from "./lib/Strip.svelte";
+  import { fullSquare, scaleAround, type Size } from "./lib/geometry";
   import { fileName, fileStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
+  import {
+    foldersOf, forget, isHandled, nextTodo, readProgress, remember, toItem, writeProgress,
+    type Folder, type Item, type Saved, type Source,
+  } from "./lib/progress";
+  import { suggest, type Known } from "./lib/suggest";
 
   const OUT_SIZE = 1024;
   const EXTENSIONS = ["jpg", "jpeg", "png", "webp", "bmp"];
 
   type Format = "auto" | "jpg" | "png";
-  type Saved = { path: string; fileName: string; upscaled: boolean };
-  type Item = {
-    path: string;
-    crop: Crop | null;
-    name: string;
-    temp: boolean;
-    status: "todo" | "saved" | "skipped";
-    out?: Saved;
-  };
+  type Batch = { files: Source[]; outDir: string | null };
+  type Removed = { item: Item; index: number };
 
   let items = $state<Item[]>([]);
   let index = $state(0);
-  let view = $state<"empty" | "crop" | "done">("empty");
+  let view = $state<"empty" | "pick" | "crop" | "done">("empty");
+  /** Opened folder waiting for the choice of subfolders, and the view to go back to. */
+  let pending = $state.raw<{ batch: Batch; folders: Folder[]; back: "empty" | "crop" | "done" } | null>(null);
+  const progress = readProgress();
+  let batchId = $state(0);
   let outDir = $state<string | null>(null);
   let natural = $state<Size | null>(null);
 
@@ -36,13 +40,20 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
-  let toast = $state<string | null>(null);
+  let toast = $state.raw<{ text: string; undo: boolean } | null>(null);
   let dragging = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
-  let trashedCount = $state(0);
+  let removed = $state<Removed[]>([]);
+
+  /** Suggestions show while a name is being typed. */
+  let typed = $state(false);
+  let nameFocused = $state(false);
+  let picked = $state(-1);
 
   let item = $derived(items[index] as Item | undefined);
   let stem = $derived(item ? fileStem(item.name, item.temp) : "");
+  let known = $derived(typed && nameFocused && item ? suggest(item.name).filter((k) => k.key !== item.name || item.temp) : []);
+  let lastTodo = $derived(!items.some((it, i) => i !== index && it.status === "todo"));
   let savedCount = $derived(items.filter((i) => i.status === "saved").length);
   let skippedCount = $derived(items.filter((i) => i.status === "skipped").length);
 
@@ -54,13 +65,20 @@
     }
   }
 
+  let shown = "";
+
   async function go(i: number) {
     error = null;
-    if (i >= items.length) {
+    typed = false;
+    picked = -1;
+    if (i < 0 || i >= items.length) {
       view = "done";
       return;
     }
-    index = Math.max(0, i);
+    const key = `${batchId}:${items[i].path}`;
+    if (view === "crop" && shown === key) return;
+    shown = key;
+    index = i;
     natural = null;
     prepare(index);
     view = "crop";
@@ -73,17 +91,54 @@
   async function load(paths: string[]) {
     if (!paths.length) return;
     try {
-      const batch = await invoke<{ files: string[]; outDir: string | null }>("expand_paths", { paths });
+      const batch = await invoke<Batch>("expand_paths", { paths });
       if (!batch.files.length) {
-        error = "Aucune image trouvée (formats acceptés : " + EXTENSIONS.join(", ") + ").";
+        error = "Aucune image trouvée, sous-dossiers compris (formats acceptés : " + EXTENSIONS.join(", ") + ").";
         return;
       }
-      items = batch.files.map((path) => ({ path, crop: null, name: "", temp: tempMode, status: "todo" }));
-      trashedCount = 0;
-      outDir = batch.outDir;
-      await go(0);
+      error = null;
+      const folders = foldersOf(progress, batch.files);
+      if (folders.length > 1 || (batch.files.length > 1 && folders.some((f) => f.handled))) {
+        pending = { batch, folders, back: view === "pick" ? (pending?.back ?? "empty") : view };
+        view = "pick";
+      } else await start(batch);
     } catch (e) {
       error = String(e);
+    }
+  }
+
+  async function start(batch: Batch, subDirs?: string[]) {
+    items = batch.files.filter((f) => !subDirs || subDirs.includes(f.subDir)).map((f) => toItem(progress, f, tempMode));
+    removed = [];
+    outDir = batch.outDir;
+    pending = null;
+    batchId++;
+    await go(Math.max(0, nextTodo(items, 0)));
+  }
+
+  /** Forgets the earlier work on the chosen folders. The files already exported stay. */
+  function reset(subDirs: string[]) {
+    if (!pending) return;
+    const { batch } = pending;
+    forget(progress, batch.files.filter((f) => subDirs.includes(f.subDir)).map((f) => f.path));
+    keep();
+    start(batch, subDirs);
+  }
+
+  function cancelPick() {
+    const back = pending?.back ?? "empty";
+    pending = null;
+    shown = "";
+    natural = null;
+    view = back;
+  }
+
+  function keep(it?: Item) {
+    if (it) remember(progress, $state.snapshot(it) as Item);
+    try {
+      writeProgress(progress);
+    } catch (e) {
+      error = `La progression n'a pas pu être enregistrée : ${e}`;
     }
   }
 
@@ -102,9 +157,10 @@
     if (typeof picked === "string") outDir = picked;
   }
 
-  function flash(text: string) {
-    toast = text;
-    setTimeout(() => toast === text && (toast = null), 1800);
+  function flash(text: string, undo = false) {
+    const mine = { text, undo };
+    toast = mine;
+    setTimeout(() => toast === mine && (toast = null), undo ? 6000 : 1800);
   }
 
   async function save() {
@@ -127,14 +183,17 @@
           format,
           fileStem: stem,
           outDir,
+          subDir: it.subDir,
           outSize: OUT_SIZE,
-          previous: it.out?.path ?? null,
+          previous: it.out?.path || null,
         },
       });
+      for (const other of items) if (other !== it && other.out?.path === res.path) other.out.path = "";
       it.status = "saved";
       it.out = res;
       flash(`Enregistrée : ${res.fileName}`);
-      await go(index + 1);
+      await go(nextTodo(items, index + 1));
+      keep(it);
     } catch (e) {
       error = String(e);
     } finally {
@@ -143,9 +202,12 @@
   }
 
   async function skip() {
-    if (!item) return;
-    if (item.status === "todo") item.status = "skipped";
-    await go(index + 1);
+    const it = item;
+    if (!it) return;
+    if (it.status !== "todo") return go(index + 1);
+    it.status = "skipped";
+    await go(nextTodo(items, index + 1));
+    keep(it);
   }
 
   async function remove() {
@@ -156,15 +218,54 @@
     try {
       await invoke("trash_file", { path: it.path });
       items.splice(index, 1);
-      trashedCount++;
-      flash(`Mise à la corbeille : ${fileName(it.path)}`);
-      if (!items.length) view = "done";
-      else await go(index);
+      removed.push({ item: it, index });
+      flash(`Mise à la corbeille : ${fileName(it.path)}`, true);
+      await go(it.status === "todo" ? nextTodo(items, index) : index);
+      forget(progress, [it.path]);
+      keep();
     } catch (e) {
       error = String(e);
     } finally {
       busy = false;
     }
+  }
+
+  async function undoRemove() {
+    const last = removed[removed.length - 1];
+    if (!last || busy) return;
+    busy = true;
+    error = null;
+    try {
+      await invoke("restore_file", { path: last.item.path });
+      removed.pop();
+      items.splice(last.index, 0, last.item);
+      flash(`Image récupérée : ${fileName(last.item.path)}`);
+      await go(last.index);
+      if (last.item.status !== "todo") keep(last.item);
+    } catch (e) {
+      error = `Récupération impossible : ${e}`;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function useName(k: Known) {
+    if (!item) return;
+    item.name = k.key;
+    item.temp = false;
+    typed = false;
+    picked = -1;
+  }
+
+  /** Keys of the suggestion list; true when the key was used. */
+  function suggestKey(key: string): boolean {
+    if (!known.length) return false;
+    if (key === "ArrowDown") picked = (picked + 1) % known.length;
+    else if (key === "ArrowUp") picked = picked <= 0 ? known.length - 1 : picked - 1;
+    else if (key === "Escape") typed = false;
+    else if (key === "Enter" && picked >= 0) useName(known[picked]);
+    else return false;
+    return true;
   }
 
   async function toggleTemp() {
@@ -188,8 +289,19 @@
   }
 
   function keydown(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
+    const editing = e.target instanceof HTMLInputElement && e.target.value !== "";
+    if (e.ctrlKey && e.key.toLowerCase() === "z" && view !== "pick" && removed.length && !editing) {
+      e.preventDefault();
+      undoRemove();
+      return;
+    }
     if (view !== "crop") {
       if (view === "done" && e.key === "Escape" && items.length) go(Math.min(index, items.length - 1));
+      return;
+    }
+    if (e.target === nameInput && suggestKey(e.key)) {
+      e.preventDefault();
       return;
     }
     if (e.key === "Enter") {
@@ -205,7 +317,7 @@
     }
     if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
     const k = e.key.toLowerCase();
-    if (e.key === "ArrowLeft") go(index - 1);
+    if (e.key === "ArrowLeft") go(Math.max(0, index - 1));
     else if (e.key === "ArrowRight" || k === "s") skip();
     else if (e.key === "Delete") remove();
     else if (e.key === "+" || e.key === "=") zoom(1 / 1.06);
@@ -246,7 +358,7 @@
 <main>
   <header>
     <h1>Rich Presence Cropper</h1>
-    {#if items.length}
+    {#if items.length && view !== "pick"}
       <span class="count">
         {#if view === "crop"}Image {index + 1} / {items.length}{:else}{items.length} images{/if}
         <span class="muted">· {savedCount} enregistrée{savedCount > 1 ? "s" : ""}{skippedCount ? ` · ${skippedCount} passée${skippedCount > 1 ? "s" : ""}` : ""}</span>
@@ -273,20 +385,28 @@
         </div>
         <p class="muted small">
           Chaque image est recadrée en carré puis exportée en {OUT_SIZE}×{OUT_SIZE} dans un dossier
-          <code>output</code> à côté des images.
+          <code>output</code> à côté des images. Les sous-dossiers sont inclus, et repris dans <code>output</code>.
         </p>
       </div>
     </section>
+  {:else if view === "pick" && pending}
+    {#key pending.batch}
+      <Picker folders={pending.folders} onstart={(dirs) => pending && start(pending.batch, dirs)} onreset={reset} oncancel={cancelPick} />
+    {/key}
   {:else if view === "crop" && item}
     <section class="work">
-      {#key item.path}
-        <Cropper src={convertFileSrc(item.path)} bind:crop={item.crop} bind:natural {circle} />
-      {/key}
+      <div class="canvas">
+        {#key `${batchId}:${item.path}`}
+          <Cropper src={convertFileSrc(item.path)} bind:crop={item.crop} bind:natural {circle} />
+        {/key}
+        {#if items.length > 1}<Strip {items} {index} onpick={go} />{/if}
+      </div>
 
       <aside>
         <div class="source" title={item.path}>
           <span class="muted small">Source</span>
           <span class="file">{fileName(item.path)}</span>
+          {#if item.subDir}<span class="muted small">Dossier : {item.subDir}</span>{/if}
           {#if natural}<span class="muted small">{natural.w} × {natural.h}</span>{/if}
           {#if item.status === "saved"}<span class="tag ok">déjà enregistrée : {item.out?.fileName}</span>{/if}
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
@@ -316,12 +436,34 @@
             <button class:on={!item.temp} onclick={() => item.temp && toggleTemp()}>Nom final</button>
             <button class:on={item.temp} onclick={() => !item.temp && toggleTemp()}>Description</button>
           </div>
-          <input
-            bind:this={nameInput}
-            bind:value={item.name}
-            placeholder={item.temp ? "ex. vaisseau rouge Drake vu de face" : "ex. anvl_carrack"}
-            spellcheck="false"
-          />
+          <div class="name">
+            <input
+              bind:this={nameInput}
+              bind:value={item.name}
+              oninput={() => { typed = true; picked = -1; }}
+              onfocus={() => (nameFocused = true)}
+              onblur={() => (nameFocused = false)}
+              placeholder={item.temp ? "ex. vaisseau rouge Drake vu de face" : "ex. anvl_carrack"}
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="Nom de l'image"
+              role="combobox"
+              aria-expanded={known.length > 0}
+              aria-controls="known-names"
+              aria-activedescendant={picked >= 0 ? `known-${picked}` : undefined}
+            />
+            {#if known.length}
+              <div class="known" id="known-names" role="listbox" aria-label="Noms connus">
+                {#each known as k, i (k.kind + k.key)}
+                  <div class="option" class:on={i === picked} id="known-{i}" role="option" tabindex="-1" aria-selected={i === picked}
+                    onpointerdown={(e) => { e.preventDefault(); useName(k); }}>
+                    <span>{k.key}</span>
+                    <span class="muted small">{k.label || k.kind}{k.hasImage ? " · a déjà une image" : ""}</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
           <p class="muted small">
             {#if item.temp}
               Décris ce que c'est : le fichier commence par <code>{TEMP_PREFIX}</code> pour être renommé plus tard.
@@ -348,7 +490,7 @@
           <button onclick={() => go(index - 1)} disabled={index === 0}>← Précédente</button>
           <button onclick={skip}>Passer</button>
           <button class="primary" onclick={save} disabled={busy || !item.crop}>
-            {index === items.length - 1 ? "Valider et terminer" : "Valider"} ⏎
+            {lastTodo ? "Valider et terminer" : "Valider"} ⏎
           </button>
         </div>
         <div class="row-links">
@@ -358,7 +500,7 @@
 
         <div class="outdir small">
           <span class="muted">Sortie :</span>
-          <span class="path" title={outDir}>{outDir}</span>
+          <span class="path" title={outDir}>{outDir}{item.subDir ? `\\${item.subDir}` : ""}</span>
           <button class="link" onclick={changeOutDir}>Changer</button>
         </div>
 
@@ -368,6 +510,7 @@
           <dt>Glisser</dt><dd>déplacer, ou tirer un coin</dd>
           <dt>← / → ou S</dt><dd>précédente / passer</dd>
           <dt>Suppr</dt><dd>mettre la source à la corbeille</dd>
+          <dt>Ctrl+Z</dt><dd>récupérer la dernière supprimée</dd>
           <dt>N · T · C · R</dt><dd>nom · description · rond · tout le cadre</dd>
           <dt>Échap</dt><dd>terminer</dd>
         </dl>
@@ -379,7 +522,7 @@
       <p>
         {savedCount} image{savedCount > 1 ? "s" : ""} enregistrée{savedCount > 1 ? "s" : ""}
         {#if skippedCount}· {skippedCount} passée{skippedCount > 1 ? "s" : ""}{/if}
-        {#if trashedCount}· {trashedCount} mise{trashedCount > 1 ? "s" : ""} à la corbeille{/if}
+        {#if removed.length}· {removed.length} mise{removed.length > 1 ? "s" : ""} à la corbeille{/if}
         {#if items.length - savedCount - skippedCount}· {items.length - savedCount - skippedCount} pas encore vue{items.length - savedCount - skippedCount > 1 ? "s" : ""}{/if}
       </p>
       <p class="muted small">Dans <code>{outDir}</code></p>
@@ -390,19 +533,25 @@
               <button class="link" onclick={() => go(i)}>{it.out.fileName}</button>
               {#if it.out.fileName.startsWith(TEMP_PREFIX)}<span class="tag">à renommer</span>{/if}
               {#if it.out.upscaled}<span class="tag warn">agrandie</span>{/if}
-              <span class="muted small">← {fileName(it.path)}</span>
+              <span class="muted small">← {it.subDir ? `${it.subDir}\\` : ""}{fileName(it.path)}</span>
             </li>
           {/if}
         {/each}
       </ul>
       <div class="row">
         {#if outDir}<button class="primary" onclick={() => invoke("open_folder", { path: outDir })}>Ouvrir le dossier output</button>{/if}
-        <button onclick={() => go(Math.min(index, items.length - 1))}>Revenir aux images</button>
+        {#if items.length}<button onclick={() => go(Math.min(index, items.length - 1))}>Revenir aux images</button>{/if}
+        {#if removed.length}<button onclick={undoRemove} disabled={busy}>Récupérer la dernière supprimée</button>{/if}
         <button onclick={openFolder}>Nouveau lot</button>
       </div>
     </section>
   {/if}
 
   {#if dragging}<div class="dropping">Lâche pour ouvrir</div>{/if}
-  {#if toast}<div class="toast">{toast}</div>{/if}
+  {#if toast}
+    <div class="toast" role="status">
+      {toast.text}
+      {#if toast.undo && removed.length}<button class="link" onclick={undoRemove}>Annuler</button>{/if}
+    </div>
+  {/if}
 </main>
