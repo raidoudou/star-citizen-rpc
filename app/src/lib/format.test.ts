@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineStatus, Health } from "./api";
-import { formatClock, formatMinutes, healthView, referralCode, systemTimeMs, telemetryProblem, isPhoto } from "./format";
+import { formatClock, formatMinutes, healthView, httpsUrl, referralCode, systemTimeMs, telemetryProblem, isPhoto } from "./format";
 
 describe("format helpers", () => {
   it("maps SourceHealth variants", () => {
@@ -35,6 +35,16 @@ describe("format helpers", () => {
     expect(formatClock(42)).toBe("0:42");
     expect(formatClock(80 * 60 + 3)).toBe("1:20:03");
     expect(formatClock(-5)).toBe("0:00");
+  });
+
+  it("turns a pasted address into an https link", () => {
+    const org = "https://robertsspaceindustries.com/orgs/TEST";
+    expect(httpsUrl(` ${org} `)).toBe(org);
+    expect(httpsUrl("robertsspaceindustries.com/orgs/TEST")).toBe(org);
+    expect(httpsUrl("http://robertsspaceindustries.com/orgs/TEST")).toBe(org);
+    for (const bad of ["", "TEST", "my org.com", "javascript:alert(1)", "ftp://a.com", "https://"]) {
+      expect(httpsUrl(bad), bad).toBeNull();
+    }
   });
 
   it("finds a referral code in a code or a link", () => {

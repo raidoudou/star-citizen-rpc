@@ -35,6 +35,14 @@ export function referralCode(text: string): string | null {
   return text.toUpperCase().match(/\bSTAR-[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0] ?? null;
 }
 
+/** A pasted web address as an https:// link, its scheme optional; `null` if it is not one. */
+export function httpsUrl(text: string): string | null {
+  const bare = text.trim().replace(/^https?:\/\//i, "");
+  if (!/^[^\s/:@]+\.[^\s/:@]+([/?#]\S*)?$/.test(bare)) return null;
+  const url = `https://${bare}`;
+  return URL.canParse(url) ? url : null;
+}
+
 /** `47 min`, `1 h 05`; under a minute, `< 1 min`. */
 export function formatMinutes(minutes: number): string {
   if (minutes < 1) return "< 1 min";
