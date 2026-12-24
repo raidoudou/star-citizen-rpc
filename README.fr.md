@@ -76,7 +76,7 @@ Pour qu'elle démarre avec Windows, coche **Lancer au démarrage de Windows** da
 
 L'application fonctionne avec `Game.log` seul, mais l'essentiel de ce qui précède vient de la télémétrie : ça vaut bien deux minutes.
 
-Au premier lancement, l'application demande si elle peut envoyer cette télémétrie à Discord. Tant que tu n'as pas accepté, elle ne lit pas la télémétrie et utilise seulement `Game.log`. Tu peux changer ta réponse à tout moment dans l'onglet **Télémétrie**.
+Au premier lancement, une courte introduction t'aide à choisir un profil et à préparer le jeu, et te demande si l'application peut envoyer cette télémétrie à Discord. Tu peux la revoir depuis les **Réglages**. Tant que tu n'as pas accepté, elle ne lit pas la télémétrie et utilise seulement `Game.log`. Tu peux changer ta réponse à tout moment dans l'onglet **Télémétrie**.
 
 Ouvre ensuite l'onglet **Télémétrie** et clique sur **Activer**. L'application ajoute quatre clés à `user.cfg` : `grpc.client.server.enabled`, `grpc.client.server.address` (`127.0.0.1:50051`, donc seule ta machine peut s'y connecter), `grpc.client.server.port` et `server.game.telemetry.enabled`. Chaque version du jeu ignore les clés qu'elle ne connaît pas. Relance ensuite le jeu. L'application lit le port réel dans `Game.log`.
 

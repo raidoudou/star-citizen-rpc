@@ -127,6 +127,9 @@ export const api = {
   saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
   getStatus: () => invoke<EngineStatus>("get_status"),
   platformInfo: () => invoke<PlatformInfo>("platform_info"),
+  /** A sample flight with these settings; without telemetry, what `Game.log` alone gives. */
+  samplePresence: (s: Settings, telemetry: boolean) =>
+    invoke<Presence | null>("sample_presence", { s, telemetry }),
   telemetryOverview: () => invoke<TelemetryOverview>("telemetry_overview"),
   enableTelemetry: (channel: string) => invoke<TelemetryReport>("enable_telemetry", { channel }),
   disableTelemetry: (channel: string) => invoke<void>("disable_telemetry", { channel }),

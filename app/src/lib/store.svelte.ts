@@ -6,6 +6,8 @@ export const app = $state({
   status: null as EngineStatus | null,
   info: null as PlatformInfo | null,
   error: null as CmdError | null,
+  /** The introduction fills the window. */
+  onboarding: false,
   /** Version of an offered update; `null` if none or "Later". */
   update: null as string | null,
   updating: false,
@@ -35,6 +37,8 @@ export async function init(): Promise<void> {
     api.getStatus(),
     api.platformInfo(),
   ]);
+  // Asked once: the introduction is where the player answers about telemetry.
+  app.onboarding = app.settings.telemetry_consent === null;
   if (app.status?.game) void rememberGameRoot();
 }
 

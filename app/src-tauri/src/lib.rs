@@ -34,6 +34,7 @@ pub fn run() {
             commands::save_settings,
             commands::get_status,
             commands::platform_info,
+            commands::sample_presence,
             commands::telemetry_overview,
             commands::enable_telemetry,
             commands::disable_telemetry,
