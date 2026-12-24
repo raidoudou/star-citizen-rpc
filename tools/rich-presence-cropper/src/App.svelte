@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open } from "@tauri-apps/plugin-dialog";
   import Cropper from "./lib/Cropper.svelte";
   import Picker from "./lib/Picker.svelte";
@@ -40,6 +41,10 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** Exports run one after the other in the background, while the next image is already on screen. */
+  let queue: Promise<void> = Promise.resolve();
+  let saving = $state(0);
+  let saveError = $state<string | null>(null);
   let toast = $state.raw<{ text: string; undo: boolean } | null>(null);
   let dragging = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
@@ -174,33 +179,24 @@
       it.temp = false;
       it.name = originalStem(it.path);
     }
-    busy = true;
-    error = null;
+    const { x, y, size } = it.crop;
+    const req = { source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), outDir, subDir: it.subDir, outSize: OUT_SIZE };
+    it.status = "saved";
+    saving++;
+    queue = queue.then(() => write(it, req)).finally(() => saving--);
+    await go(nextTodo(items, index + 1));
+  }
+
+  async function write(it: Item, req: object) {
     try {
-      const res = await invoke<Saved>("export_crop", {
-        req: {
-          source: it.path,
-          x: it.crop.x,
-          y: it.crop.y,
-          size: it.crop.size,
-          format,
-          fileStem: fileStem(it.name, it.temp),
-          outDir,
-          subDir: it.subDir,
-          outSize: OUT_SIZE,
-          previous: it.out?.path || null,
-        },
-      });
+      const res = await invoke<Saved>("export_crop", { req: { ...req, previous: it.out?.path || null } });
       for (const other of items) if (other !== it && other.out?.path === res.path) other.out.path = "";
-      it.status = "saved";
       it.out = res;
       flash(`Enregistrée : ${res.fileName}`);
-      await go(nextTodo(items, index + 1));
       keep(it);
     } catch (e) {
-      error = String(e);
-    } finally {
-      busy = false;
+      it.status = "todo";
+      saveError = `${fileName(it.path)} n'a pas été enregistrée, elle reste à faire. ${e}`;
     }
   }
 
@@ -219,6 +215,7 @@
     busy = true;
     error = null;
     try {
+      await queue; // The export may still be reading this image.
       await invoke("trash_file", { path: it.path });
       items.splice(index, 1);
       removed.push({ item: it, index });
@@ -293,6 +290,11 @@
 
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
+    // A key held down must not save or delete one image after the other.
+    if (e.repeat && view === "crop" && (e.key === "Enter" || (e.key === "Delete" && !typing(e.target)))) {
+      e.preventDefault();
+      return;
+    }
     const editing = e.target instanceof HTMLInputElement && e.target.value !== "";
     if (e.ctrlKey && e.key.toLowerCase() === "z" && view !== "pick" && removed.length && !editing) {
       e.preventDefault();
@@ -338,7 +340,21 @@
     e.preventDefault();
   }
 
+  // The next image is loaded ahead, so it shows at once.
+  let nextPath = $derived(items[nextTodo(items, index + 1)]?.path);
+  let ahead: HTMLImageElement | null = null;
+  $effect(() => {
+    if (view !== "crop" || !nextPath) return;
+    ahead = new Image();
+    ahead.src = convertFileSrc(nextPath);
+    ahead.decode().catch(() => {});
+  });
+
   onMount(() => {
+    // Closing waits for the exports still running.
+    const closing = getCurrentWindow().onCloseRequested(async () => {
+      await queue;
+    });
     invoke<string[]>("startup_paths").then(load);
     const off = getCurrentWebview().onDragDropEvent((event) => {
       const p = event.payload;
@@ -351,6 +367,7 @@
     });
     return () => {
       off.then((f) => f());
+      closing.then((f) => f());
     };
   });
 
@@ -378,6 +395,10 @@
 
   {#if error}
     <div class="error" role="alert">{error}<button class="link" onclick={() => (error = null)}>Fermer</button></div>
+  {/if}
+
+  {#if saveError}
+    <div class="error" role="alert">{saveError}<button class="link" onclick={() => (saveError = null)}>Fermer</button></div>
   {/if}
 
   {#if view === "empty"}
@@ -414,7 +435,7 @@
           <span class="file">{fileName(item.path)}</span>
           {#if item.subDir}<span class="muted small">Dossier : {item.subDir}</span>{/if}
           {#if natural}<span class="muted small">{natural.w} × {natural.h}</span>{/if}
-          {#if item.status === "saved"}<span class="tag ok">déjà enregistrée : {item.out?.fileName}</span>{/if}
+          {#if item.status === "saved"}<span class="tag ok">{item.out ? `déjà enregistrée : ${item.out.fileName}` : "enregistrement en cours"}</span>{/if}
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
         </div>
 
@@ -541,6 +562,7 @@
         {#if removed.length}· {removed.length} mise{removed.length > 1 ? "s" : ""} à la corbeille{/if}
         {#if items.length - savedCount - skippedCount}· {items.length - savedCount - skippedCount} pas encore vue{items.length - savedCount - skippedCount > 1 ? "s" : ""}{/if}
       </p>
+      {#if saving}<p class="muted" role="status">Enregistrement en cours, encore {saving} image{saving > 1 ? "s" : ""}.</p>{/if}
       <p class="muted small">Dans <code>{outDir}</code></p>
       <ul class="list">
         {#each items as it, i (it.path)}
