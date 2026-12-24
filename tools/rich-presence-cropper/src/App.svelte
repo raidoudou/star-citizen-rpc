@@ -6,14 +6,15 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Cropper from "./lib/Cropper.svelte";
   import Links from "./lib/Links.svelte";
+  import PickDone from "./lib/PickDone.svelte";
   import Picker from "./lib/Picker.svelte";
   import Strip from "./lib/Strip.svelte";
   import ToReplace from "./lib/ToReplace.svelte";
   import { fullSquare, scaleAround, type Size } from "./lib/geometry";
   import { fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
   import {
-    disown, foldersOf, forget, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, toItem, unmark, writeProgress,
-    type Folder, type Item, type Marked, type Saved, type Source,
+    disown, doneIn, foldersOf, forget, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, toItem, unmark, writeProgress,
+    type Done, type Folder, type Item, type Marked, type Saved, type Source,
   } from "./lib/progress";
   import { suggest, type Known } from "./lib/suggest";
 
@@ -67,6 +68,9 @@
 
   let linkText = $state("");
   let linkInput = $state<HTMLInputElement | null>(null);
+  let searchInput = $state<HTMLInputElement | null>(null);
+  /** The exported images to choose from, while the image on screen is being linked to one. */
+  let choices = $state.raw<Done[] | null>(null);
 
   let item = $derived(items[index] as Item | undefined);
   let stem = $derived(item ? fileStem(item.name, item.temp) || originalStem(item.path) : "");
@@ -196,6 +200,7 @@
 
   async function begin(batch: Batch, list: Item[]) {
     leave();
+    choices = null;
     items = list;
     for (const it of list) gone[it.path] = false;
     removed = [];
@@ -305,36 +310,75 @@
     setTimeout(() => toast === mine && (toast = null), undo ? 6000 : 1800);
   }
 
-  async function save() {
-    const it = item;
-    if (!it || !it.crop || !natural || busy || !outDir) return;
+  /** Checks the names of the image on screen before it is saved. */
+  function namesReady(it: Item): boolean {
     if (linkText.trim()) {
       error = `« ${linkText.trim()} » n'est pas encore ajouté : Entrée dans ce champ pour l'ajouter, Échap pour le vider.`;
       linkInput?.focus();
-      return;
+      return false;
     }
     // Left empty: the original name is kept.
     if (!fileStem(it.name, it.temp)) {
       it.temp = false;
       it.name = originalStem(it.path);
     }
+    return true;
+  }
+
+  async function save() {
+    const it = item;
+    if (!it || !it.crop || !natural || busy || !outDir || !namesReady(it)) return;
     const { x, y, size } = it.crop;
     const req = {
       source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), links: [...it.links],
       outDir, subDir: it.subDir, outSize: OUT_SIZE,
     };
+    await finish(it, () => write(it, "export_crop", req));
+  }
+
+  /** Opens the choice of an exported image to use instead of the one on screen. */
+  async function chooseDone() {
+    const it = item;
+    if (!it || busy || choices || !namesReady(it)) return;
+    await queue; // The images just saved are in the list too.
+    const all = doneIn(progress, fileStem(it.name, it.temp), it.path);
+    try {
+      const there = await invoke<boolean[]>("files_exist", { paths: all.map((d) => d.path) });
+      if (view === "crop" && item === it) choices = all.filter((_, i) => there[i]);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function useDone(from: Done) {
+    const it = item;
+    choices = null;
+    if (!it || !outDir) return;
+    const stem = fileStem(it.name, it.temp);
+    const names = [stem, ...it.links];
+    if (names.includes(from.name)) {
+      error = `${from.name} est déjà le nom de cette image : donne un autre nom à celle-ci.`;
+      return;
+    }
+    const req = { image: from.path, fileStem: stem, links: [...it.links], outDir, subDir: it.subDir };
+    await finish(it, () => write(it, "copy_image", req, (res) => share(progress, items, from, res, names)));
+  }
+
+  /** Goes on to the next image while this one is saved. */
+  async function finish(it: Item, task: () => Promise<void>) {
     it.status = "saved";
     validated.add(it.path);
     saving++;
-    queue = queue.then(() => write(it, req)).finally(() => saving--);
+    queue = queue.then(task).finally(() => saving--);
     await go(nextTodo(items, index + 1));
   }
 
-  async function write(it: Item, req: object) {
+  async function write(it: Item, command: "export_crop" | "copy_image", req: object, done?: (res: Saved) => void) {
     try {
       const previous = [...outFiles(it.out), ...(it.replaces?.files ?? [])];
-      const res = await invoke<Saved>("export_crop", { req: { ...req, previous } });
-      for (const other of items) if (other !== it) disown(other.out, outFiles(res));
+      const res = await invoke<Saved>(command, { req: { ...req, previous } });
+      for (const other of items) if (other !== it) disown(other, outFiles(res));
+      done?.(res);
       it.out = res;
       if (it.replaces && it.replaces.path !== it.path) settle(progress, it.replaces.path);
       it.replaces = undefined;
@@ -450,6 +494,13 @@
       undoRemove();
       return;
     }
+    if (choices) return;
+    if (e.ctrlKey && e.key.toLowerCase() === "f" && view === "crop" && searchInput) {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
     if (view !== "crop") {
       if (view === "replace" && e.key === "Escape") closeReplace();
       if (view === "done" && e.key === "Escape" && items.length) go(Math.min(index, items.length - 1));
@@ -484,6 +535,7 @@
     else if (k === "t") toggleTemp();
     else if (k === "m") toggleMark();
     else if (k === "l") linkInput?.focus();
+    else if (k === "i") chooseDone();
     else if (k === "r" && natural && item) item.crop = fullSquare(natural);
     else if (k === "n") {
       nameInput?.focus();
@@ -587,7 +639,7 @@
         {#key `${batchId}:${item.path}`}
           <Cropper src={convertFileSrc(item.path)} bind:crop={item.crop} bind:natural {circle} />
         {/key}
-        {#if items.length > 1}<Strip {items} {index} onpick={go} />{/if}
+        {#if items.length > 1}<Strip {items} {index} onpick={go} bind:input={searchInput} />{/if}
       </div>
 
       <aside>
@@ -597,6 +649,7 @@
           {#if item.subDir}<span class="muted small">Dossier : {item.subDir}</span>{/if}
           {#if natural}<span class="muted small">{natural.w} × {natural.h}</span>{/if}
           {#if item.status === "saved"}<span class="tag ok">{item.out ? `déjà enregistrée : ${item.out.fileName}` : "enregistrement en cours"}</span>{/if}
+          {#if item.status === "saved" && item.out?.shared}<span class="tag">même image que {item.out.shared}</span>{/if}
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
           {#if item.status === "replace"}<span class="tag warn">à remplacer</span>{/if}
           {#if item.replaces}<span class="tag warn">remplace : {fileName(item.replaces.path)}</span>{/if}
@@ -675,6 +728,7 @@
             → <code>{stem || "…"}.{format === "auto" ? "jpg/png" : format}</code>
           </p>
           <Links bind:links={item.links} bind:text={linkText} bind:input={linkInput} main={stem} />
+          <button onclick={chooseDone} disabled={busy} title="Prend l'image d'un vaisseau déjà fait pour ce nom (I)">Reprendre une image déjà faite</button>
         </fieldset>
 
         <fieldset>
@@ -718,6 +772,8 @@
           <dt>Ctrl+Z</dt><dd>récupérer la dernière supprimée</dd>
           <dt>M</dt><dd>marquer à remplacer</dd>
           <dt>N · L</dt><dd>nom · même image pour d'autres</dd>
+          <dt>I</dt><dd>reprendre une image déjà faite</dd>
+          <dt>Ctrl+F</dt><dd>chercher dans le lot</dd>
           <dt>T · C · R</dt><dd>description · rond · tout le cadre</dd>
           <dt>Échap</dt><dd>terminer</dd>
         </dl>
@@ -763,6 +819,9 @@
     </section>
   {/if}
 
+  {#if choices && item}
+    <PickDone images={choices} name={stem} onpick={useDone} onclose={() => (choices = null)} />
+  {/if}
   {#if dragging}<div class="dropping">Lâche pour ouvrir</div>{/if}
   {#if toast}
     <div class="toast" role="status">

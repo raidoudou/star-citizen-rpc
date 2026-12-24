@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fileStem, originalStem, slugify, stemOf } from "./names";
-import { foldersOf, forget, markedIn, nextTodo, remember, replacement, settle, toItem, unmark, type Item, type Progress } from "./progress";
+import { fileStem, matches, originalStem, slugify, stemOf } from "./names";
+import { doneIn, foldersOf, forget, markedIn, nextTodo, remember, replacement, settle, share, toItem, unmark, type Item, type Progress } from "./progress";
 import { suggest } from "./suggest";
 import { fullSquare, resizeFrom, scaleAround } from "./geometry";
 
@@ -10,6 +10,11 @@ describe("names", () => {
     expect(slugify("ANVL Carrack-Expedition")).toBe("anvl_carrack_expedition");
     expect(slugify("Port d'Olisar")).toBe("port_dolisar");
     expect(slugify("  Été  ")).toBe("ete");
+  });
+  it("searches every word in any text", () => {
+    expect(matches("cors dra", ["Drake Corsair.png", ""])).toBe(true);
+    expect(matches("corsair rsi", ["Drake Corsair.png"])).toBe(false);
+    expect(matches("", ["a"])).toBe(true);
   });
   it("builds file stems", () => {
     expect(stemOf("C:\\imgs\\Screenshot 2026.10.png")).toBe("Screenshot 2026.10");
@@ -68,6 +73,38 @@ describe("progress", () => {
     remember(progress, { ...saved("a.png", ""), links: ["ita"], out });
     remember(progress, saved("b.png", "o\\ita.jpg"));
     expect(toItem(progress, source("a.png"), false).out).toMatchObject({ path: "o\\x.jpg", links: [] });
+  });
+  it("shares an exported image with another name", () => {
+    const progress: Progress = {};
+    const corsair = { ...saved("C:\\corsair.png", "o\\ships\\corsair.jpg"), name: "corsair" };
+    corsair.out = { ...corsair.out!, fileName: "corsair.jpg" };
+    remember(progress, saved("C:\\ita.png", "o\\ships\\ita.jpg"));
+    remember(progress, corsair);
+    const from = doneIn(progress, "corsair_se", "C:\\se.png")[0];
+    expect(from).toMatchObject({ name: "corsair", path: "o\\ships\\corsair.jpg" });
+
+    const copy = { path: "o\\ships\\corsair_se.jpg", fileName: "corsair_se.jpg", upscaled: false, links: [] };
+    share(progress, [corsair], from, copy, ["corsair_se"]);
+    const se: Item = { ...saved("C:\\se.png", ""), name: "corsair_se", out: copy };
+    remember(progress, se);
+    // The corsair now owns the copy, so saving it again updates both.
+    const owner = toItem(progress, source(corsair.path), false);
+    expect(owner).toMatchObject({ links: ["corsair_se"], out: { links: [{ path: copy.path }] } });
+    expect(corsair.links).toEqual(["corsair_se"]);
+    expect(toItem(progress, source(se.path), false).out).toMatchObject({ path: copy.path, shared: "corsair" });
+    expect(doneIn(progress, "x", "").map((d) => d.name)).toEqual(["corsair", "ita"]);
+
+    // Saved with its own picture after all: the corsair lets the name go.
+    remember(progress, { ...se, out: { ...copy, shared: undefined } });
+    expect(toItem(progress, source(corsair.path), false)).toMatchObject({ links: [], out: { links: [] } });
+  });
+  it("keeps copies made in another folder apart", () => {
+    const progress: Progress = {};
+    remember(progress, saved("a.png", "o\\ships\\ita.jpg"));
+    const copy = { path: "o\\places\\x.jpg", fileName: "x.jpg", upscaled: false, links: [] };
+    share(progress, [], doneIn(progress, "", "")[0], copy, ["x"]);
+    expect(copy).not.toHaveProperty("shared");
+    expect(toItem(progress, source("a.png"), false).links).toEqual([]);
   });
   it("lists the images to replace and hands their names and files over", () => {
     const progress: Progress = {};

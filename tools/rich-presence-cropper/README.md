@@ -18,7 +18,7 @@ The interface is in French for now.
 3. Give the image a name, then press **Enter**. The next image opens at once while the crop is saved in the background.
 4. Press **Esc** to finish early. A summary lists everything that was saved.
 
-When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped, ! to replace).
+When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped, ! to replace). The search field next to it (**Ctrl+F**) filters the thumbnails by file name, name or folder; **Enter** opens the first match.
 
 You can close the app at any time. When you open the same images again, it resumes at the first one left, even if the `output` folder was emptied since. An image that was replaced by a newer file counts as not done. **Repartir de zéro** forgets the earlier work; it never deletes exported files.
 
@@ -45,6 +45,8 @@ If a name is already taken in the output folder, the file gets a number (`_2`, `
 
 Under **Même image aussi pour**, add the other names the image is for (**L**): the crop is saved once per name. When you click suggestions, the list stays open so you can add several variants in a row. If you save the image again without one of the names, that file is removed.
 
+The other way round, when you are on an image and the picture you want is already done, press **I** or click **Reprendre une image déjà faite** and choose it: the exported file is copied under the current name, and the image on screen counts as done. The two stay linked: saving or replacing the first image updates the copy, as long as they are in the same output subfolder. Only images whose exported file is still in the output folder are offered.
+
 ### Images to replace
 
 Press **M** or click **À remplacer** when an image isn't good enough. It keeps its name, and any crop already exported stays in place for now. The start screen and the **À remplacer** button at the top list these images, all folders together, even after a restart. **Choisir une image** opens a new picture under the same names; saving it replaces the exported files and takes the image off the list. The old source image is not deleted.
@@ -66,6 +68,8 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
 | `L` | add another name for the same image |
+| `I` | use an image already done for this name |
+| Ctrl+F | search the batch |
 | `M` | mark the image as to replace, or take the mark off |
 | `T` | switch between final name and description |
 | `C` | round guide |
