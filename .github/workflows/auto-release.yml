@@ -19,8 +19,7 @@ on:
       - "Cargo.lock"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 # One release at a time; a merge during a release waits for it.
 concurrency:
@@ -30,10 +29,13 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    # Pushes the version commit and its tag.
+    permissions:
+      contents: write
     outputs:
       tag: ${{ steps.bump.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
@@ -71,6 +73,12 @@ jobs:
   release:
     needs: version
     uses: ./.github/workflows/release.yml
+    # The most the called workflow may use; its jobs ask for less.
+    permissions:
+      contents: write
     with:
       tag: ${{ needs.version.outputs.tag }}
-    secrets: inherit
+    secrets:
+      SCRPC_DISCORD_APP_ID: ${{ secrets.SCRPC_DISCORD_APP_ID }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
