@@ -14,6 +14,8 @@ It was built for the images of the Star Citizen Rich Presence, but works for any
 3. Give the image a name, then press **Enter**. The crop is saved and the next image opens.
 4. Press **Esc** to finish early. A summary lists everything that was saved.
 
+To get rid of a source image, press **Delete** or click **Supprimer l'image**: it goes to the recycle bin, never deleted for good, and the next image opens. The summary counts them.
+
 Every crop is saved as a **1024×1024** image in an `output` folder next to the source images. You can pick another folder at the bottom of the side panel.
 
 ### Names
@@ -41,6 +43,7 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | `T` | switch between final name and description |
 | `C` | round guide |
 | `R` | frame the whole image again (also: double-click) |
+| Delete | send the source image to the recycle bin and go to the next one |
 | Esc | leave the name field, or finish |
 
 ## Development
