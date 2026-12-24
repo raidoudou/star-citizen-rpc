@@ -19,13 +19,14 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 | `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`) | large image, in that ship |
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
 | `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | the place where the player is (5.0 telemetry): large image on foot, small image in a vehicle. A numbered place without its own picture takes its family's (`peoples_service_station_delta` → `peoples_service_station.jpg`) |
+| `jurisdictions/` | jurisdiction, lowercased, without the company's last words (`hurston.png` for Hurston Dynamics, `peoples_alliance.png`) | small image in a ship, instead of the manufacturer's logo, when the place has no picture of its own |
 | `manufacturers/` | `mfr_code` (`anvl.png`): the manufacturer code, lowercased (`xnaa` for Aopoa, `gama` for Gatac, `glsn` for Grey's Market, `grin` for Greycat) | small image, in a ship of that manufacturer (the large image when the ship has no photo); Discord shows it as a circle, so the logo sits inside the inscribed circle on a solid disc that stays readable in light and dark themes |
 | `icons/` | generic key (`onfoot`, `logo`) | large image when there is no ship photo, manufacturer logo or planet image: `onfoot` on foot, `logo` (the Star Citizen logo) in every other case, menu included |
 
 ## Adding an image
 
 1. Put the image in its folder, named and in the format given above.
-2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `manufacturers` or `icons`.
+2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `locations`, `jurisdictions`, `manufacturers` or `icons`.
 3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
 4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
 

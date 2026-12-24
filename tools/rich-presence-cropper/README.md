@@ -18,6 +18,8 @@ When the folder has subfolders, you first choose which ones to crop. The strip u
 
 You can close the app at any time. When you open the same images again, it resumes at the first one left, even if the `output` folder was emptied since. An image that was replaced by a newer file counts as not done. **Repartir de zéro** forgets the earlier work; it never deletes exported files.
 
+To get rid of a source image, press **Delete** or click **Supprimer l'image**: it goes to the recycle bin, never deleted for good, and the next image opens. **Ctrl+Z** takes it back. The summary counts them.
+
 Every crop is saved as a **1024×1024** image in an `output` folder next to the source images. You can pick another folder at the bottom of the side panel.
 
 When you open a folder, its subfolders are recreated in the output: `ships/carrack.png` is saved in `output/ships/`. Folders named `output` are skipped, so finished crops are never opened again.
@@ -47,12 +49,12 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | Enter | save and go to the next image |
 | Mouse wheel, `+` `-` | resize the frame (hold Shift for small steps) |
 | ← / → or `S` | previous image / skip this one (the arrows also work in the name field, until you change the name) |
-| Delete | send the source image to the recycle bin |
 | Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
 | `T` | switch between final name and description |
 | `C` | round guide |
 | `R` | frame the whole image again (also: double-click) |
+| Delete | send the source image to the recycle bin and go to the next one |
 | Esc | leave the name field, or finish |
 
 ## Development
