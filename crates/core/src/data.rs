@@ -237,7 +237,8 @@ pub struct ShipInfo {
 pub struct Images {
     /// `https://` URL of the folder, ending with `/`.
     pub base_url: String,
-    /// Ship keys (`anvl_carrack`), in `ships/`.
+    /// Ship keys (`anvl_carrack`), in `ships/`; more photos of the same
+    /// ship as `anvl_carrack-2`, `anvl_carrack-3`...
     #[serde(default)]
     pub ships: BTreeSet<String>,
     /// Manufacturer codes (`anvl`), in `manufacturers/`.
@@ -277,11 +278,29 @@ impl Images {
     /// Photo of a ship from its key, else of its base ship: the last
     /// `_part` is dropped until a listed key is found
     /// (`drak_cutlass_black_exec_military` → `drak_cutlass_black`).
-    pub fn ship_url(&self, key: &str) -> Option<String> {
+    ///
+    /// A ship may have more photos, listed as `<key>-2`, `<key>-3`... (a
+    /// class name never gives a `-`): `pick` chooses one of them, the same
+    /// one for the same `pick`.
+    pub fn ship_url(&self, key: &str, pick: u64) -> Option<String> {
         let mut k = key;
         loop {
-            if let Some(url) = self.url("ships", k) {
-                return Some(url);
+            if self.ships.contains(k) {
+                let prefix = format!("{k}-");
+                let extra: Vec<&String> = self
+                    .ships
+                    .range(prefix.clone()..)
+                    .take_while(|v| v.starts_with(&prefix))
+                    .filter(|v| {
+                        let n = &v[prefix.len()..];
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                    })
+                    .collect();
+                let chosen = match (pick % (extra.len() as u64 + 1)) as usize {
+                    0 => k,
+                    n => extra[n - 1],
+                };
+                return self.url("ships", chosen);
             }
             k = &k[..k.rfind('_')?];
         }
@@ -651,12 +670,19 @@ mod tests {
                 assert!(f.is_file(), "missing {}", f.display());
             }
         }
+        // One more photo of a ship (`<key>-2`) needs the ship's first one.
+        for k in &images.ships {
+            if let Some((ship, n)) = k.split_once('-') {
+                assert!(images.ships.contains(ship), "{k} without {ship}");
+                assert!(n.parse::<u32>().is_ok_and(|n| n >= 2), "{k}");
+            }
+        }
     }
 
     #[test]
     fn embedded_bundle_is_valid() {
         DataBundle::parse(include_str!("../../../data/sc-rpc-data.json")).unwrap();
-        assert_eq!(DataBundle::embedded().version, 17);
+        assert_eq!(DataBundle::embedded().version, 18);
     }
 
     #[test]
@@ -668,7 +694,7 @@ mod tests {
         assert_eq!(d.ship_display(class).0, "Ursa");
         let photo = d.images.as_ref().unwrap();
         assert!(photo
-            .ship_url(&DataBundle::ship_key(class))
+            .ship_url(&DataBundle::ship_key(class), 0)
             .unwrap()
             .ends_with("/rsi_ursa_rover.jpg"));
         assert!(d.is_ground_vehicle("GRIN_MXC"));
@@ -764,16 +790,46 @@ mod tests {
         let images = DataBundle::embedded().images.unwrap();
         let base = &images.base_url;
         assert_eq!(
-            images.ship_url("argo_atls_geo_collector_grad01"),
+            images.ship_url("argo_atls_geo_collector_grad01", 0),
             Some(format!("{base}ships/argo_atls_geo.jpg"))
         );
         // Its own photo first.
         assert_eq!(
-            images.ship_url("drak_cutlass_black_exec_stealth"),
+            images.ship_url("drak_cutlass_black_exec_stealth", 0),
             Some(format!("{base}ships/drak_cutlass_black_exec_stealth.jpg"))
         );
-        assert_eq!(images.ship_url("drak_unknown_ship"), None);
-        assert_eq!(images.ship_url(""), None);
+        assert_eq!(images.ship_url("drak_unknown_ship", 0), None);
+        assert_eq!(images.ship_url("", 0), None);
+    }
+
+    #[test]
+    fn ship_with_several_photos_shows_one_of_them() {
+        let mut images = DataBundle::embedded().images.unwrap();
+        let base = images.base_url.clone();
+        // The last two are not photos of the Corsair: no number, another ship.
+        for k in [
+            "drak_corsair-2",
+            "drak_corsair-3",
+            "drak_corsair-old",
+            "drak_corsair_x-2",
+        ] {
+            images.ships.insert(k.into());
+        }
+        let url = |pick| images.ship_url("drak_corsair", pick).unwrap();
+        assert_eq!(url(0), format!("{base}ships/drak_corsair.jpg"));
+        assert_eq!(url(1), format!("{base}ships/drak_corsair-2.jpg"));
+        assert_eq!(url(2), format!("{base}ships/drak_corsair-3.jpg"));
+        assert_eq!(url(3), url(0));
+        // A variant without photo picks among its base ship's.
+        assert_eq!(
+            images.ship_url("drak_corsair_collector_military", 4),
+            Some(format!("{base}ships/drak_corsair-2.jpg"))
+        );
+        // A ship with one photo always shows it.
+        assert_eq!(
+            images.ship_url("rsi_perseus", 7),
+            Some(format!("{base}ships/rsi_perseus.jpg"))
+        );
     }
 
     #[test]
