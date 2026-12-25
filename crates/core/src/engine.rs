@@ -42,6 +42,7 @@ pub const HEALTH_KEYS: &[&str] = &[
     "telemetry.unavailable_build",
     "telemetry.no_passphrase",
     "telemetry.bad_passphrase",
+    "telemetry.not_allowed",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -992,6 +993,10 @@ impl Core {
 
     fn start_telemetry(&mut self) {
         self.stop_telemetry();
+        if !self.settings.telemetry_allowed() {
+            self.telemetry_health = SourceHealth::Off("telemetry.not_allowed".into());
+            return;
+        }
         let Some(paths) = self.game.as_ref().and_then(|g| g.paths.as_ref()) else {
             self.telemetry_health = SourceHealth::Off("telemetry.schema_missing".into());
             return;
@@ -1041,7 +1046,12 @@ impl Core {
         if !settings.show_uec {
             self.state.uec = None;
         }
+        let answered = settings.telemetry_allowed() != self.settings.telemetry_allowed();
         self.settings = settings;
+        // Applies mid-game: a no also drops what telemetry already told.
+        if answered && self.game.as_ref().is_some_and(|g| g.paths.is_some()) {
+            self.start_telemetry();
+        }
     }
 
     fn apply_data(&mut self, data: DataBundle) {
@@ -1368,7 +1378,11 @@ mod tests {
 
     #[tokio::test]
     async fn engine_end_to_end_with_fakes() {
-        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        let settings = Settings {
+            telemetry_consent: Some(true),
+            ..Settings::default_fr()
+        };
+        let mut f = start(&format!("{JOIN}{STANTON}"), settings);
         let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
         let p = st.presence.unwrap();
         assert_eq!(p.state, None);
@@ -1675,6 +1689,28 @@ mod tests {
         // The game rewrites its log (current mtime, after the process started).
         fs::write(&f.log, format!("{JOIN}{PYRO}")).unwrap();
         wait_for(&mut f.status, |s| state_is(s, "Pyro")).await;
+        f.handle.take().unwrap().shutdown();
+    }
+
+    /// Without a yes, telemetry is not even opened; the log still feeds the card.
+    #[tokio::test]
+    async fn telemetry_waits_for_the_players_yes() {
+        let mut f = start(&format!("{JOIN}{STANTON}"), Settings::default_fr());
+        let not_allowed = SourceHealth::Off("telemetry.not_allowed".into());
+        // The fake game has no schema: what a started telemetry reports here.
+        let tried = SourceHealth::Off("telemetry.schema_missing".into());
+        let st = wait_for(&mut f.status, |s| state_is(s, "Stanton")).await;
+        assert_eq!(st.telemetry, not_allowed);
+
+        let answer = |yes| Settings {
+            telemetry_consent: Some(yes),
+            ..Settings::default_fr()
+        };
+        f.handle.as_ref().unwrap().set_settings(answer(true));
+        wait_for(&mut f.status, |s| s.telemetry == tried).await;
+        f.handle.as_ref().unwrap().set_settings(answer(false));
+        let st = wait_for(&mut f.status, |s| s.telemetry == not_allowed).await;
+        assert!(state_is(&st, "Stanton"));
         f.handle.take().unwrap().shutdown();
     }
 

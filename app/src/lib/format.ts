@@ -15,7 +15,9 @@ export function telemetryProblem(status: EngineStatus | null): string | null {
   if (!status?.game) return null;
   const { key } = healthView(status.telemetry);
   if (!key?.startsWith("telemetry.")) return null;
-  return key === "telemetry.waiting_game" || key === "telemetry.unavailable_build" ? null : key;
+  // Not problems: no game yet, nothing to connect to, or the player's own choice.
+  const expected = ["telemetry.waiting_game", "telemetry.unavailable_build", "telemetry.not_allowed"];
+  return expected.includes(key) ? null : key;
 }
 
 /** `m:ss` under an hour, `h:mm:ss` otherwise. */
@@ -31,6 +33,14 @@ export function formatClock(totalSeconds: number): string {
 /** The referral code in a pasted code or enlist link; `null` if there is none. */
 export function referralCode(text: string): string | null {
   return text.toUpperCase().match(/\bSTAR-[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0] ?? null;
+}
+
+/** A pasted web address as an https:// link, its scheme optional; `null` if it is not one. */
+export function httpsUrl(text: string): string | null {
+  const bare = text.trim().replace(/^https?:\/\//i, "");
+  if (!/^[^\s/:@]+\.[^\s/:@]+([/?#]\S*)?$/.test(bare)) return null;
+  const url = `https://${bare}`;
+  return URL.canParse(url) ? url : null;
 }
 
 /** `47 min`, `1 h 05`; under a minute, `< 1 min`. */

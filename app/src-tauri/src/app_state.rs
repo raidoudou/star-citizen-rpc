@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use sc_rpc_core::data::DataBundle;
 use sc_rpc_core::discord::IpcTransport;
 use sc_rpc_core::engine::{AppDirs, Engine, EngineHandle, EngineStatus, SourceHealth};
-use sc_rpc_core::presence::build_presence;
+use sc_rpc_core::presence::{build_presence, Presence};
 use sc_rpc_core::process::{ProcessProbe, SysinfoProbe};
 use sc_rpc_core::session::SessionRecap;
 use sc_rpc_core::settings::Settings;
@@ -123,6 +123,34 @@ pub fn demo_state(now: SystemTime) -> PlayerState {
         deaths: 1,
         contracts: ["demo-contract".to_string()].into(),
         ..PlayerState::default()
+    }
+}
+
+/// The demo flight as the introduction shows it: whole, or with only what
+/// `Game.log` tells when the player keeps telemetry off.
+fn sample_state(now: SystemTime, telemetry: bool) -> PlayerState {
+    let demo = demo_state(now);
+    if telemetry {
+        return PlayerState {
+            // Long enough for the countdown to outlast the reading.
+            quantum: sourced(Quantum {
+                destination: None,
+                eta: Some(now + Duration::from_secs(12 * 60)),
+                since: Some(now),
+                distance_m: Some(12_400_000_000),
+            }),
+            ..demo
+        };
+    }
+    PlayerState {
+        activity: None,
+        crew_role: None,
+        vehicle_class: None,
+        vehicle_kind: None,
+        quantum: None,
+        flight: None,
+        uec: None,
+        ..demo
     }
 }
 
@@ -240,6 +268,15 @@ impl AppState {
 
     pub fn paused(&self) -> bool {
         lock(&self.inner).paused
+    }
+
+    /// Sample card for the introduction, with the player's own settings.
+    pub fn sample_presence(&self, settings: &Settings, telemetry: bool) -> Option<Presence> {
+        build_presence(
+            &sample_state(SystemTime::now(), telemetry),
+            settings,
+            &self.data,
+        )
     }
 
     fn demo_status(&self, settings: &Settings) -> EngineStatus {
@@ -577,6 +614,23 @@ mod tests {
         assert!(is_paused_status(&state.status()));
         state.set_paused(false);
         assert!(state.status().presence.is_some());
+    }
+
+    /// The introduction's comparison must be honest: without telemetry, the
+    /// sample card holds only what `Game.log` tells.
+    #[test]
+    fn sample_card_without_telemetry_shows_only_the_log() {
+        let data = DataBundle::embedded();
+        let card = |telemetry| {
+            let state = sample_state(SystemTime::now(), telemetry);
+            let p = build_presence(&state, &Settings::default_fr(), &data).unwrap();
+            serde_json::to_string(&p).unwrap()
+        };
+        assert!(card(true).contains("Perseus"));
+        let log_only = card(false);
+        assert!(!log_only.contains("Perseus"), "{log_only}");
+        assert!(!log_only.contains("jump"), "{log_only}");
+        assert!(log_only.contains("Stanton"), "{log_only}");
     }
 
     #[test]

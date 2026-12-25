@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { app, t } from "./store.svelte";
+  import type { Presence } from "./api";
   import { formatClock, systemTimeMs } from "./format";
+
+  /** Shown instead of the live presence. */
+  let { sample }: { sample?: Presence | null } = $props();
 
   let now = $state(Date.now());
   onMount(() => {
@@ -9,7 +13,7 @@
     return () => clearInterval(id);
   });
 
-  const presence = $derived(app.status?.presence ?? null);
+  const presence = $derived(sample !== undefined ? sample : (app.status?.presence ?? null));
   const timer = $derived.by(() => {
     if (!presence) return null;
     if (presence.end) {
@@ -60,7 +64,7 @@
   {:else}
     <div class="card"><p class="idle">{t("preview.idle")}</p></div>
   {/if}
-  {#if app.info?.demo}<p class="muted small demo">{t("preview.demo")}</p>{/if}
+  {#if app.info?.demo && sample === undefined}<p class="muted small demo">{t("preview.demo")}</p>{/if}
 </section>
 
 <style>

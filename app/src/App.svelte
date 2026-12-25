@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import TelemetryAlert from "./lib/TelemetryAlert.svelte";
+  import Onboarding from "./lib/Onboarding.svelte";
   import DiagnosticTab from "./lib/DiagnosticTab.svelte";
   import ErrorBox from "./lib/ErrorBox.svelte";
   import PresenceTab from "./lib/PresenceTab.svelte";
@@ -36,39 +37,43 @@
   }
 </script>
 
-<main>
-  <h1 class="sr-only">{t("app.title")}</h1>
-  <UpdatePrompt />
-  <TelemetryAlert onopen={() => (tab = "telemetry")} />
-  {#if app.error}<ErrorBox error={app.error} />{/if}
+{#if app.onboarding}
+  <Onboarding />
+{:else}
+  <main>
+    <h1 class="sr-only">{t("app.title")}</h1>
+    <UpdatePrompt />
+    <TelemetryAlert onopen={() => (tab = "telemetry")} />
+    {#if app.error}<ErrorBox error={app.error} />{/if}
 
-  {#key tab}
-    <div class="content">
-      {#if !app.settings}
-        <p class="page muted">…</p>
-      {:else if tab === "presence"}
-        <PresenceTab />
-      {:else if tab === "session"}
-        <SessionTab />
-      {:else if tab === "telemetry"}
-        <TelemetryTab />
-      {:else if tab === "diagnostic"}
-        <DiagnosticTab />
-      {:else}
-        <SettingsTab />
-      {/if}
-    </div>
-  {/key}
+    {#key tab}
+      <div class="content">
+        {#if !app.settings}
+          <p class="page muted">…</p>
+        {:else if tab === "presence"}
+          <PresenceTab />
+        {:else if tab === "session"}
+          <SessionTab />
+        {:else if tab === "telemetry"}
+          <TelemetryTab />
+        {:else if tab === "diagnostic"}
+          <DiagnosticTab />
+        {:else}
+          <SettingsTab />
+        {/if}
+      </div>
+    {/key}
 
-  <footer>
-    <span>{t("app.notice")}</span>
-    <button class="link" onclick={openLegal}>{t("app.legal")}</button>
-  </footer>
-  <nav aria-label={t("app.title")}>
-    {#each tabs as id (id)}
-      <button aria-current={tab === id ? "page" : undefined} onclick={() => (tab = id)}>
-        {t(`tab.${id}`)}
-      </button>
-    {/each}
-  </nav>
-</main>
+    <footer>
+      <span>{t("app.notice")}</span>
+      <button class="link" onclick={openLegal}>{t("app.legal")}</button>
+    </footer>
+    <nav aria-label={t("app.title")}>
+      {#each tabs as id (id)}
+        <button aria-current={tab === id ? "page" : undefined} onclick={() => (tab = id)}>
+          {t(`tab.${id}`)}
+        </button>
+      {/each}
+    </nav>
+  </main>
+{/if}

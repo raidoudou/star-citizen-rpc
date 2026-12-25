@@ -16,7 +16,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 
 | Folder | File name | Used for |
 |---|---|---|
-| `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`) | large image, in that ship |
+| `ships/` | in-game ship class, lowercased (`anvl_carrack.jpg`); more photos of the same ship end with a dash and a number from 2 (`anvl_carrack-2.jpg`, `anvl_carrack-3.jpg`) | large image, in that ship. When a ship has several photos, the app shows one of them, the same one for a whole game session |
 | `planets/` | jurisdiction or celestial body, lowercased (`hurston.png`, `daymar.png`, `pyro_iv.png`) | large image, out of a ship in that jurisdiction, when the location is shown |
 | `locations/` | city or station, lowercased (`new_babbage.jpg`, `hur_l1_green_glade_station.jpg`); a jump gateway also carries its system, since several share a name (`pyro_gateway_stanton.jpg`, `pyro_gateway_nyx.jpg`) | the place where the player is (5.0 telemetry): large image on foot, small image in a vehicle. A numbered place without its own picture takes its family's (`peoples_service_station_delta` → `peoples_service_station.jpg`) |
 | `jurisdictions/` | jurisdiction, lowercased, without the company's last words (`hurston.png` for Hurston Dynamics, `peoples_alliance.png`) | small image in a ship, instead of the manufacturer's logo, when the place has no picture of its own |
@@ -26,7 +26,7 @@ All file names are lowercase, without spaces or accents (spaces and dashes becom
 ## Adding an image
 
 1. Put the image in its folder, named and in the format given above.
-2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `locations`, `jurisdictions`, `manufacturers` or `icons`.
+2. Add its key (the file name without its extension) to the matching list under `images` in `data/sc-rpc-data.json`: `ships`, `planets`, `locations`, `jurisdictions`, `manufacturers` or `icons`. One more photo of a ship is listed the same way (`anvl_carrack-2`), next to the ship's first photo, which must exist (`anvl_carrack`).
 3. If it comes from the wiki, credit it in [CREDITS.md](CREDITS.md), in the same commit.
 4. Increment `version` in that file, as for any data change (see [CONTRIBUTING.md](../../CONTRIBUTING.md)): running apps get the new list with the next data release.
 

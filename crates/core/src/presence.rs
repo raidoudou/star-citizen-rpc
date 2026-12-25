@@ -387,9 +387,17 @@ pub fn build_presence(
     // Images: in a vehicle, its photo large and the place small (else its
     // brand); on foot, the place large and the on-foot badge small.
     let images = data.images.as_ref();
-    let ship_photo = shown_class
-        .map(DataBundle::ship_key)
-        .and_then(|k| images?.ship_url(&k));
+    // A ship with several photos keeps the same one for the whole game
+    // session, so the presence is not resent; another session, another ship
+    // may show another.
+    let photo_pick = state
+        .session_start
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let ship_photo = shown_class.map(DataBundle::ship_key).and_then(|k| {
+        let pick = k.bytes().fold(photo_pick, |p, b| p.wrapping_add(b.into()));
+        images?.ship_url(&k, pick)
+    });
     let known = ship.as_ref().and_then(|(_, info)| *info);
     let brand_logo = known.and_then(|i| images?.url("manufacturers", &image_key(&i.mfr_code)));
     let ship_text = ship.as_ref().map(|(name, info)| {
@@ -810,6 +818,7 @@ fn generic_key(state: &PlayerState) -> &'static str {
 mod tests {
     use super::*;
     use crate::state::{set, Contract, Location, MasterMode, Quantum, Source, VehicleStatus};
+    use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
 
     fn t() -> SystemTime {
@@ -953,6 +962,36 @@ mod tests {
         assert_eq!(a.large_image, format!("{base}ships/rsi_perseus.jpg"));
         assert_eq!(a.small_image, Some(format!("{base}manufacturers/rsi.png")));
         assert!(a.large_text.unwrap().starts_with("Perseus — "));
+    }
+
+    #[test]
+    fn one_of_the_ship_photos_for_the_whole_session() {
+        let mut d = data();
+        let images = d.images.as_mut().unwrap();
+        let base = images.base_url.clone();
+        images.ships.insert("rsi_perseus-2".into());
+        images.ships.insert("rsi_perseus-3".into());
+        let s = Settings::default_fr();
+        let photo = |st: &PlayerState| build_presence(st, &s, &d).unwrap().large_image;
+
+        // The same photo as long as the session lasts, whatever else changes.
+        let mut st = flying_perseus();
+        let first = photo(&st);
+        st.quantum = None;
+        st.activity = sourced(Activity::Landed);
+        assert_eq!(photo(&st), first);
+
+        // Over the sessions, each photo is shown.
+        let mut seen = BTreeSet::new();
+        for secs in 0..3 {
+            st.session_start = Some(t() + Duration::from_secs(secs));
+            seen.insert(photo(&st));
+        }
+        let all: BTreeSet<String> = ["rsi_perseus", "rsi_perseus-2", "rsi_perseus-3"]
+            .iter()
+            .map(|k| format!("{base}ships/{k}.jpg"))
+            .collect();
+        assert_eq!(seen, all);
     }
 
     #[test]
