@@ -16,7 +16,7 @@ The interface is in French for now.
    - drag a corner or turn the mouse wheel to resize it;
    - click outside the frame to centre it there.
 3. Give the image a name, then press **Enter**. The next image opens at once while the crop is saved in the background.
-4. Press **Esc** to finish early. A summary lists everything that was saved.
+4. Press **Esc** to finish early. A summary lists everything that was saved, with buttons to open the `output` folder or copy its path.
 
 When the folder has subfolders, you first choose which ones to crop. The strip under the image shows the whole batch: click a thumbnail to jump to it (✓ saved, – skipped, ! to replace). The search field next to it (**Ctrl+F**) filters the thumbnails by file name, name or folder; **Enter** opens the first match.
 
@@ -41,11 +41,36 @@ Known names of the RPC are suggested while you type (↑ ↓ to choose, Enter to
 
 If a name is already taken in the output folder, the file gets a number (`_2`, `_3`, …) so nothing is overwritten. If you go back to an image you already saved and save it again, the earlier file is replaced.
 
+### Extra images
+
+A name can have several images: the main one, `anvl_carrack.jpg`, and extra ones, `anvl_carrack-2.jpg`, `anvl_carrack-3.jpg`, … (a dash, then a number from 2). The RPC picks one of them.
+
+Tick **Image supplémentaire** (**E**) and type the name as usual: the crop is saved under the next free number, and the main image is left alone. The line under the checkbox shows the file name it will get. A number counts as taken when:
+
+- a file with that name is in the same output folder, in any format;
+- another image you cropped got it, even if the `output` folder was emptied since;
+- it is listed under `images` in `data/sc-rpc-data.json` (read when the tool is built).
+
+The tick is for the image on screen only; the next image starts unticked. Saving the same image again keeps its number. It has no effect on a description (`TMP_…`).
+
+With **Même image aussi pour**, each name gets its own next free number. An extra image marked **À remplacer** gives its number to the image that replaces it.
+
+In the suggestions, extra images are not listed as names: the name says how many images it already has.
+
 ### One image for several ships
 
 Under **Même image aussi pour**, add the other names the image is for (**L**): the crop is saved once per name. When you click suggestions, the list stays open so you can add several variants in a row. If you save the image again without one of the names, that file is removed.
 
-The other way round, when you are on an image and the picture you want is already done, press **I** or click **Reprendre une image déjà faite** and choose it: the exported file is copied under the current name, and the image on screen counts as done. The two stay linked: saving or replacing the first image updates the copy, as long as they are in the same output subfolder. Only images whose exported file is still in the output folder are offered.
+### Same images as another ship
+
+When a ship looks the same as another one (a variant, for example), press **I** or click **Mêmes images que…** and choose that other ship. All its images, main and extra, are copied under the current name, and the image on screen counts as done.
+
+The two ships stay linked, even after a restart:
+
+- every image you save later for the first ship is also saved for the linked one. The names are shown under **Aussi pour les vaisseaux liés**, where **délier** ends the link;
+- saving one of the first ship's images again updates its copy, as long as both are in the same output subfolder.
+
+Give the linked ship a main image of its own to end the link too; its copies are then removed. An extra image is added to the ones it shares. Every ship that has an image is offered: the ones in the output folder, and the ones the RPC already has (`assets/game/ships`, in the repository the tool was built from). A main image the linked ship already had in the output folder is replaced.
 
 ### Images to replace
 
@@ -68,7 +93,8 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
 | `L` | add another name for the same image |
-| `I` | use an image already done for this name |
+| `I` | take all the images of another ship |
+| `E` | save as an extra image of the name (`name-2`, `name-3`, …) |
 | Ctrl+F | search the batch |
 | `M` | mark the image as to replace, or take the mark off |
 | `T` | switch between final name and description |

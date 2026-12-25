@@ -15,7 +15,7 @@
   let shown = $derived(
     items
       .map((it, i) => ({ it, i }))
-      .filter(({ it }) => !query.trim() || matches(query, [fileName(it.path), it.name, it.subDir, ...it.links])),
+      .filter(({ it }) => !query.trim() || matches(query, [fileName(it.path), it.name, it.subDir, ...it.links, it.out?.fileName ?? ""])),
   );
 
   const LABEL = { todo: "à faire", saved: "enregistrée", skipped: "passée", replace: "à remplacer" };
@@ -54,7 +54,7 @@
 </div>
 <nav class="strip" bind:this={strip} onwheel={wheel} aria-label="Images du lot">
   {#each shown as { it, i } (it.path)}
-    {@const title = `${it.subDir ? `${it.subDir}\\` : ""}${fileName(it.path)} (${LABEL[it.status]})`}
+    {@const title = `${it.subDir ? `${it.subDir}\\` : ""}${fileName(it.path)} (${LABEL[it.status]}${it.status === "saved" && it.out ? ` : ${it.out.fileName}` : ""})`}
     <button
       class={it.status}
       class:current={i === index}

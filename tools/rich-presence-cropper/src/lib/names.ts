@@ -12,6 +12,23 @@ export function slugify(text: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+/**
+ * An extra image of a name is saved as `name-2`, `name-3`…, next to the main image `name`.
+ * `slugify` never leaves a dash, so only these files have one.
+ */
+const EXTRA = /-(\d+)$/;
+
+/** The number of an extra image (`anvl_carrack-2` gives 2); 0 for any other name. */
+export function extraOf(stem: string): number {
+  return Number(EXTRA.exec(stem)?.[1] ?? 0);
+}
+
+/** The name an extra image belongs to; any other name as it is. */
+export function baseOf(stem: string): string {
+  return stem.replace(EXTRA, "");
+}
+
+
 /** File name of a path, without its folder or extension. */
 export function stemOf(path: string): string {
   const name = path.split(/[\\/]/).pop() ?? path;

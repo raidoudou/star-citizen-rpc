@@ -1,7 +1,7 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { fileName, fileStem, originalStem } from "./names";
-  import type { Marked } from "./progress";
+  import { isExtra, type Marked } from "./progress";
   import { thumbnail } from "./thumbs";
 
   let { marked, onreplace, onunmark }: {
@@ -20,6 +20,7 @@
         <canvas width="112" height="112" use:thumbnail={convertFileSrc(m.path)}></canvas>
         <div class="what">
           <span class="stem">{fileStem(m.name, m.temp) || originalStem(m.path)}</span>
+          {#if isExtra(m)}<span class="small">Image supplémentaire{m.out?.fileName ? ` : ${m.out.fileName}` : ""}</span>{/if}
           {#if m.links.length}<span class="small">Aussi pour : {m.links.join(", ")}</span>{/if}
           <span class="muted small" title={m.path}>{m.subDir ? `${m.subDir}\\` : ""}{fileName(m.path)}</span>
         </div>

@@ -2,21 +2,22 @@
   import { onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { matches } from "./names";
-  import type { Done } from "./progress";
+  import type { Ship } from "./progress";
   import { thumbnail } from "./thumbs";
 
-  let { images, name, onpick, onclose }: {
-    images: Done[];
+  let { ships, name, onpick, onclose }: {
+    ships: Ship[];
     name: string;
-    onpick: (d: Done) => void;
+    onpick: (s: Ship) => void;
     onclose: () => void;
   } = $props();
 
+  const SHOWN = 4;
   let dialog: HTMLDialogElement;
   let list = $state<HTMLElement | null>(null);
   let query = $state("");
   let picked = $state(0);
-  let shown = $derived(images.filter((d) => !query.trim() || matches(query, [d.name, ...d.links])));
+  let shown = $derived(ships.filter((s) => !query.trim() || matches(query, [s.name])));
 
   onMount(() => dialog.showModal());
 
@@ -33,39 +34,42 @@
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} onkeydown={keydown} aria-labelledby="pick-done">
-  <h2 id="pick-done">Quelle image pour <span class="target">{name}</span> ?</h2>
+<dialog bind:this={dialog} {onclose} onkeydown={keydown} aria-labelledby="pick-ship">
+  <h2 id="pick-ship"><span class="target">{name}</span> : mêmes images que quel vaisseau ?</h2>
+  <p class="muted small">Il prend toutes ses images, et celles que tu lui ajouteras plus tard.</p>
   <!-- svelte-ignore a11y_autofocus -->
   <input
     autofocus
     bind:value={query}
     oninput={() => (picked = 0)}
-    placeholder="Chercher une image déjà faite"
-    aria-label="Chercher une image déjà faite"
+    placeholder="Chercher un vaisseau"
+    aria-label="Chercher un vaisseau"
     role="combobox"
     aria-expanded="true"
-    aria-controls="done-images"
-    aria-activedescendant={shown.length ? `done-${picked}` : undefined}
+    aria-controls="ships"
+    aria-activedescendant={shown.length ? `ship-${picked}` : undefined}
     spellcheck="false"
     autocomplete="off"
   />
   {#if shown.length}
-    <div class="images" id="done-images" role="listbox" aria-label="Images déjà faites" bind:this={list}>
-      {#each shown as d, i (d.key)}
+    <div class="ships" id="ships" role="listbox" aria-label="Vaisseaux qui ont des images" bind:this={list}>
+      {#each shown as s, i (s.name)}
         <!-- The keyboard works from the search field. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="image" class:on={i === picked} id="done-{i}" role="option" tabindex="-1" aria-selected={i === picked} onclick={() => onpick(d)}>
-          <canvas width="112" height="112" use:thumbnail={convertFileSrc(d.path)}></canvas>
+        <div class="ship" class:on={i === picked} id="ship-{i}" role="option" tabindex="-1" aria-selected={i === picked} onclick={() => onpick(s)}>
           <span class="what">
-            <span>{d.name}</span>
-            {#if d.links.length}<span class="muted small">Aussi pour : {d.links.join(", ")}</span>{/if}
+            <span>{s.name}</span>
+            <span class="muted small">{s.images.length} image{s.images.length > 1 ? "s" : ""}{s.app ? " · déjà dans l'app" : ""}</span>
           </span>
+          {#each s.images.slice(0, SHOWN) as d (d.path)}
+            <canvas width="112" height="112" use:thumbnail={convertFileSrc(d.path)}></canvas>
+          {/each}
         </div>
       {/each}
     </div>
   {:else}
     <p class="muted none">
-      {images.length ? "Aucune image de ce nom." : "Aucune image exportée n'est encore dans le dossier output."}
+      {"Aucun vaisseau de ce nom n'a d'image."}
     </p>
   {/if}
   <div class="row"><button onclick={onclose}>Annuler</button></div>
@@ -73,19 +77,20 @@
 
 <style>
   dialog {
-    width: min(520px, calc(100vw - 48px)); height: min(620px, calc(100vh - 48px)); padding: 20px;
+    width: min(560px, calc(100vw - 48px)); height: min(620px, calc(100vh - 48px)); padding: 20px;
     color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   }
   dialog[open] { display: flex; flex-direction: column; gap: 12px; }
   dialog::backdrop { background: rgba(10, 12, 20, 0.7); }
   h2 { margin: 0; font-size: 16px; }
+  p { margin: 0; }
   .target { color: var(--accent); overflow-wrap: anywhere; }
-  .images, .none { flex: 1; min-height: 0; }
-  .images { overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
-  .image { display: flex; align-items: center; gap: 12px; padding: 6px 10px; cursor: pointer; }
-  .image:hover, .image:focus-visible { background: var(--panel-2); }
-  .image.on { background: var(--line); }
+  .ships, .none { flex: 1; min-height: 0; }
+  .ships { overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .ship { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; }
+  .ship:hover, .ship:focus-visible { background: var(--panel-2); }
+  .ship.on { background: var(--line); }
   canvas { flex: none; width: 48px; height: 48px; border-radius: 5px; background: var(--bg); }
-  .what { min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+  .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
   .row { justify-content: flex-end; }
 </style>
