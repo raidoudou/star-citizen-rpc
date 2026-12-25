@@ -6,15 +6,15 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Cropper from "./lib/Cropper.svelte";
   import Links from "./lib/Links.svelte";
-  import PickDone from "./lib/PickDone.svelte";
+  import PickShip from "./lib/PickShip.svelte";
   import Picker from "./lib/Picker.svelte";
   import Strip from "./lib/Strip.svelte";
   import ToReplace from "./lib/ToReplace.svelte";
   import { fullSquare, scaleAround, type Size } from "./lib/geometry";
-  import { fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
+  import { baseOf, extraOf, fileName, fileStem, originalStem, slugify, stemOf, TEMP_PREFIX } from "./lib/names";
   import {
-    disown, doneIn, extrasIn, foldersOf, forget, isExtra, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, toItem, unmark, writeProgress,
-    type Done, type Folder, type Item, type Marked, type Saved, type Source,
+    copiesOf, disown, extrasIn, followers, foldersOf, forget, isExtra, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, shipsIn, toItem, unmark, writeProgress,
+    type Folder, type Item, type Marked, type Saved, type Ship, type ShipLinks, type Source,
   } from "./lib/progress";
   import { EXTRA_KEYS, imagesNote, suggest, type Known } from "./lib/suggest";
 
@@ -69,12 +69,15 @@
   let linkText = $state("");
   let linkInput = $state<HTMLInputElement | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
-  /** The exported images to choose from, while the image on screen is being linked to one. */
-  let choices = $state.raw<Done[] | null>(null);
+  /** The ships to choose from, while the name on screen is being linked to one. */
+  let choices = $state.raw<Ship[] | null>(null);
+  let shipLinks = $state<ShipLinks>(JSON.parse(localStorage.getItem("shipLinks") ?? "{}"));
 
   let item = $derived(items[index] as Item | undefined);
   let stem = $derived(item ? fileStem(item.name, item.temp) || originalStem(item.path) : "");
   let known = $derived(typed && nameFocused && item ? suggest(item.name).filter((k) => k.key !== item.name || item.temp) : []);
+  /** The names linked to the one on screen: they get this image too. */
+  let linked = $derived(item && !item.temp ? followers(shipLinks, stem) : []);
   let lastTodo = $derived(!items.some((it, i) => i !== index && it.status === "todo"));
   let savedCount = $derived(items.filter((i) => i.status === "saved").length);
   let skippedCount = $derived(items.filter((i) => i.status === "skipped").length);
@@ -327,7 +330,9 @@
 
   /** The files an image replaces when saved: its own earlier ones, or those of the image it takes the place of. */
   function previousOf(it: Item): string[] {
-    return [...outFiles(it.out), ...(it.replaces?.files ?? [])];
+    // An extra image of its own is added to the ones taken from a linked ship.
+    const own = isExtra(it) && it.out?.shared ? [] : outFiles(it.out);
+    return [...own, ...(it.replaces?.files ?? [])];
   }
 
   /** How the names of an image become files: as its main image, or as an extra one with the next free number. */
@@ -357,6 +362,15 @@
     const it = item;
     if (!it || !it.crop || !natural || busy || !outDir || !namesReady(it)) return;
     const { x, y, size } = it.crop;
+    const main = fileStem(it.name, it.temp);
+    if (!it.temp) {
+      // A main image of its own: this name no longer takes the ones of another ship.
+      if (!isExtra(it) && shipLinks[main]) {
+        delete shipLinks[main];
+        keepLinks();
+      }
+      it.links = [...new Set([...it.links, ...followers(shipLinks, main)])].filter((l) => l !== main);
+    }
     const req = {
       source: it.path, x, y, size, format, fileStem: fileStem(it.name, it.temp), links: [...it.links],
       outDir, subDir: it.subDir, outSize: OUT_SIZE, ...naming(it, outDir),
@@ -364,35 +378,93 @@
     await finish(it, () => write(it, "export_crop", req));
   }
 
-  /** Opens the choice of an exported image to use instead of the one on screen. */
-  async function chooseDone() {
+  /** Opens the choice of the ship whose images the name on screen takes. */
+  async function chooseShip() {
     const it = item;
     if (!it || busy || choices || !namesReady(it)) return;
+    if (it.temp) return void (error = "Donne d'abord un nom final à cette image : une description ne peut pas être liée à un vaisseau.");
     await queue; // The images just saved are in the list too.
-    const all = doneIn(progress, fileStem(it.name, it.temp), it.path);
+    const names = [fileStem(it.name, false), ...it.links];
+    const all = shipsIn(progress, names[0], it.path).filter((s) => !names.includes(s.name));
     try {
-      const there = await invoke<boolean[]>("files_exist", { paths: all.map((d) => d.path) });
-      if (view === "crop" && item === it) choices = all.filter((_, i) => there[i]);
+      const there = await invoke<boolean[]>("files_exist", { paths: all.flatMap((s) => s.images.map((d) => d.path)) });
+      let n = 0;
+      const ships = all.map((s) => ({ ...s, images: s.images.filter(() => there[n++]) })).filter((s) => s.images.length);
+      if (view === "crop" && item === it) choices = ships;
     } catch (e) {
       error = String(e);
     }
   }
 
-  async function useDone(from: Done) {
+  /** Gives every image of a ship to the names of the image on screen, and the next ones too. */
+  async function useShip(ship: Ship) {
     const it = item;
     choices = null;
     if (!it || !outDir) return;
-    const stem = fileStem(it.name, it.temp);
-    const names = [stem, ...it.links];
-    // An extra image gets a file of its own, whatever the image it is taken from.
-    if (!isExtra(it) && names.includes(from.name)) {
-      error = `${from.name} est déjà le nom de cette image : donne un autre nom à celle-ci.`;
-      return;
-    }
-    const req = { image: from.path, fileStem: stem, links: [...it.links], outDir, subDir: it.subDir, ...naming(it, outDir) };
-    await finish(it, () => write(it, "copy_image", req, (res) => share(progress, items, from, res, names)));
+    const dir = outDir;
+    const names = [fileStem(it.name, false), ...it.links];
+    it.extra = undefined;
+    for (const name of names) shipLinks[name] = ship.name;
+    keepLinks();
+    await finish(it, () => copyShip(it, ship, names, dir));
   }
 
+  async function copyShip(it: Item, ship: Ship, names: string[], dir: string) {
+    let previous = previousOf(it);
+    release(it, previous);
+    const copies: Saved[] = [];
+    // One file list for the image on screen, whatever the number of images.
+    const all = (): Saved => {
+      const [first, ...rest] = copies.flatMap((c) => [{ path: c.path, fileName: c.fileName }, ...(c.links ?? [])]);
+      return { ...first, links: rest, upscaled: copies.some((c) => c.upscaled), shared: copies.every((c) => c.shared) ? ship.name : undefined };
+    };
+    try {
+      for (const from of ship.images) {
+        const extra = extraOf(from.name) > 0;
+        // Copied for an earlier link: those files are used again, unless `output` was emptied since.
+        const had = copiesOf(progress, from, names);
+        const there = await invoke<boolean[]>("files_exist", { paths: had.map((f) => f.path) });
+        release(it, had.filter((_, i) => !there[i]).map((f) => f.path));
+        const kept = had.filter((_, i) => there[i]);
+        if (kept.length) copies.push({ ...kept[0], links: kept.slice(1), upscaled: from.upscaled, shared: ship.name });
+        const missing = names.filter((n) => !kept.some((f) => baseOf(stemOf(f.path)) === n));
+        if (!missing.length) continue;
+        const req = {
+          image: from.path, fileStem: missing[0], links: missing.slice(1), outDir: dir, subDir: it.subDir, previous,
+          extra, taken: extra ? [...EXTRA_KEYS, ...extrasIn(progress, dir, it.subDir, it.path)] : [],
+        };
+        const res = await invoke<Saved>("copy_image", { req });
+        previous = [];
+        copies.push(res);
+        share(progress, items, from, res, missing);
+      }      it.out = all();
+      if (it.replaces && it.replaces.path !== it.path) settle(progress, it.replaces.path);
+      it.replaces = undefined;
+      flash(`${names.join(", ")} : ${copies.length} image${copies.length > 1 ? "s" : ""} de ${ship.name}`);
+      keep(it);
+    } catch (e) {
+      if (copies.length) it.out = all(); // Trying again replaces the copies already made.
+      if (it.status === "saved") it.status = "todo";
+      saveError = `Les images de ${ship.name} n'ont pas toutes été copiées pour ${names[0]}, l'image reste à faire. ${e}`;
+      keep();
+    }
+  }
+
+  /** These files are about to go: the images they were made from stop keeping them up to date. */
+  function release(it: Item, files: string[]) {
+    for (const owner of [...Object.values(progress), ...items]) if (owner !== it) disown(owner, files);
+  }
+
+  function keepLinks() {
+    localStorage.setItem("shipLinks", JSON.stringify(shipLinks));
+  }
+
+  /** The files already saved stay; the next images of the ship are no longer copied. */
+  function unlink(name: string) {
+    delete shipLinks[name];
+    if (item) item.links = item.links.filter((l) => l !== name);
+    keepLinks();
+  }
   /** Goes on to the next image while this one is saved. */
   async function finish(it: Item, task: () => Promise<void>) {
     it.status = "saved";
@@ -402,12 +474,12 @@
     await go(nextTodo(items, index + 1));
   }
 
-  async function write(it: Item, command: "export_crop" | "copy_image", req: object, done?: (res: Saved) => void) {
+  async function write(it: Item, command: "export_crop", req: object) {
     try {
       const previous = previousOf(it);
       const res = await invoke<Saved>(command, { req: { ...req, previous } });
+      release(it, previous);
       for (const other of items) if (other !== it) disown(other, outFiles(res));
-      done?.(res);
       it.out = res;
       if (it.replaces && it.replaces.path !== it.path) settle(progress, it.replaces.path);
       it.replaces = undefined;
@@ -564,7 +636,7 @@
     else if (k === "t") toggleTemp();
     else if (k === "m") toggleMark();
     else if (k === "l") linkInput?.focus();
-    else if (k === "i") chooseDone();
+    else if (k === "i") chooseShip();
     else if (k === "e") toggleExtra();
     else if (k === "r" && natural && item) item.crop = fullSquare(natural);
     else if (k === "n") {
@@ -679,7 +751,7 @@
           {#if item.subDir}<span class="muted small">Dossier : {item.subDir}</span>{/if}
           {#if natural}<span class="muted small">{natural.w} × {natural.h}</span>{/if}
           {#if item.status === "saved"}<span class="tag ok">{item.out ? `déjà enregistrée : ${item.out.fileName}` : "enregistrement en cours"}</span>{/if}
-          {#if item.status === "saved" && item.out?.shared}<span class="tag">même image que {item.out.shared}</span>{/if}
+          {#if item.status === "saved" && item.out?.shared}<span class="tag">mêmes images que {item.out.shared}</span>{/if}
           {#if item.status === "skipped"}<span class="tag">passée</span>{/if}
           {#if item.status === "replace"}<span class="tag warn">à remplacer</span>{/if}
           {#if item.replaces}<span class="tag warn">remplace : {fileName(item.replaces.path)}</span>{/if}
@@ -762,7 +834,15 @@
             {#if isExtra(item)}<span class="muted">· premier numéro libre{item.links.length ? ", pour chaque nom" : ""}</span>{/if}
           </p>
           <Links bind:links={item.links} bind:text={linkText} bind:input={linkInput} main={stem} />
-          <button onclick={chooseDone} disabled={busy} title="Prend l'image d'un vaisseau déjà fait pour ce nom (I)">Reprendre une image déjà faite</button>
+          {#if linked.length}
+            <p class="small linked">
+              <span class="muted">Aussi pour les vaisseaux liés :</span>
+              {#each linked as name (name)}
+                <span>{name} <button class="link" aria-label="Délier {name}" onclick={() => unlink(name)}>délier</button></span>
+              {/each}
+            </p>
+          {/if}
+          <button onclick={chooseShip} disabled={busy} title="Ce nom prend toutes les images d'un autre vaisseau, et les prochaines (I)">Mêmes images que…</button>
         </fieldset>
 
         <fieldset>
@@ -806,7 +886,7 @@
           <dt>Ctrl+Z</dt><dd>récupérer la dernière supprimée</dd>
           <dt>M</dt><dd>marquer à remplacer</dd>
           <dt>N · L</dt><dd>nom · même image pour d'autres</dd>
-          <dt>I</dt><dd>reprendre une image déjà faite</dd>
+          <dt>I</dt><dd>mêmes images qu'un autre vaisseau</dd>
           <dt>E</dt><dd>image supplémentaire (nom-2, nom-3…)</dd>
           <dt>Ctrl+F</dt><dd>chercher dans le lot</dd>
           <dt>T · C · R</dt><dd>description · rond · tout le cadre</dd>
@@ -855,7 +935,7 @@
   {/if}
 
   {#if choices && item}
-    <PickDone images={choices} name={stem} onpick={useDone} onclose={() => (choices = null)} />
+    <PickShip ships={choices} name={stem} onpick={useShip} onclose={() => (choices = null)} />
   {/if}
   {#if dragging}<div class="dropping">Lâche pour ouvrir</div>{/if}
   {#if toast}

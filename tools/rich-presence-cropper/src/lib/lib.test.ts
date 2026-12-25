@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseOf, extraOf, fileStem, matches, originalStem, slugify, stemOf } from "./names";
-import { doneIn, extrasIn, foldersOf, forget, isExtra, markedIn, nextTodo, remember, replacement, settle, share, toItem, unmark, type Item, type Progress } from "./progress";
+import { copiesOf, extrasIn, followers, foldersOf, forget, isExtra, markedIn, nextTodo, remember, replacement, settle, share, shipsIn, toItem, unmark, type Item, type Progress } from "./progress";
 import { imagesNote, suggest, type Known } from "./suggest";
 import { fullSquare, resizeFrom, scaleAround } from "./geometry";
 
@@ -89,7 +89,7 @@ describe("progress", () => {
     corsair.out = { ...corsair.out!, fileName: "corsair.jpg" };
     remember(progress, saved("C:\\ita.png", "o\\ships\\ita.jpg"));
     remember(progress, corsair);
-    const from = doneIn(progress, "corsair_se", "C:\\se.png")[0];
+    const from = shipsIn(progress, "corsair_se", "C:\\se.png")[0].images[0];
     expect(from).toMatchObject({ name: "corsair", path: "o\\ships\\corsair.jpg" });
 
     const copy = { path: "o\\ships\\corsair_se.jpg", fileName: "corsair_se.jpg", upscaled: false, links: [] };
@@ -101,7 +101,7 @@ describe("progress", () => {
     expect(owner).toMatchObject({ links: ["corsair_se"], out: { links: [{ path: copy.path }] } });
     expect(corsair.links).toEqual(["corsair_se"]);
     expect(toItem(progress, source(se.path), false).out).toMatchObject({ path: copy.path, shared: "corsair" });
-    expect(doneIn(progress, "x", "").map((d) => d.name)).toEqual(["corsair", "ita"]);
+    expect(shipsIn(progress, "x", "").map((s) => s.name)).toEqual(["corsair", "corsair_se", "ita"]);
 
     // Saved with its own picture after all: the corsair lets the name go.
     remember(progress, { ...se, out: { ...copy, shared: undefined } });
@@ -111,7 +111,7 @@ describe("progress", () => {
     const progress: Progress = {};
     remember(progress, saved("a.png", "o\\ships\\ita.jpg"));
     const copy = { path: "o\\places\\x.jpg", fileName: "x.jpg", upscaled: false, links: [] };
-    share(progress, [], doneIn(progress, "", "")[0], copy, ["x"]);
+    share(progress, [], shipsIn(progress, "", "")[0].images[0], copy, ["x"]);
     expect(copy).not.toHaveProperty("shared");
     expect(toItem(progress, source("a.png"), false).links).toEqual([]);
   });
@@ -150,11 +150,43 @@ describe("progress", () => {
   it("keeps a copy apart when one of the two is an extra image", () => {
     const progress: Progress = {};
     remember(progress, saved("a.png", "o\\ita.jpg"));
-    const from = doneIn(progress, "", "")[0];
+    const from = shipsIn(progress, "", "")[0].images[0];
     const copy = { path: "o\\ita-2.jpg", fileName: "ita-2.jpg", upscaled: false, links: [] };
     share(progress, [], from, copy, ["ita"]);
     expect(copy).not.toHaveProperty("shared");
     expect(toItem(progress, source("a.png"), false)).toMatchObject({ links: [], out: { path: "o\\ita.jpg" } });
+  });
+  it("groups the images of a ship, linked copies included, the main one first", () => {
+    const progress: Progress = {};
+    const out = { path: "o\\other-2.jpg", fileName: "other-2.jpg", upscaled: false, links: [{ path: "o\\ita-2.jpg", fileName: "ita-2.jpg" }] };
+    remember(progress, { ...saved("a.png", ""), name: "other", links: ["ita"], extra: true, out });
+    remember(progress, saved("b.png", "o\\ita.jpg"));
+    remember(progress, saved("c.png", "p\\ita.jpg"));
+    const ships = shipsIn(progress, "ita", "");
+    expect(ships.map((s) => [s.dir, s.name, s.images.map((d) => d.name)])).toEqual([
+      ["o", "ita", ["ita", "ita-2"]],
+      ["p", "ita", ["ita"]],
+      ["o", "other", ["other-2"]],
+    ]);
+  });
+  it("keeps the extra images of a linked ship up to date", () => {
+    const progress: Progress = {};
+    const out = { path: "o\\ita-2.jpg", fileName: "ita-2.jpg", upscaled: false };
+    remember(progress, { ...saved("a.png", ""), extra: true, out });
+    const copy = { path: "o\\ita_gs-2.jpg", fileName: "ita_gs-2.jpg", upscaled: false, links: [] };
+    share(progress, [], shipsIn(progress, "", "")[0].images[0], copy, ["ita_gs"]);
+    expect(copy).toHaveProperty("shared", "ita-2");
+    // Linked again: the copy is found instead of being made twice.
+    const from = shipsIn(progress, "ita", "").find((s) => s.name === "ita")!.images[0];
+    expect(copiesOf(progress, from, ["ita_gs", "ita_mil"])).toEqual([{ path: copy.path, fileName: "ita_gs-2.jpg" }]);
+    expect(copiesOf(progress, from, ["ita_mil"])).toEqual([]);
+    expect(toItem(progress, source("a.png"), false)).toMatchObject({ links: ["ita_gs"], out: { links: [{ path: copy.path }] } });
+  });
+  it("finds every name linked to a ship, without looping", () => {
+    const links = { gs: "ita", gs_mil: "gs", other: "corsair", ita: "gs_mil" };
+    expect(followers(links, "ita")).toEqual(["gs", "gs_mil"]);
+    expect(followers(links, "corsair")).toEqual(["other"]);
+    expect(followers({}, "ita")).toEqual([]);
   });
   it("lists the images to replace and hands their names and files over", () => {
     const progress: Progress = {};

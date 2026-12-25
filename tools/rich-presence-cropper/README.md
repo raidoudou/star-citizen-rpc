@@ -53,7 +53,7 @@ Tick **Image supplémentaire** (**E**) and type the name as usual: the crop is s
 
 The tick is for the image on screen only; the next image starts unticked. Saving the same image again keeps its number. It has no effect on a description (`TMP_…`).
 
-With **Même image aussi pour**, each name gets its own next free number. With **Reprendre une image déjà faite**, the chosen image is copied as an extra one; this copy is not kept up to date with the first image. An extra image marked **À remplacer** gives its number to the image that replaces it.
+With **Même image aussi pour**, each name gets its own next free number. An extra image marked **À remplacer** gives its number to the image that replaces it.
 
 In the suggestions, extra images are not listed as names: the name says how many images it already has.
 
@@ -61,7 +61,16 @@ In the suggestions, extra images are not listed as names: the name says how many
 
 Under **Même image aussi pour**, add the other names the image is for (**L**): the crop is saved once per name. When you click suggestions, the list stays open so you can add several variants in a row. If you save the image again without one of the names, that file is removed.
 
-The other way round, when you are on an image and the picture you want is already done, press **I** or click **Reprendre une image déjà faite** and choose it: the exported file is copied under the current name, and the image on screen counts as done. The two stay linked: saving or replacing the first image updates the copy, as long as they are in the same output subfolder. Only images whose exported file is still in the output folder are offered.
+### Same images as another ship
+
+When a ship looks the same as another one (a variant, for example), press **I** or click **Mêmes images que…** and choose that other ship. All its images, main and extra, are copied under the current name, and the image on screen counts as done.
+
+The two ships stay linked, even after a restart:
+
+- every image you save later for the first ship is also saved for the linked one. The names are shown under **Aussi pour les vaisseaux liés**, where **délier** ends the link;
+- saving one of the first ship's images again updates its copy, as long as both are in the same output subfolder.
+
+Give the linked ship a main image of its own to end the link too; its copies are then removed. An extra image is added to the ones it shares. Only ships whose exported files are still in the output folder are offered.
 
 ### Images to replace
 
@@ -84,7 +93,7 @@ The **round guide** (**C**) shows the circle Discord crops logos to.
 | Ctrl+Z | take back the last deleted image |
 | `N` | edit the name |
 | `L` | add another name for the same image |
-| `I` | use an image already done for this name |
+| `I` | take all the images of another ship |
 | `E` | save as an extra image of the name (`name-2`, `name-3`, …) |
 | Ctrl+F | search the batch |
 | `M` | mark the image as to replace, or take the mark off |

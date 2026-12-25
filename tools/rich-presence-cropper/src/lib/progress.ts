@@ -80,22 +80,55 @@ export function disown(owner: { links?: string[]; out?: Saved }, files: string[]
   owner.links = owner.links?.filter((name) => !names.includes(name));
 }
 
-/** An image already exported, to use for other names too. */
-export type Done = { key: string; name: string; path: string; links: string[]; upscaled: boolean };
+/** An exported file, and the source image (`key`) it was made from. */
+export type Done = { key: string; name: string; path: string; upscaled: boolean };
+/** A name with its exported images, the main one first, then `name-2`, `name-3`… */
+export type Ship = { name: string; dir: string; images: Done[] };
 
-/** The exported images, the ones named most like `name` first. */
-export function doneIn(progress: Progress, name: string, except: string): Done[] {
+/** The names that have exported images, one entry per folder, the ones most like `name` first. */
+export function shipsIn(progress: Progress, name: string, except: string): Ship[] {
+  const ships = new Map<string, Ship>();
+  for (const [key, { out, status }] of Object.entries(progress)) {
+    if (status !== "saved" || !out || out.shared || key === keyOf(except)) continue;
+    for (const path of outFiles(out)) {
+      const stem = stemOf(path);
+      const dir = dirOf(path);
+      const id = `${dir}|${baseOf(stem)}`;
+      const ship = ships.get(id) ?? { name: baseOf(stem), dir, images: [] };
+      ship.images.push({ key, name: stem, path, upscaled: out.upscaled });
+      ships.set(id, ship);
+    }
+  }
+  for (const s of ships.values()) s.images.sort((a, b) => extraOf(a.name) - extraOf(b.name));
   const words = new Set(slugify(name).split("_"));
-  const alike = (d: Done) => new Set(slugify(d.name).split("_").filter((w) => words.has(w))).size;
-  return Object.entries(progress)
-    .flatMap(([key, { out, links = [], status }]) =>
-      status === "saved" && out?.path && !out.shared && key !== keyOf(except)
-        ? [{ key, name: stemOf(out.fileName), path: out.path, links, upscaled: out.upscaled }]
-        : [],
-    )
-    .sort((a, b) => alike(b) - alike(a) || a.name.localeCompare(b.name));
+  const alike = (s: Ship) => s.name.split("_").filter((w) => words.has(w)).length;
+  return [...ships.values()].sort((a, b) => alike(b) - alike(a) || a.name.localeCompare(b.name));
 }
 
+/** The copies of an exported image already made for these names, next to it. */
+export function copiesOf(progress: Progress, from: Done, names: string[]): SavedFile[] {
+  const out = progress[from.key]?.out;
+  return [...(out ? [out] : []), ...(out?.links ?? [])]
+    .filter((f) => f.path !== from.path && dirOf(f.path) === dirOf(from.path) && names.includes(baseOf(stemOf(f.path))))
+    .map(({ path, fileName }) => ({ path, fileName }));
+}
+
+/** Names that take all the images of another one: `{ drak_corsair_exec: "drak_corsair" }`. */
+export type ShipLinks = Record<string, string>;
+
+/** Every name that takes the images of `ship`, through other names too. */
+export function followers(links: ShipLinks, ship: string): string[] {
+  const found: string[] = [];
+  const add = (of: string) => {
+    for (const [name, target] of Object.entries(links))
+      if (target === of && name !== ship && !found.includes(name)) {
+        found.push(name);
+        add(name);
+      }
+  };
+  add(ship);
+  return found;
+}
 const dirOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"))).toLowerCase();
 const sameDir = (a: string, b: string) => a.replace(/\//g, "\\").replace(/\\+$/, "") === b.replace(/\//g, "\\").replace(/\\+$/, "");
 
@@ -111,7 +144,7 @@ export function isExtra(item: Pick<Item, "extra" | "temp">): boolean {
 export function extrasIn(progress: Progress, outDir: string, subDir: string, except: string): string[] {
   const dir = (subDir ? `${outDir}\\${subDir}` : outDir).toLowerCase();
   return Object.entries(progress).flatMap(([key, { out }]) =>
-    key === keyOf(except)
+    key === keyOf(except) || out?.shared // Copies count for the image they were made from.
       ? []
       : outFiles(out).filter((path) => sameDir(dirOf(path), dir)).map(stemOf).filter(extraOf),
   );
@@ -119,15 +152,15 @@ export function extrasIn(progress: Progress, outDir: string, subDir: string, exc
 
 /**
  * Hands the copies of an image over to it: saving or replacing it later updates them too.
- * Copies made in another folder stay on their own, and so do extra images, which are
- * numbered one by one. `items` are the images on screen.
+ * Copies made in another folder stay on their own, and so does an extra image copied as a
+ * main one, or the other way round. `items` are the images on screen.
  */
 export function share(progress: Progress, items: Item[], from: Done, copy: Saved, names: string[]) {
   const files = outFiles(copy);
   const owners = [...Object.values(progress), ...items];
   for (const owner of owners) if (owner.out !== copy) disown(owner, files);
   copy.upscaled = from.upscaled;
-  if (dirOf(copy.path) !== dirOf(from.path) || [copy.path, from.path].some((p) => extraOf(stemOf(p)))) return;
+  if (dirOf(copy.path) !== dirOf(from.path) || !extraOf(stemOf(copy.path)) !== !extraOf(stemOf(from.path))) return;
   copy.shared = from.name;
   const saved = [{ path: copy.path, fileName: copy.fileName }, ...(copy.links ?? [])];
   for (const owner of [progress[from.key], items.find((it) => keyOf(it.path) === from.key)]) {
