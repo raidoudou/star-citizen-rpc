@@ -80,30 +80,42 @@ export function disown(owner: { links?: string[]; out?: Saved }, files: string[]
   owner.links = owner.links?.filter((name) => !names.includes(name));
 }
 
-/** An exported file, and the source image (`key`) it was made from. */
+/** An exported file, and the source image (`key`) it was made from, when the tool knows it. */
 export type Done = { key: string; name: string; path: string; upscaled: boolean };
-/** A name with its exported images, the main one first, then `name-2`, `name-3`… */
-export type Ship = { name: string; dir: string; images: Done[] };
+/** A name with its images, the main one first, then `name-2`, `name-3`… `app`: they are all from the RPC. */
+export type Ship = { name: string; app: boolean; images: Done[] };
 
-/** The names that have exported images, one entry per folder, the ones most like `name` first. */
-export function shipsIn(progress: Progress, name: string, except: string): Ship[] {
+/**
+ * The names that have images, the ones most like `name` first. An exported file
+ * counts before the one the RPC has under the same name.
+ */
+export function shipsIn(progress: Progress, files: { output: string[]; app: string[] }, name: string): Ship[] {
+  const owners = new Map<string, [string, Saved]>();
+  for (const [key, { out }] of Object.entries(progress))
+    if (out && !out.shared) for (const path of outFiles(out)) owners.set(keyOf(path), [key, out]);
   const ships = new Map<string, Ship>();
-  for (const [key, { out, status }] of Object.entries(progress)) {
-    if (status !== "saved" || !out || out.shared || key === keyOf(except)) continue;
-    for (const path of outFiles(out)) {
+  const seen = new Set<string>();
+  for (const [app, paths] of [[false, files.output], [true, files.app]] as const) {
+    for (const path of paths) {
       const stem = stemOf(path);
-      const dir = dirOf(path);
-      const id = `${dir}|${baseOf(stem)}`;
-      const ship = ships.get(id) ?? { name: baseOf(stem), dir, images: [] };
-      ship.images.push({ key, name: stem, path, upscaled: out.upscaled });
-      ships.set(id, ship);
+      if (seen.has(stem)) continue;
+      seen.add(stem);
+      const [key, out] = owners.get(keyOf(path)) ?? ["", undefined];
+      const ship = ships.get(baseOf(stem)) ?? { name: baseOf(stem), app: true, images: [] };
+      ship.app &&= app;
+      ship.images.push({ key, name: stem, path, upscaled: out?.upscaled ?? false });
+      ships.set(ship.name, ship);
     }
   }
   for (const s of ships.values()) s.images.sort((a, b) => extraOf(a.name) - extraOf(b.name));
   const words = new Set(slugify(name).split("_"));
-  const alike = (s: Ship) => s.name.split("_").filter((w) => words.has(w)).length;
+  // The ship a variant comes from is the likeliest.
+  const alike = (s: Ship) =>
+    s.name.split("_").filter((w) => words.has(w)).length + (name.startsWith(s.name + "_") ? 100 : 0);
   return [...ships.values()].sort((a, b) => alike(b) - alike(a) || a.name.localeCompare(b.name));
 }
+
+/** Names that take all the images of another one: `{ drak_corsair_exec: "drak_corsair" }`. */export type ShipLinks = Record<string, string>;
 
 /** The copies of an exported image already made for these names, next to it. */
 export function copiesOf(progress: Progress, from: Done, names: string[]): SavedFile[] {
@@ -112,10 +124,6 @@ export function copiesOf(progress: Progress, from: Done, names: string[]): Saved
     .filter((f) => f.path !== from.path && dirOf(f.path) === dirOf(from.path) && names.includes(baseOf(stemOf(f.path))))
     .map(({ path, fileName }) => ({ path, fileName }));
 }
-
-/** Names that take all the images of another one: `{ drak_corsair_exec: "drak_corsair" }`. */
-export type ShipLinks = Record<string, string>;
-
 /** Every name that takes the images of `ship`, through other names too. */
 export function followers(links: ShipLinks, ship: string): string[] {
   const found: string[] = [];

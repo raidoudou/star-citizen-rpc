@@ -18,8 +18,6 @@
   let query = $state("");
   let picked = $state(0);
   let shown = $derived(ships.filter((s) => !query.trim() || matches(query, [s.name])));
-  /** The same name in two folders: the folder tells them apart. */
-  const twice = (s: Ship) => ships.some((o) => o !== s && o.name === s.name);
 
   onMount(() => dialog.showModal());
 
@@ -55,13 +53,13 @@
   />
   {#if shown.length}
     <div class="ships" id="ships" role="listbox" aria-label="Vaisseaux qui ont des images" bind:this={list}>
-      {#each shown as s, i (`${s.dir}|${s.name}`)}
+      {#each shown as s, i (s.name)}
         <!-- The keyboard works from the search field. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="ship" class:on={i === picked} id="ship-{i}" role="option" tabindex="-1" aria-selected={i === picked} onclick={() => onpick(s)}>
           <span class="what">
             <span>{s.name}</span>
-            <span class="muted small">{s.images.length} image{s.images.length > 1 ? "s" : ""}{twice(s) ? ` · ${s.dir}` : ""}</span>
+            <span class="muted small">{s.images.length} image{s.images.length > 1 ? "s" : ""}{s.app ? " · déjà dans l'app" : ""}</span>
           </span>
           {#each s.images.slice(0, SHOWN) as d (d.path)}
             <canvas width="112" height="112" use:thumbnail={convertFileSrc(d.path)}></canvas>
@@ -71,7 +69,7 @@
     </div>
   {:else}
     <p class="muted none">
-      {ships.length ? "Aucun vaisseau de ce nom." : "Aucune image exportée n'est encore dans le dossier output."}
+      {"Aucun vaisseau de ce nom n'a d'image."}
     </p>
   {/if}
   <div class="row"><button onclick={onclose}>Annuler</button></div>

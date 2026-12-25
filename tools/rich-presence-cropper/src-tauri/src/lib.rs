@@ -17,13 +17,22 @@ fn export_crop(req: crop::ExportRequest) -> Result<crop::ExportResult, String> {
 
 #[tauri::command(async)]
 fn copy_image(req: crop::CopyRequest) -> Result<crop::ExportResult, String> {
-    crop::copy(&req)
+    crop::copy(&req, std::path::Path::new(crop::APP_SHIPS))
 }
 
 /// The numbers extra images would get if saved now (`name-2`, `name-3`…).
 #[tauri::command(async)]
 fn extra_numbers(req: crop::ExtraRequest) -> Vec<u32> {
     crop::extra_numbers(&req)
+}
+
+/// The exported images of the folder, and the ones the RPC already has.
+#[tauri::command(async)]
+fn ship_images(out_dir: String, sub_dir: String) -> crop::ShipImages {
+    crop::ShipImages {
+        output: crop::images_in(&std::path::Path::new(&out_dir).join(sub_dir)),
+        app: crop::images_in(std::path::Path::new(crop::APP_SHIPS)),
+    }
 }
 
 /// Which of these files are still there.
@@ -70,7 +79,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, copy_image, extra_numbers, files_exist, open_folder, startup_paths, trash_file, restore_file])
+        .invoke_handler(tauri::generate_handler![expand_paths, export_crop, copy_image, extra_numbers, ship_images, files_exist, open_folder, startup_paths, trash_file, restore_file])
         .run(tauri::generate_context!())
         .expect("error while running Rich Presence Cropper");
 }

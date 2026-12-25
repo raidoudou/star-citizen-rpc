@@ -70,7 +70,7 @@ The two ships stay linked, even after a restart:
 - every image you save later for the first ship is also saved for the linked one. The names are shown under **Aussi pour les vaisseaux liés**, where **délier** ends the link;
 - saving one of the first ship's images again updates its copy, as long as both are in the same output subfolder.
 
-Give the linked ship a main image of its own to end the link too; its copies are then removed. An extra image is added to the ones it shares. Only ships whose exported files are still in the output folder are offered.
+Give the linked ship a main image of its own to end the link too; its copies are then removed. An extra image is added to the ones it shares. Every ship that has an image is offered: the ones in the output folder, and the ones the RPC already has (`assets/game/ships`, in the repository the tool was built from). A main image the linked ship already had in the output folder is replaced.
 
 ### Images to replace
 

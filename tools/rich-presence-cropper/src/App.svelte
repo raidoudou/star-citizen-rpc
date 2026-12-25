@@ -16,13 +16,14 @@
     copiesOf, disown, extrasIn, followers, foldersOf, forget, isExtra, markedIn, nextTodo, outFiles, readProgress, remember, replacement, settle, share, shipsIn, toItem, unmark, writeProgress,
     type Folder, type Item, type Marked, type Saved, type Ship, type ShipLinks, type Source,
   } from "./lib/progress";
-  import { EXTRA_KEYS, imagesNote, suggest, type Known } from "./lib/suggest";
+  import { EXTRA_KEYS, imagesNote, isShip, suggest, type Known } from "./lib/suggest";
 
   const OUT_SIZE = 1024;
   const EXTENSIONS = ["jpg", "jpeg", "png", "webp", "bmp"];
 
   type Format = "auto" | "jpg" | "png";
   type Batch = { files: Source[]; outDir: string | null };
+  type ShipFiles = { output: string[]; app: string[] };
   type Removed = { item: Item; index: number };
 
   let items = $state<Item[]>([]);
@@ -385,11 +386,9 @@
     if (it.temp) return void (error = "Donne d'abord un nom final à cette image : une description ne peut pas être liée à un vaisseau.");
     await queue; // The images just saved are in the list too.
     const names = [fileStem(it.name, false), ...it.links];
-    const all = shipsIn(progress, names[0], it.path).filter((s) => !names.includes(s.name));
     try {
-      const there = await invoke<boolean[]>("files_exist", { paths: all.flatMap((s) => s.images.map((d) => d.path)) });
-      let n = 0;
-      const ships = all.map((s) => ({ ...s, images: s.images.filter(() => there[n++]) })).filter((s) => s.images.length);
+      const files = await invoke<ShipFiles>("ship_images", { outDir, subDir: it.subDir });
+      const ships = shipsIn(progress, files, names[0]).filter((s) => isShip(s.name) && !names.includes(s.name));
       if (view === "crop" && item === it) choices = ships;
     } catch (e) {
       error = String(e);
@@ -411,14 +410,14 @@
 
   async function copyShip(it: Item, ship: Ship, names: string[], dir: string) {
     let previous = previousOf(it);
-    release(it, previous);
     const copies: Saved[] = [];
     // One file list for the image on screen, whatever the number of images.
     const all = (): Saved => {
       const [first, ...rest] = copies.flatMap((c) => [{ path: c.path, fileName: c.fileName }, ...(c.links ?? [])]);
-      return { ...first, links: rest, upscaled: copies.some((c) => c.upscaled), shared: copies.every((c) => c.shared) ? ship.name : undefined };
+      return { ...first, links: rest, upscaled: copies.some((c) => c.upscaled), shared: ship.name };
     };
     try {
+      release(it, previous);
       for (const from of ship.images) {
         const extra = extraOf(from.name) > 0;
         // Copied for an earlier link: those files are used again, unless `output` was emptied since.
@@ -429,6 +428,13 @@
         if (kept.length) copies.push({ ...kept[0], links: kept.slice(1), upscaled: from.upscaled, shared: ship.name });
         const missing = names.filter((n) => !kept.some((f) => baseOf(stemOf(f.path)) === n));
         if (!missing.length) continue;
+        if (!extra) {
+          // The main image these names had, whatever it was made from, makes way for the one of the ship.
+          const { output } = await invoke<ShipFiles>("ship_images", { outDir: dir, subDir: it.subDir });
+          const mains = output.filter((p) => missing.includes(stemOf(p)));
+          release(it, mains);
+          previous = [...previous, ...mains];
+        }
         const req = {
           image: from.path, fileStem: missing[0], links: missing.slice(1), outDir: dir, subDir: it.subDir, previous,
           extra, taken: extra ? [...EXTRA_KEYS, ...extrasIn(progress, dir, it.subDir, it.path)] : [],

@@ -41,6 +41,13 @@ function build(): Known[] {
 
 export const KNOWN = build();
 
+const SHIPS = new Set(KNOWN.filter((k) => k.kind === KINDS.ships).map((k) => k.key));
+
+/** Whether the RPC knows a ship of this name. */
+export function isShip(name: string): boolean {
+  return SHIPS.has(name);
+}
+
 /** What a suggestion says about the images its name already has. */
 export function imagesNote(k: Known): string {
   if (!k.hasImage) return "";
