@@ -314,6 +314,16 @@
     setTimeout(() => toast === mine && (toast = null), undo ? 6000 : 1800);
   }
 
+  async function copyOutDir() {
+    if (!outDir) return;
+    try {
+      await navigator.clipboard.writeText(outDir);
+      flash("Chemin du dossier output copié");
+    } catch (e) {
+      error = `Le chemin n'a pas pu être copié. ${e}`;
+    }
+  }
+
   /** Checks the names of the image on screen before it is saved. */
   function namesReady(it: Item): boolean {
     if (linkText.trim()) {
@@ -926,7 +936,8 @@
         {/each}
       </ul>
       <div class="row">
-        {#if outDir}<button class="primary" onclick={() => invoke("open_folder", { path: outDir })}>Ouvrir le dossier output</button>{/if}
+        {#if outDir}<button class="primary" onclick={() => invoke("open_folder", { path: outDir })}>Ouvrir le dossier output</button>
+          <button onclick={copyOutDir}>Copier le chemin du dossier</button>{/if}
         {#if items.length}<button onclick={() => go(Math.min(index, items.length - 1))}>Revenir aux images</button>{/if}
         {#if removed.length}<button onclick={undoRemove} disabled={busy}>Récupérer la dernière supprimée</button>{/if}
         {#if marked.length}<button onclick={openReplace}>Images à remplacer ({marked.length})</button>{/if}
